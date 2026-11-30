@@ -38,7 +38,7 @@ from broker_kotak import (
     place_kotak_target_order,
     reset_kotak_session,
 )
-from option_pricing import _get_or_search_scrip, get_live_option_ltp
+from option_pricing import _get_or_search_scrip, get_live_option_ltp, get_live_option_pair_ltp
 import requests
 from risk_guardian import (
     fetch_kotak_mtm_and_positions,
@@ -729,8 +729,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 strike = int(float((qs.get("strike") or ["84500"])[0]))
             except Exception:
                 strike = 84500 if sym == "SENSEX" else 25950
-            ce_q = get_live_option_ltp(sym, strike, "CE", expiry_date=expiry, bypass_cache=True)
-            pe_q = get_live_option_ltp(sym, strike, "PE", expiry_date=expiry, bypass_cache=True)
+            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=True)
             self._send_json(200, {
                 "ok": bool(ce_q or pe_q),
                 "symbol": sym,

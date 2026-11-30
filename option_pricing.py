@@ -6,6 +6,7 @@ directly from the Kotak Neo exchange feed.
 
 from __future__ import annotations
 
+import concurrent.futures
 import logging
 import time
 from datetime import datetime
@@ -18,6 +19,7 @@ logger = logging.getLogger("option_pricing")
 _SCRIP_CACHE: Dict[str, Dict[str, Any]] = {}
 _QUOTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _QUOTE_TTL_SEC: float = 2.5
+_SCRIP_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="scrip_lookup")
 
 
 def clear_scrip_cache() -> None:
@@ -65,18 +67,25 @@ def _get_or_search_scrip(
                             valid.append((exp_dt, item))
                 except Exception:
                     pass
-            if not expiry_date:
-                valid.sort(key=lambda x: x[0])
             if valid:
+                valid.sort(key=lambda x: x[0])
                 nearest_exp, nearest_item = valid[0]
-                scrip_info = {
+                nearest_info = {
                     "token": str(nearest_item.get("pSymbol")),
                     "symbol": str(nearest_item.get("pTrdSymbol")),
                     "expiry": nearest_exp.strftime("%Y-%m-%d"),
                     "exchange_segment": exch_seg,
                 }
-                _SCRIP_CACHE[cache_key] = scrip_info
-                return scrip_info
+                _SCRIP_CACHE[f"{symbol_name}_{strike}_{opt_type}_nearest"] = nearest_info
+                for exp_dt, item in valid:
+                    exp_iso = exp_dt.strftime("%Y-%m-%d")
+                    _SCRIP_CACHE[f"{symbol_name}_{strike}_{opt_type}_{exp_iso}"] = {
+                        "token": str(item.get("pSymbol")),
+                        "symbol": str(item.get("pTrdSymbol")),
+                        "expiry": exp_iso,
+                        "exchange_segment": exch_seg,
+                    }
+                return _SCRIP_CACHE.get(cache_key) or nearest_info
     except Exception as exc:
         logger.warning(f"Error searching scrip for {cache_key}: {exc}")
     return None
@@ -142,3 +151,83 @@ def get_live_option_ltp(
     if cached and (now_ts - cached[0] < 30.0):
         return cached[1]
     return None
+
+
+def get_live_option_pair_ltp(
+    symbol_name: str = "SENSEX",
+    strike: int = 84500,
+    expiry_date: Optional[str] = None,
+    bypass_cache: bool = False,
+) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """Fetch CE & PE option quotes in parallel scrip lookup + single batch quotes() call."""
+    client = get_kotak_client()
+    if not client:
+        return None, None
+
+    now_ts = time.time()
+    ce_key = f"{symbol_name}_{strike}_CE_{expiry_date or 'nearest'}"
+    pe_key = f"{symbol_name}_{strike}_PE_{expiry_date or 'nearest'}"
+    if not bypass_cache:
+        c_ce = _QUOTE_CACHE.get(ce_key)
+        c_pe = _QUOTE_CACHE.get(pe_key)
+        if c_ce and c_pe and (now_ts - c_ce[0] < _QUOTE_TTL_SEC) and (now_ts - c_pe[0] < _QUOTE_TTL_SEC):
+            return c_ce[1], c_pe[1]
+
+    f_ce = _SCRIP_POOL.submit(_get_or_search_scrip, client, symbol_name, strike, "CE", expiry_date)
+    f_pe = _SCRIP_POOL.submit(_get_or_search_scrip, client, symbol_name, strike, "PE", expiry_date)
+    ce_info = f_ce.result()
+    pe_info = f_pe.result()
+
+    tokens = []
+    info_by_tok: Dict[str, Tuple[str, Dict[str, Any]]] = {}
+    for opt_t, info in (("CE", ce_info), ("PE", pe_info)):
+        if info and info.get("token"):
+            tok = info["token"]
+            seg = info.get("exchange_segment", "nse_fo")
+            tokens.append({"instrument_token": tok, "exchange_segment": seg})
+            info_by_tok[tok] = (opt_t, info)
+
+    if not tokens:
+        return None, None
+
+    ce_res: Optional[Dict[str, Any]] = None
+    pe_res: Optional[Dict[str, Any]] = None
+    for attempt in range(2):
+        try:
+            q_list = client.quotes(tokens, quote_type="ltp")
+            if isinstance(q_list, list):
+                ts_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                for item in q_list:
+                    tok = str(item.get("exchange_token") or item.get("instrument_token") or "")
+                    if tok not in info_by_tok:
+                        continue
+                    opt_t, info = info_by_tok[tok]
+                    ltp = float(item.get("ltp") or 0.0)
+                    if ltp > 0:
+                        res_obj = {
+                            "symbol": info["symbol"],
+                            "token": tok,
+                            "expiry": info["expiry"],
+                            "exchange_segment": info.get("exchange_segment", "nse_fo"),
+                            "ltp": ltp,
+                            "bid": ltp,
+                            "ask": ltp,
+                            "timestamp": ts_str,
+                        }
+                        _QUOTE_CACHE[f"{symbol_name}_{strike}_{opt_t}_{expiry_date or 'nearest'}"] = (now_ts, res_obj)
+                        if opt_t == "CE":
+                            ce_res = res_obj
+                        else:
+                            pe_res = res_obj
+            break
+        except Exception as exc:
+            err_s = str(exc).lower()
+            if attempt == 0 and ("disconnected" in err_s or "connection" in err_s or "reset" in err_s):
+                reconnect_kotak_client()
+                client = get_kotak_client()
+                if client:
+                    continue
+            logger.warning(f"Pair quote error for {symbol_name} {strike}: {exc}")
+            break
+
+    return ce_res, pe_res
