@@ -703,23 +703,9 @@ class TrendRunnerPaperEngine:
             if "11:00" <= t_str < "12:00":
                 return None
 
-            # --- SETUP 1: VIX Divergence Trap (Contrarian Reversal) ---
-            # Tested in update_vix_trap_backtests.py: 09:30 - 12:30 IST
-            if self.enable_vix_trap and ("09:30" <= t_str <= "12:30"):
-                # Bull Trap Reversal -> PUT
-                # VIX surging (>= +2.0%), price poked OR High, but candle closes red below VWAP and back below OR High
-                if (vix_chg >= 2.0) and self.has_tested_or_high and (c < o) and (c < vwap) and (c < or_high):
-                    sig = "SHORT"
-                    stage_name = "VIX_TRAP"
-                # Bear Trap Reversal -> CALL
-                # VIX collapsing (<= -2.0%), price poked OR Low, but candle closes green above VWAP and back above OR Low
-                elif (vix_chg <= -2.0) and self.has_tested_or_low and (c > o) and (c > vwap) and (c > or_low):
-                    sig = "LONG"
-                    stage_name = "VIX_TRAP"
-
-            # --- SETUP 2: Trend Runner ORB Breakout ---
-            # MANDATORY: Must break Dynamic Expanded Range (OR High / Low expanded by pre-breakout wicks)
-            if not sig and self.enable_trend_runner and ("09:30" <= t_str <= "13:00"):
+            # --- SETUP 1: Trend Runner ORB Breakout (T1 Priority) ---
+            # VIX Trap is restricted to Trade 2 (reverse-after-SL) so it never jumps in early on choppy non-TR days.
+            if self.enable_trend_runner and ("09:30" <= t_str <= "13:00"):
                 if or_range >= 30.0:
                     bo_side = evaluate_bo_candle(
                         self.symbol, o, h, l, c, vix_chg, t_str, self.dyn_or_high, self.dyn_or_low, vwap=vwap, trade_num=1
@@ -732,10 +718,20 @@ class TrendRunnerPaperEngine:
                         stage_name = "STAGE1_TREND"
 
         elif trade_num == 2 and self.reentry:
-            # 1. Strict Cool-off Gate: Must wait at least reentry_cooloff_bars (30 min) after Trade 1 exit
-            # Prevents immediate revenge entries (e.g. 2 min after stop out)
-            if self.bars_since_last_exit < self.reentry_cooloff_bars:
-                return None
+            # --- SETUP 2: VIX Trap Reverse-After-TR-SL (only if Trade 1 stopped out) ---
+            if self.enable_vix_trap and self.last_trade_pnl < 0 and ("09:30" <= t_str <= REENTRY_CUTOFF_TIME):
+                if (vix_chg >= 2.0) and self.has_tested_or_high and (c < o) and (c < vwap) and (c < or_high):
+                    sig = "SHORT"
+                    stage_name = "VIX_TRAP"
+                elif (vix_chg <= -2.0) and self.has_tested_or_low and (c > o) and (c > vwap) and (c > or_low):
+                    sig = "LONG"
+                    stage_name = "VIX_TRAP"
+
+            if sig is None:
+                # 1. Strict Cool-off Gate: Must wait at least reentry_cooloff_bars (30 min) after Trade 1 exit
+                # Prevents immediate revenge entries (e.g. 2 min after stop out)
+                if self.bars_since_last_exit < self.reentry_cooloff_bars:
+                    return None
 
             # 2. Matured Trend Protection Gate:
             # If Trade 1 secured >= +60 pts (Tier 2+ Ratchet lock, excursion >= 130 pts), the daily trend
