@@ -47,11 +47,27 @@ def is_market_hours() -> bool:
 def get_guardian_config() -> dict:
     enabled = os.getenv("RISK_GUARDIAN_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
     auto_close = os.getenv("RISK_GUARDIAN_AUTO_CLOSE", "true").strip().lower() in ("1", "true", "yes", "on")
+    per_trade_auto_cut = os.getenv("PER_TRADE_AUTO_CUT", "false").strip().lower() in ("1", "true", "yes", "on")
     try:
         limit = float(os.getenv("MAX_DAILY_LOSS", "2000.0") or 2000.0)
     except ValueError:
         limit = 2000.0
-    return {"enabled": enabled, "auto_close": auto_close, "daily_loss_limit": abs(limit)}
+    try:
+        per_trade_loss_limit = float(os.getenv("PER_TRADE_LOSS_LIMIT", "650.0") or 650.0)
+    except ValueError:
+        per_trade_loss_limit = 650.0
+    try:
+        per_trade_loss_pct = float(os.getenv("PER_TRADE_LOSS_PCT", "20.0") or 20.0)
+    except ValueError:
+        per_trade_loss_pct = 20.0
+    return {
+        "enabled": enabled,
+        "auto_close": auto_close,
+        "daily_loss_limit": abs(limit),
+        "per_trade_auto_cut": per_trade_auto_cut,
+        "per_trade_loss_limit": abs(per_trade_loss_limit),
+        "per_trade_loss_pct": abs(per_trade_loss_pct),
+    }
 
 
 def is_risk_locked() -> tuple[bool, dict]:
@@ -122,14 +138,22 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
                         avg_px = round(total_buy / (fl_buy_qty * mult), 2)
                     elif net_qty < 0 and fl_sell_qty > 0:
                         avg_px = round(total_sell / (fl_sell_qty * mult), 2)
+                    sym_str = str(pos.get("trdSym") or pos.get("sym") or "")
+                    lot_sz = int(pos.get("lotSize") or (20 if "SENSEX" in sym_str.upper() else 65))
+                    pos_unrealized = (ltp - avg_px) * net_qty * mult if (avg_px > 0 and ltp > 0) else pnl
+                    cost_basis = avg_px * abs(net_qty) * mult
+                    pnl_pct = (pos_unrealized / cost_basis * 100.0) if cost_basis > 0 else 0.0
                     open_positions.append({
-                        "symbol": str(pos.get("trdSym") or pos.get("sym") or ""),
+                        "symbol": sym_str,
                         "exchange_segment": str(pos.get("exSeg") or "nse_fo"),
                         "product": str(pos.get("prod") or "NRML"),
                         "net_qty": net_qty,
+                        "lot_size": lot_sz,
                         "ltp": round(ltp, 2),
                         "avg_price": avg_px,
                         "pnl": round(pnl, 2),
+                        "unrealized_pnl": round(pos_unrealized, 2),
+                        "pnl_pct": round(pnl_pct, 2),
                     })
             except Exception:
                 continue
@@ -139,8 +163,13 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
         return 0.0, []
 
 
-def square_off_all_kotak_positions(open_positions: list[dict], reason: str) -> None:
-    """Close all open Kotak Neo positions at market."""
+_SQOFF_ERR_COOLDOWN: dict[str, float] = {}
+
+
+def square_off_all_kotak_positions(open_positions: list[dict], reason: str) -> bool:
+    """Close all open Kotak Neo positions at market. Returns True if all succeeded."""
+    all_ok = True
+    now_ts = time.time()
     for pos in open_positions:
         sym = pos["symbol"]
         net_qty = int(pos["net_qty"])
@@ -156,10 +185,56 @@ def square_off_all_kotak_positions(open_positions: list[dict], reason: str) -> N
                 product=pos.get("product", "NRML"),
                 exchange_segment=pos.get("exchange_segment"),
             )
+            _SQOFF_ERR_COOLDOWN.pop(sym, None)
             logger.warning(f"Risk Guardian squared off {sym} qty={qty} side={side} -> order_id={order_id} @ {fill_px} ({reason})")
         except Exception as exc:
+            all_ok = False
             logger.error(f"Risk Guardian square-off failed for {sym}: {exc}")
-            notify_system("Risk Guardian Square-Off Failed", f"Symbol: {sym}\nError: {exc}", level="ERROR")
+            if (now_ts - _SQOFF_ERR_COOLDOWN.get(sym, 0.0)) >= 300.0:
+                _SQOFF_ERR_COOLDOWN[sym] = now_ts
+                notify_system("Risk Guardian Square-Off Failed", f"Symbol: {sym}\nError: {exc}", level="ERROR")
+    return all_ok
+
+
+_PER_TRADE_COOLDOWN: dict[str, float] = {}
+
+
+def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]:
+    """Auto-close any open position that breaches per-lot rupee SL or percentage SL."""
+    if not cfg.get("per_trade_auto_cut", True):
+        return []
+    base_loss_rs = float(cfg.get("per_trade_loss_limit", 650.0) or 650.0)
+    max_loss_pct = float(cfg.get("per_trade_loss_pct", 20.0) or 20.0)
+    now = time.time()
+    cuts: list[dict] = []
+
+    for pos in open_positions:
+        sym = str(pos.get("symbol", "")).strip()
+        qty = abs(int(pos.get("net_qty", 0)))
+        if not sym or qty <= 0:
+            continue
+        if (now - _PER_TRADE_COOLDOWN.get(sym, 0.0)) < 10.0:
+            continue
+
+        lot_sz = int(pos.get("lot_size") or (20 if "SENSEX" in sym.upper() else 65))
+        lots = max(1.0, round(float(qty) / float(lot_sz), 2)) if lot_sz > 0 else 1.0
+        max_loss_rs = base_loss_rs * lots
+        unrealized = float(pos.get("unrealized_pnl", pos.get("pnl", 0.0)) or 0.0)
+        pnl_pct = float(pos.get("pnl_pct", 0.0) or 0.0)
+
+        breached_rs = max_loss_rs > 0 and unrealized <= -max_loss_rs
+        breached_pct = max_loss_pct > 0 and pnl_pct <= -max_loss_pct
+        if breached_rs or breached_pct:
+            _PER_TRADE_COOLDOWN[sym] = now
+            reason = f"PER_TRADE_SL_HIT (Rs {unrealized:+,.2f} / {pnl_pct:+.1f}%, Limit -Rs {max_loss_rs:,.0f} / -{max_loss_pct:.0f}%)"
+            logger.warning(f"Per-trade auto-cut triggered for {sym}: {reason}")
+            ok = square_off_all_kotak_positions([pos], reason)
+            if ok:
+                cuts.append({"symbol": sym, "qty": qty, "unrealized": unrealized, "pnl_pct": pnl_pct})
+                notify_system("Per-Trade SL Auto-Cut", f"{sym} (Qty {qty})\n{reason}", level="WARNING")
+            else:
+                _PER_TRADE_COOLDOWN[sym] = now + 110.0
+    return cuts
 
 
 def _guardian_loop(stop_event: threading.Event) -> None:
@@ -185,6 +260,11 @@ def _guardian_loop(stop_event: threading.Event) -> None:
                     square_off_all_kotak_positions(open_positions, "POST_BREACH_GUARD")
                 time.sleep(2)
                 continue
+
+            if open_positions:
+                cuts = enforce_per_trade_stops(open_positions, cfg)
+                if cuts:
+                    total_pnl, open_positions = fetch_kotak_mtm_and_positions()
 
             limit = cfg["daily_loss_limit"]
             if total_pnl <= -limit:
