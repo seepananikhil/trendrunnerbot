@@ -131,6 +131,24 @@ export function SettingsPage() {
     }
   }
 
+  const fullReset = async () => {
+    if (!window.confirm("Full Reset: Wipe ALL Kotak & Telegram credentials, PIN lock, trade history, orders, and logs for a clean slate?")) {
+      return
+    }
+    try {
+      const res = await fetch("/api/auth/factory_reset", { method: "POST" })
+      const d = await res.json()
+      if (d.ok) {
+        toast.success(d.message || "Full reset complete.")
+        void load()
+      } else {
+        toast.error(d.message || "Reset failed")
+      }
+    } catch (e: any) {
+      toast.error(String(e?.message || e))
+    }
+  }
+
   const runAction = async (action: string, extra?: Record<string, string>) => {
     try {
       const res = await fetch("/api/action", {
@@ -437,8 +455,11 @@ export function SettingsPage() {
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("test_telegram")}>
                   Test Telegram
                 </Button>
-                <Button variant="outline" size="sm" className="col-span-2 text-xs" onClick={() => void runAction("reset_risk")}>
+                <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("reset_risk")}>
                   Reset Risk Lock
+                </Button>
+                <Button variant="destructive" size="sm" className="text-xs" onClick={() => void fullReset()}>
+                  Full Reset (Clean Slate)
                 </Button>
               </div>
               <div className="space-y-2 pt-1">
