@@ -1626,10 +1626,11 @@ def start_web_panel(
     server.timeout = 1.0
 
     def _broker_bg_poller() -> None:
-        from kotak_ws import get_ws_status, pop_order_feed_dirty
+        from kotak_ws import get_ws_scrip_ltp, get_ws_status, pop_order_feed_dirty
 
         last_pos_ts = 0.0
         last_funds_ts = 0.0
+        realized_base = 0.0
         while not (stop_event and stop_event.is_set()):
             try:
                 tok = kotak_token_status(auto_login=False)
@@ -1640,9 +1641,38 @@ def start_web_panel(
                     pos_interval = 10.0 if ws_st.get("order_ws") else 2.5
                     if order_dirty or (now_ts - last_pos_ts) >= pos_interval:
                         mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
+                        unreal_sum = sum(float(p.get("unrealized_pnl") or 0.0) for p in open_pos)
+                        realized_base = round(mtm_pnl - unreal_sum, 2)
                         _BROKER_CACHE["mtm"] = mtm_pnl
                         _BROKER_CACHE["positions"] = open_pos
                         last_pos_ts = now_ts
+                        _BROKER_CACHE["ts"] = now_ts
+                    elif _BROKER_CACHE.get("positions"):
+                        # Recompute open-position unrealized P&L + MTM every 1s from live WebSocket ticks
+                        tot_unreal = 0.0
+                        for p in _BROKER_CACHE["positions"]:
+                            t_id = str(p.get("tok") or "")
+                            t_seg = str(p.get("exchange_segment") or "")
+                            ws_tick = get_ws_scrip_ltp(t_id, t_seg) if t_id else None
+                            ltp_val = float(ws_tick["ltp"]) if (ws_tick and float(ws_tick.get("ltp") or 0.0) > 0) else float(p.get("ltp") or 0.0)
+                            if ltp_val > 0:
+                                net_qty = int(p.get("net_qty") or 0)
+                                mult = float(p.get("mult") or 1.0)
+                                buy_avg = float(p.get("buy_avg") or 0.0)
+                                sell_avg = float(p.get("sell_avg") or 0.0)
+                                if net_qty > 0:
+                                    unr = round(net_qty * (ltp_val - buy_avg) * mult, 2)
+                                    pct = round(((ltp_val - buy_avg) / buy_avg) * 100.0, 2) if buy_avg > 0 else 0.0
+                                else:
+                                    unr = round(abs(net_qty) * (sell_avg - ltp_val) * mult, 2)
+                                    pct = round(((sell_avg - ltp_val) / sell_avg) * 100.0, 2) if sell_avg > 0 else 0.0
+                                p["ltp"] = round(ltp_val, 2)
+                                p["last_price"] = round(ltp_val, 2)
+                                p["pnl"] = unr
+                                p["unrealized_pnl"] = unr
+                                p["pnl_pct"] = pct
+                            tot_unreal += float(p.get("unrealized_pnl") or 0.0)
+                        _BROKER_CACHE["mtm"] = round(realized_base + tot_unreal, 2)
                         _BROKER_CACHE["ts"] = now_ts
                     if order_dirty or (now_ts - last_funds_ts) >= 15.0:
                         _BROKER_CACHE["funds"] = available_kotak_funds()

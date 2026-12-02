@@ -214,8 +214,8 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
                 pass
 
         for p in open_positions:
-            tok = p.pop("tok", "")
-            mult = p.pop("mult", 1.0)
+            tok = p.get("tok", "")
+            mult = p.get("mult", 1.0)
             net_qty = p["net_qty"]
             avg_px = p["avg_price"]
             ltp = quotes_map.get(tok) or _LAST_KNOWN_LTPS.get(tok) or _LAST_KNOWN_LTPS.get(p["symbol"]) or avg_px
