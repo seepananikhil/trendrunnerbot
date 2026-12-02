@@ -11,7 +11,7 @@ CURRENT_USER="$(whoami)"
 
 echo "[1/5] Pulling latest code..."
 if [ -d .git ]; then
-    git pull origin main || true
+    git fetch origin main && git reset --hard origin/main
 fi
 
 echo "[2/5] Updating Python virtual environment..."
