@@ -45,6 +45,7 @@ export function SettingsPage() {
     TELEGRAM_CHAT_ID: "",
   })
   const [savingCreds, setSavingCreds] = useState(false)
+  const [confirmClientId, setConfirmClientId] = useState("")
 
   const load = useCallback(async () => {
     try {
@@ -132,13 +133,20 @@ export function SettingsPage() {
   }
 
   const fullReset = async () => {
-    if (!window.confirm("Full Reset: Wipe ALL Kotak & Telegram credentials, PIN lock, trade history, orders, and logs for a clean slate?")) {
+    const cid = confirmClientId.trim()
+    if (!cid) {
+      toast.error("Enter your Kotak Client ID (UCC) — or type RESET if none is configured.")
       return
     }
     try {
-      const res = await fetch("/api/auth/factory_reset", { method: "POST" })
+      const res = await fetch("/api/auth/factory_reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm_client_id: cid }),
+      })
       const d = await res.json()
       if (d.ok) {
+        setConfirmClientId("")
         toast.success(d.message || "Full reset complete.")
         void load()
       } else {
@@ -488,9 +496,23 @@ export function SettingsPage() {
                 <p className="text-[11px] text-muted-foreground">
                   Clears Kotak &amp; Telegram credentials, PIN, daily account balances, trade history, orders, logs, and cached broker state for a completely clean slate.
                 </p>
-                <Button variant="destructive" size="sm" className="text-xs" onClick={() => void fullReset()}>
-                  Full Reset (Clean Slate)
-                </Button>
+                <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                  <Input
+                    value={confirmClientId}
+                    onChange={(e) => setConfirmClientId(e.target.value)}
+                    placeholder="Enter Kotak Client ID (UCC) to confirm (or RESET)"
+                    className="h-8 text-xs sm:max-w-xs"
+                  />
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="text-xs h-8 shrink-0"
+                    disabled={!confirmClientId.trim()}
+                    onClick={() => void fullReset()}
+                  >
+                    Full Reset (Clean Slate)
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>

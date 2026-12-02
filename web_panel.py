@@ -1339,6 +1339,15 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if self.path in ("/api/auth/reset_pin", "/api/auth/factory_reset"):
+            expected_ucc = (os.getenv("NEO_UCC") or "").strip()
+            confirm_id = str(data.get("confirm_client_id") or "").strip()
+            if expected_ucc:
+                if confirm_id.upper() != expected_ucc.upper():
+                    self._send_json(400, {"ok": False, "message": "Client ID (Kotak UCC) does not match. Full reset cancelled."})
+                    return
+            elif confirm_id.upper() != "RESET":
+                self._send_json(400, {"ok": False, "message": "Type RESET to confirm full reset."})
+                return
             _update_env_file({
                 "NEO_CONSUMER_KEY": "",
                 "NEO_UCC": "",
