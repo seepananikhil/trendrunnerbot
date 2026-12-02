@@ -1233,13 +1233,23 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/auth/reset_pin":
-            _update_env_file({"NEO_MPIN": "", "PANEL_PIN": "", "WEB_PANEL_PIN": ""})
-            tok_file = ROOT / "kotak_token.json"
-            if tok_file.exists():
-                try:
-                    tok_file.unlink()
-                except Exception:
-                    pass
+            _update_env_file({
+                "NEO_CONSUMER_KEY": "",
+                "NEO_UCC": "",
+                "NEO_MOBILE_NUMBER": "",
+                "NEO_MPIN": "",
+                "NEO_TOTP_SECRET": "",
+                "PANEL_PIN": "",
+                "WEB_PANEL_PIN": "",
+                "TELEGRAM_BOT_TOKEN": "",
+                "TELEGRAM_CHAT_ID": "",
+            })
+            for cfg_f in (ROOT / "kotak_token.json", ROOT / "telegram_config.json"):
+                if cfg_f.exists():
+                    try:
+                        cfg_f.unlink()
+                    except Exception:
+                        pass
             _PANEL_SESSIONS.clear()
             _save_sessions()
             _BROKER_CACHE["ts"] = 0.0
