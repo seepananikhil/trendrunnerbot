@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AreaSeries, HistogramSeries, LineSeries, createChart, type IChartApi } from "lightweight-charts"
+import { AreaSeries, HistogramSeries, createChart, type IChartApi } from "lightweight-charts"
 import { BarChart3, RefreshCw, Terminal, TrendingUp } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -29,6 +29,10 @@ interface EquityPoint {
   daily_pnl: number
   cum_pnl: number
   capital: number
+  opening_balance?: number | null
+  closing_balance?: number | null
+  high_balance?: number | null
+  low_balance?: number | null
 }
 
 interface SeriesStats {
@@ -63,6 +67,7 @@ export function PaperPage() {
   const [state, setState] = useState<StateResp | null>(null)
   const [perf, setPerf] = useState<PerfResp | null>(null)
   const [loading, setLoading] = useState(true)
+  const [modeTab, setModeTab] = useState<"real" | "paper">("real")
   const capChartRef = useRef<HTMLDivElement | null>(null)
   const payoffChartRef = useRef<HTMLDivElement | null>(null)
 
@@ -95,13 +100,11 @@ export function PaperPage() {
     }
   }, [load])
 
-  const curve = perf?.equity_curve ?? []
-  const realCurve = perf?.real?.equity_curve ?? []
-  const paperCurve = perf?.paper?.equity_curve ?? []
-  const hasAnyCurve = curve.length > 0 || realCurve.length > 0 || paperCurve.length > 0
+  const activeStats = modeTab === "real" ? perf?.real : perf?.paper
+  const activeCurve = activeStats?.equity_curve ?? []
 
   useEffect(() => {
-    if (!capChartRef.current || !payoffChartRef.current || !hasAnyCurve) return
+    if (!capChartRef.current || !payoffChartRef.current || activeCurve.length === 0) return
 
     const commonOpts = {
       layout: { background: { color: "transparent" }, textColor: "#94a3b8", fontSize: 11 },
@@ -112,40 +115,22 @@ export function PaperPage() {
     }
 
     const capChart: IChartApi = createChart(capChartRef.current, { ...commonOpts, width: capChartRef.current.clientWidth })
-    if (realCurve.length > 0) {
-      const realArea = capChart.addSeries(AreaSeries, {
-        title: "Real",
-        lineColor: "#10b981",
-        topColor: "rgba(16, 185, 129, 0.28)",
-        bottomColor: "rgba(16, 185, 129, 0.02)",
-        lineWidth: 2,
-      })
-      realArea.setData(realCurve.map((pt) => ({ time: pt.time as any, value: pt.capital })))
-    }
-    if (paperCurve.length > 0) {
-      const paperLine = capChart.addSeries(LineSeries, {
-        title: "Paper",
-        color: "#38bdf8",
-        lineWidth: 2,
-      })
-      paperLine.setData(paperCurve.map((pt) => ({ time: pt.time as any, value: pt.capital })))
-    }
-    if (realCurve.length === 0 && paperCurve.length === 0 && curve.length > 0) {
-      const area = capChart.addSeries(AreaSeries, {
-        lineColor: "#10b981",
-        topColor: "rgba(16, 185, 129, 0.35)",
-        bottomColor: "rgba(16, 185, 129, 0.02)",
-        lineWidth: 2,
-      })
-      area.setData(curve.map((pt) => ({ time: pt.time as any, value: pt.capital })))
-    }
+    const lineColor = modeTab === "real" ? "#10b981" : "#38bdf8"
+    const topColor = modeTab === "real" ? "rgba(16, 185, 129, 0.32)" : "rgba(56, 189, 248, 0.32)"
+    const bottomColor = modeTab === "real" ? "rgba(16, 185, 129, 0.02)" : "rgba(56, 189, 248, 0.02)"
+    const area = capChart.addSeries(AreaSeries, {
+      lineColor,
+      topColor,
+      bottomColor,
+      lineWidth: 2,
+    })
+    area.setData(activeCurve.map((pt) => ({ time: pt.time as any, value: pt.closing_balance ?? pt.capital })))
     capChart.timeScale().fitContent()
 
     const payChart: IChartApi = createChart(payoffChartRef.current, { ...commonOpts, width: payoffChartRef.current.clientWidth })
     const hist = payChart.addSeries(HistogramSeries, { priceFormat: { type: "price", precision: 0, minMove: 1 } })
-    const payoffSource = curve.length > 0 ? curve : (realCurve.length > 0 ? realCurve : paperCurve)
     hist.setData(
-      payoffSource.map((pt) => ({
+      activeCurve.map((pt) => ({
         time: pt.time as any,
         value: pt.daily_pnl,
         color: pt.daily_pnl >= 0 ? "#10b981" : "#ef4444",
@@ -163,48 +148,63 @@ export function PaperPage() {
       capChart.remove()
       payChart.remove()
     }
-  }, [curve, realCurve, paperCurve, hasAnyCurve])
+  }, [activeCurve, modeTab])
 
   const trades = (state?.trades ?? []).slice().reverse()
   const orders = (state?.api_orders ?? []).slice().reverse()
   const logs = (state?.logs ?? []).slice(-40).reverse()
-  const startCap = perf?.starting_capital ?? 100000
-  const realCap = perf?.real?.current_capital ?? startCap
-  const realPnl = perf?.real?.total_pnl ?? 0
-  const realDd = perf?.real?.max_dd ?? 0
-  const realRetPct = startCap > 0 ? ((realPnl / startCap) * 100).toFixed(1) : "0.0"
-
-  const paperCap = perf?.paper?.current_capital ?? startCap
-  const paperPnl = perf?.paper?.total_pnl ?? 0
-  const paperDd = perf?.paper?.max_dd ?? 0
-  const paperRetPct = startCap > 0 ? ((paperPnl / startCap) * 100).toFixed(1) : "0.0"
+  const startCap = activeStats?.starting_capital ?? (modeTab === "real" ? 0 : 100000)
+  const curCap = activeStats?.current_capital ?? startCap
+  const totPnl = activeStats?.total_pnl ?? 0
+  const maxDd = activeStats?.max_dd ?? 0
+  const retPct = startCap > 0 ? ((totPnl / startCap) * 100).toFixed(1) : "0.0"
+  const winDays = activeCurve.filter((c) => c.daily_pnl > 0).length
+  const lossDays = activeCurve.filter((c) => c.daily_pnl < 0).length
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="inline-flex items-center rounded-lg border border-border/70 bg-muted/40 p-1">
+          <button
+            type="button"
+            onClick={() => setModeTab("real")}
+            className={cn(
+              "px-3 py-1.5 rounded-md text-xs font-bold tracking-wide transition-colors",
+              modeTab === "real" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            Real Portfolio
+          </button>
+          <button
+            type="button"
+            onClick={() => setModeTab("paper")}
+            className={cn(
+              "px-3 py-1.5 rounded-md text-xs font-bold tracking-wide transition-colors",
+              modeTab === "paper" ? "bg-sky-500/20 text-sky-400 border border-sky-500/40" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            Paper Simulation
+          </button>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void load()} className="h-8 px-3 text-xs gap-1.5">
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+          Refresh
+        </Button>
+      </div>
+
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Card>
           <CardHeader className="pb-1 pt-3 px-4">
-            <CardTitle className="text-[11px] uppercase tracking-wider text-emerald-500">Real Portfolio</CardTitle>
+            <CardTitle className={cn("text-[11px] uppercase tracking-wider", modeTab === "real" ? "text-emerald-500" : "text-sky-400")}>
+              {modeTab === "real" ? "Real Account Balance" : "Paper Growing Capital"}
+            </CardTitle>
           </CardHeader>
           <CardContent className="pb-3 px-4">
             <div className="text-xl font-black font-mono text-foreground">
-              ₹{Math.round(realCap).toLocaleString("en-IN")}
+              ₹{Math.round(curCap).toLocaleString("en-IN")}
             </div>
-            <div className={cn("text-[11px] font-mono font-bold", realPnl >= 0 ? "text-emerald-500" : "text-rose-500")}>
-              {realPnl >= 0 ? "+" : "-"}₹{Math.abs(Math.round(realPnl)).toLocaleString("en-IN")} ({realRetPct}%) · DD -₹{Math.abs(Math.round(realDd)).toLocaleString("en-IN")}
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-1 pt-3 px-4">
-            <CardTitle className="text-[11px] uppercase tracking-wider text-sky-400">Paper Portfolio</CardTitle>
-          </CardHeader>
-          <CardContent className="pb-3 px-4">
-            <div className="text-xl font-black font-mono text-foreground">
-              ₹{Math.round(paperCap).toLocaleString("en-IN")}
-            </div>
-            <div className={cn("text-[11px] font-mono font-bold", paperPnl >= 0 ? "text-sky-400" : "text-rose-500")}>
-              {paperPnl >= 0 ? "+" : "-"}₹{Math.abs(Math.round(paperPnl)).toLocaleString("en-IN")} ({paperRetPct}%) · DD -₹{Math.abs(Math.round(paperDd)).toLocaleString("en-IN")}
+            <div className={cn("text-[11px] font-mono font-bold", totPnl >= 0 ? "text-emerald-500" : "text-rose-500")}>
+              {totPnl >= 0 ? "+" : "-"}₹{Math.abs(Math.round(totPnl)).toLocaleString("en-IN")} ({retPct}%)
             </div>
           </CardContent>
         </Card>
@@ -216,18 +216,29 @@ export function PaperPage() {
             <div className={cn("text-xl font-black font-mono", (state?.mtm_pnl ?? 0) >= 0 ? "text-emerald-500" : "text-rose-500")}>
               {(state?.mtm_pnl ?? 0) >= 0 ? "+" : "-"}₹{Math.abs(Math.round(state?.mtm_pnl ?? 0)).toLocaleString("en-IN")}
             </div>
-            <div className="text-[11px] font-mono text-muted-foreground">Base: ₹{Math.round(startCap).toLocaleString("en-IN")}</div>
+            <div className="text-[11px] font-mono text-muted-foreground">Start: ₹{Math.round(startCap).toLocaleString("en-IN")}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-1 pt-3 px-4">
+            <CardTitle className="text-[11px] uppercase tracking-wider text-muted-foreground">Max Drawdown</CardTitle>
+          </CardHeader>
+          <CardContent className="pb-3 px-4">
+            <div className="text-xl font-black font-mono text-rose-500">
+              -₹{Math.abs(Math.round(maxDd)).toLocaleString("en-IN")}
+            </div>
+            <div className="text-[11px] font-mono text-muted-foreground">
+              Days: {winDays}W / {lossDays}L
+            </div>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-1 pt-3 px-4">
             <CardTitle className="text-[11px] uppercase tracking-wider text-muted-foreground">Trades / Orders</CardTitle>
           </CardHeader>
-          <CardContent className="pb-3 px-4 flex items-center justify-between">
+          <CardContent className="pb-3 px-4">
             <div className="text-xl font-black font-mono">{trades.length} / {orders.length}</div>
-            <Button variant="outline" size="sm" onClick={() => void load()} className="h-7 px-2 text-xs">
-              <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-            </Button>
+            <div className="text-[11px] font-mono text-muted-foreground">{activeCurve.length} tracked day(s)</div>
           </CardContent>
         </Card>
       </div>
@@ -235,20 +246,16 @@ export function PaperPage() {
       {/* CAPITAL GROWTH & DAILY PAYOFF GRAPHS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card>
-          <CardHeader className="py-2.5 px-4 border-b border-border/60 flex flex-row items-center justify-between">
+          <CardHeader className="py-2.5 px-4 border-b border-border/60">
             <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-              <TrendingUp className="size-4 text-emerald-500" />
-              Portfolio Growth (Real vs Paper)
+              <TrendingUp className={cn("size-4", modeTab === "real" ? "text-emerald-500" : "text-sky-400")} />
+              {modeTab === "real" ? "Real Daily Balance Growth" : "Paper Capital Growth"}
             </CardTitle>
-            <div className="flex items-center gap-3 text-[11px] font-mono">
-              <span className="flex items-center gap-1 text-emerald-500"><span className="size-2 rounded-full bg-emerald-500 inline-block" />Real</span>
-              <span className="flex items-center gap-1 text-sky-400"><span className="size-2 rounded-full bg-sky-400 inline-block" />Paper</span>
-            </div>
           </CardHeader>
           <CardContent className="p-3">
-            {!hasAnyCurve ? (
+            {activeCurve.length === 0 ? (
               <div className="h-[220px] flex items-center justify-center text-xs font-mono text-muted-foreground">
-                No daily closed trades yet to plot Real vs Paper growth.
+                No {modeTab} daily records yet.
               </div>
             ) : (
               <div ref={capChartRef} className="w-full h-[220px]" />
@@ -264,7 +271,7 @@ export function PaperPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-3">
-            {curve.length === 0 ? (
+            {activeCurve.length === 0 ? (
               <div className="h-[220px] flex items-center justify-center text-xs font-mono text-muted-foreground">
                 No daily payoffs recorded yet.
               </div>
@@ -274,6 +281,51 @@ export function PaperPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* DAILY BALANCE LEDGER */}
+      <Card>
+        <CardHeader className="py-2.5 px-4 border-b border-border/60">
+          <CardTitle className="text-xs font-bold uppercase tracking-wider">
+            {modeTab === "real" ? "Real Account Daily Balance History" : "Paper Daily Balance History"} ({activeCurve.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto max-h-[260px]">
+          {activeCurve.length === 0 ? (
+            <div className="text-xs font-mono text-muted-foreground text-center py-6">No daily balance history recorded yet.</div>
+          ) : (
+            <table className="w-full text-xs font-mono">
+              <thead className="bg-muted/40 text-muted-foreground border-b border-border/50">
+                <tr>
+                  <th className="text-left px-3 py-2">Date</th>
+                  <th className="text-right px-3 py-2">Opening</th>
+                  <th className="text-right px-3 py-2">High</th>
+                  <th className="text-right px-3 py-2">Low</th>
+                  <th className="text-right px-3 py-2">Closing</th>
+                  <th className="text-right px-3 py-2">Day P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeCurve.slice().reverse().map((pt) => {
+                  const openV = pt.opening_balance ?? (pt.capital - pt.daily_pnl)
+                  const closeV = pt.closing_balance ?? pt.capital
+                  return (
+                    <tr key={pt.time} className="border-b border-border/30 hover:bg-muted/20">
+                      <td className="px-3 py-1.5 font-semibold">{pt.time}</td>
+                      <td className="px-3 py-1.5 text-right">₹{Math.round(openV).toLocaleString("en-IN")}</td>
+                      <td className="px-3 py-1.5 text-right text-muted-foreground">{pt.high_balance ? `₹${Math.round(pt.high_balance).toLocaleString("en-IN")}` : "—"}</td>
+                      <td className="px-3 py-1.5 text-right text-muted-foreground">{pt.low_balance ? `₹${Math.round(pt.low_balance).toLocaleString("en-IN")}` : "—"}</td>
+                      <td className="px-3 py-1.5 text-right font-bold">₹{Math.round(closeV).toLocaleString("en-IN")}</td>
+                      <td className={cn("px-3 py-1.5 text-right font-bold", pt.daily_pnl >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                        {pt.daily_pnl >= 0 ? "+" : "-"}₹{Math.abs(Math.round(pt.daily_pnl)).toLocaleString("en-IN")}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card>

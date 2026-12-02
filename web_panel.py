@@ -668,21 +668,50 @@ def _read_calendar_performance(month_str: str) -> dict:
     real_daily = _collect_daily_csv(ROOT / "data" / "performance" / "trend_runner_trades.csv")
     paper_daily = _collect_daily_csv(ROOT / "paper" / "performance" / "trend_runner_trades.csv")
 
+    acct_rows: dict[str, dict[str, float]] = {}
     acct_csv = ROOT / "data" / "performance" / "daily_account_pnl.csv"
     if acct_csv.exists():
         try:
             with acct_csv.open("r", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
                     d_str = str(r.get("date", "")).strip()
-                    if d_str and len(d_str) >= 10:
-                        real_daily[d_str] = float(r.get("net_pnl") or 0.0)
+                    if not d_str or len(d_str) < 10:
+                        continue
+                    net_v = float(r.get("net_pnl") or 0.0)
+                    real_daily[d_str] = net_v
+                    acct_rows[d_str] = {
+                        "opening_balance": float(r.get("opening_balance") or 0.0),
+                        "closing_balance": float(r.get("closing_balance") or 0.0),
+                        "high_balance": float(r.get("high_balance") or 0.0),
+                        "low_balance": float(r.get("low_balance") or 0.0),
+                        "net_pnl": net_v,
+                    }
         except Exception:
             pass
 
-    all_daily: dict[str, float] = {}
-    for src in (paper_daily, real_daily):
-        for d_str, val in src.items():
-            all_daily[d_str] = all_daily.get(d_str, 0.0) + val
+    # Merge live Kotak balance for today so opening->closing balance updates in real time
+    today_s = datetime.now(IST).strftime("%Y-%m-%d")
+    live_funds = _BROKER_CACHE.get("funds") or {}
+    if live_funds.get("ok") and live_funds.get("available_equity_funds") is not None:
+        try:
+            live_bal = float(live_funds["available_equity_funds"])
+        except (TypeError, ValueError):
+            live_bal = 0.0
+        if live_bal > 0:
+            live_mtm = float(_BROKER_CACHE.get("mtm") or 0.0)
+            cur = acct_rows.get(today_s, {})
+            open_b = cur.get("opening_balance") or max(0.0, round(live_bal - live_mtm, 2))
+            high_b = max(cur.get("high_balance") or 0.0, open_b, live_bal)
+            low_b = min(cur.get("low_balance") or live_bal, open_b, live_bal)
+            day_pnl = round(live_bal - open_b, 2) if open_b > 0 else round(live_mtm, 2)
+            acct_rows[today_s] = {
+                "opening_balance": round(open_b, 2),
+                "closing_balance": round(live_bal, 2),
+                "high_balance": round(high_b, 2),
+                "low_balance": round(low_b, 2),
+                "net_pnl": day_pnl,
+            }
+            real_daily[today_s] = day_pnl
 
     try:
         start_cap = float(os.getenv("ACCOUNT_CAPITAL", "100000") or 100000.0)
@@ -691,32 +720,55 @@ def _read_calendar_performance(month_str: str) -> dict:
     if start_cap < 50000.0:
         start_cap = 100000.0
 
-    def _build_equity_stats(daily_map: dict[str, float]) -> dict:
+    def _build_equity_stats(daily_map: dict[str, float], bal_rows: Optional[dict[str, dict[str, float]]] = None) -> dict:
         c_pnl = 0.0
-        p_pnl = 0.0
+        p_cap = 0.0
         m_dd = 0.0
+        first_open = 0.0
+        last_cap = 0.0
         curve = []
         for d_str in sorted(daily_map.keys()):
             dp = round(daily_map[d_str], 2)
             c_pnl = round(c_pnl + dp, 2)
-            p_pnl = max(p_pnl, c_pnl)
-            m_dd = min(m_dd, c_pnl - p_pnl)
+            b_info = (bal_rows or {}).get(d_str) or {}
+            open_b = round(float(b_info.get("opening_balance") or 0.0), 2)
+            close_b = round(float(b_info.get("closing_balance") or 0.0), 2)
+            high_b = round(float(b_info.get("high_balance") or 0.0), 2)
+            low_b = round(float(b_info.get("low_balance") or 0.0), 2)
+
+            if open_b > 0 and first_open <= 0:
+                first_open = open_b
+            cap_val = close_b if close_b > 0 else round((first_open or start_cap) + c_pnl, 2)
+            if p_cap <= 0:
+                p_cap = max(open_b or cap_val, cap_val)
+            else:
+                p_cap = max(p_cap, cap_val)
+            m_dd = min(m_dd, round(cap_val - p_cap, 2))
+            last_cap = cap_val
+
             curve.append({
                 "time": d_str,
                 "daily_pnl": dp,
                 "cum_pnl": c_pnl,
-                "capital": round(start_cap + c_pnl, 2),
+                "capital": cap_val,
+                "opening_balance": open_b or None,
+                "closing_balance": close_b or None,
+                "high_balance": high_b or None,
+                "low_balance": low_b or None,
             })
+
+        base_cap = first_open if first_open > 0 else start_cap
+        cur_cap = last_cap if last_cap > 0 else base_cap
+        tot_pnl = round(cur_cap - base_cap, 2) if (bal_rows and first_open > 0) else round(c_pnl, 2)
         return {
-            "starting_capital": start_cap,
-            "current_capital": round(start_cap + c_pnl, 2),
-            "total_pnl": round(c_pnl, 2),
+            "starting_capital": base_cap,
+            "current_capital": cur_cap,
+            "total_pnl": tot_pnl,
             "max_dd": round(m_dd, 2),
             "equity_curve": curve,
         }
 
-    combined_stats = _build_equity_stats(all_daily)
-    real_stats = _build_equity_stats(real_daily)
+    real_stats = _build_equity_stats(real_daily, acct_rows)
     paper_stats = _build_equity_stats(paper_daily)
 
     return {
@@ -727,7 +779,7 @@ def _read_calendar_performance(month_str: str) -> dict:
         "win_rate": round((month_wins / total_trades) * 100.0, 1) if total_trades > 0 else 0.0,
         "trading_days": len(days),
         "days": days,
-        **combined_stats,
+        **real_stats,
         "real": real_stats,
         "paper": paper_stats,
     }
@@ -1675,8 +1727,21 @@ def start_web_panel(
                         _BROKER_CACHE["mtm"] = round(realized_base + tot_unreal, 2)
                         _BROKER_CACHE["ts"] = now_ts
                     if order_dirty or (now_ts - last_funds_ts) >= 15.0:
-                        _BROKER_CACHE["funds"] = available_kotak_funds()
+                        f_res = available_kotak_funds()
+                        _BROKER_CACHE["funds"] = f_res
                         last_funds_ts = now_ts
+                        if f_res.get("ok") and f_res.get("available_equity_funds") is not None:
+                            try:
+                                bal_v = float(f_res["available_equity_funds"])
+                                if bal_v > 0:
+                                    from risk_guardian import _record_daily_account_pnl
+                                    _record_daily_account_pnl(
+                                        datetime.now(IST).strftime("%Y-%m-%d"),
+                                        float(_BROKER_CACHE.get("mtm") or 0.0),
+                                        current_balance=bal_v,
+                                    )
+                            except Exception:
+                                pass
                 else:
                     _BROKER_CACHE["funds"] = {"ok": False}
                     _BROKER_CACHE["mtm"] = 0.0

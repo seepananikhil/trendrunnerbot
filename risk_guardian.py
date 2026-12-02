@@ -335,14 +335,22 @@ def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]
 _LAST_PNL_SNAP_TS: float = 0.0
 
 
-def _record_daily_account_pnl(day: str, net_mtm: float) -> None:
-    """Persist today's live Kotak account MTM P&L snapshot to data/performance/daily_account_pnl.csv."""
+def _record_daily_account_pnl(day: str, net_mtm: float, current_balance: Optional[float] = None) -> None:
+    """Persist today's live Kotak account balance (open/high/low/close) & MTM P&L to data/performance/daily_account_pnl.csv."""
     global _LAST_PNL_SNAP_TS
     now = time.time()
     if (now - _LAST_PNL_SNAP_TS) < 30.0:
         return
     _LAST_PNL_SNAP_TS = now
     try:
+        if current_balance is None:
+            from broker_kotak import available_kotak_funds
+            f_res = available_kotak_funds()
+            if f_res.get("ok") and f_res.get("available_equity_funds") is not None:
+                bal_val = float(f_res["available_equity_funds"])
+                if bal_val > 0:
+                    current_balance = bal_val
+
         perf_dir = ROOT / "data" / "performance"
         perf_dir.mkdir(parents=True, exist_ok=True)
         csv_path = perf_dir / "daily_account_pnl.csv"
@@ -354,17 +362,41 @@ def _record_daily_account_pnl(day: str, net_mtm: float) -> None:
                     d = str(r.get("date", "")).strip()
                     if d:
                         rows[d] = r
+
+        prev = rows.get(day, {})
+        prev_open = float(prev.get("opening_balance") or 0.0)
+        prev_high = float(prev.get("high_balance") or 0.0)
+        prev_low = float(prev.get("low_balance") or 0.0)
+
+        if current_balance is not None and current_balance > 0:
+            close_bal = round(current_balance, 2)
+            open_bal = round(prev_open, 2) if prev_open > 0 else round(max(0.0, close_bal - net_mtm), 2)
+            high_bal = round(max(prev_high, open_bal, close_bal), 2) if prev_high > 0 else round(max(open_bal, close_bal), 2)
+            low_bal = round(min(prev_low, open_bal, close_bal), 2) if prev_low > 0 else round(min(open_bal, close_bal), 2)
+        else:
+            open_bal = round(prev_open, 2)
+            close_bal = round(float(prev.get("closing_balance") or 0.0), 2)
+            high_bal = round(prev_high, 2)
+            low_bal = round(prev_low, 2)
+
+        day_pnl = round(close_bal - open_bal, 2) if (open_bal > 0 and close_bal > 0) else round(net_mtm, 2)
         rows[day] = {
             "date": day,
-            "net_pnl": f"{round(net_mtm, 2):.2f}",
+            "opening_balance": f"{open_bal:.2f}" if open_bal > 0 else "",
+            "closing_balance": f"{close_bal:.2f}" if close_bal > 0 else "",
+            "high_balance": f"{high_bal:.2f}" if high_bal > 0 else "",
+            "low_balance": f"{low_bal:.2f}" if low_bal > 0 else "",
+            "net_pnl": f"{day_pnl:.2f}",
             "updated_at": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
         }
         import csv
+        fieldnames = ["date", "opening_balance", "closing_balance", "high_balance", "low_balance", "net_pnl", "updated_at"]
         with csv_path.open("w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=["date", "net_pnl", "updated_at"])
+            w = csv.DictWriter(f, fieldnames=fieldnames)
             w.writeheader()
             for d in sorted(rows.keys()):
-                w.writerow(rows[d])
+                row_out = {k: rows[d].get(k, "") for k in fieldnames}
+                w.writerow(row_out)
     except Exception as exc:
         logger.debug(f"Daily account PnL snapshot error: {exc}")
 
