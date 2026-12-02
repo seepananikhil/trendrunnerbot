@@ -1971,8 +1971,8 @@
               <button class="btn btn-primary" style="flex:1;" onclick="saveAccountSettings()">
                 <span>🔑 Save &amp; Reconnect Accounts</span>
               </button>
-              <button class="btn btn-danger" style="width:auto;" onclick="resetAccountPin()" title="Clear Kotak MPIN & session to setup a new account">
-                <span>🔄 Reset PIN &amp; Account</span>
+              <button class="btn btn-danger" style="width:auto;" onclick="resetAccountPin()" title="Wipe all Kotak, Telegram, PIN, trade logs & history for a clean slate">
+                <span>🧹 Full Reset (Clean Slate)</span>
               </button>
             </div>
           </div>
@@ -3362,11 +3362,11 @@
     }
 
     async function resetAccountPin() {
-      if (!confirm("Reset Kotak Neo PIN & session? This unlocks the setup page so you can enter a new Kotak account and MPIN.")) return;
+      if (!confirm("Full Reset: This will wipe ALL Kotak & Telegram credentials, PIN lock, trade history, orders, and logs for a clean slate. Continue?")) return;
       try {
-        const res = await fetch("/api/auth/reset_pin", { method: "POST" });
+        const res = await fetch("/api/auth/factory_reset", { method: "POST" });
         const d = await res.json();
-        showBannerToast(d.message || "Account & PIN reset.", !!d.ok);
+        showBannerToast(d.message || "Full reset complete.", !!d.ok);
         if (d.ok) {
           document.getElementById("btnLockPanel").classList.add("hidden");
           refreshState();

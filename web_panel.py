@@ -1232,7 +1232,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(401, {"ok": False, "locked": True, "error": "Kotak Neo PIN required"})
             return
 
-        if self.path == "/api/auth/reset_pin":
+        if self.path in ("/api/auth/reset_pin", "/api/auth/factory_reset"):
             _update_env_file({
                 "NEO_CONSUMER_KEY": "",
                 "NEO_UCC": "",
@@ -1244,18 +1244,44 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "TELEGRAM_BOT_TOKEN": "",
                 "TELEGRAM_CHAT_ID": "",
             })
-            for cfg_f in (ROOT / "kotak_token.json", ROOT / "telegram_config.json"):
+            for cfg_f in (
+                ROOT / "kotak_token.json",
+                ROOT / "telegram_config.json",
+                ROOT / "RISK_LOCK.json",
+                ROOT / "STOP_TRADING",
+                _SESSIONS_PATH,
+                ROOT / "data" / "performance" / "trend_runner_trades.csv",
+                ROOT / "paper" / "performance" / "trend_runner_trades.csv",
+                ROOT / "data" / "live" / "manual_scalp_orders.csv",
+            ):
                 if cfg_f.exists():
                     try:
                         cfg_f.unlink()
                     except Exception:
                         pass
+            for glob_dir, pat in ((ROOT / "data" / "live", "live_orders_*.csv"), (ROOT / "data" / "live", "quotes_*.json")):
+                if glob_dir.exists():
+                    for f in glob_dir.glob(pat):
+                        try:
+                            f.unlink()
+                        except Exception:
+                            pass
+            log_file = ROOT / "logs" / "engine.log"
+            if log_file.exists():
+                try:
+                    log_file.write_text("", encoding="utf-8")
+                except Exception:
+                    pass
+            _SCALP_MONITORS.clear()
             _PANEL_SESSIONS.clear()
             _save_sessions()
+            _BROKER_CACHE["funds"] = {"ok": False}
+            _BROKER_CACHE["mtm"] = 0.0
+            _BROKER_CACHE["positions"] = []
             _BROKER_CACHE["ts"] = 0.0
             self._send_json(
                 200,
-                {"ok": True, "pin_configured": False, "message": "PIN & Kotak session reset. Enter new account MPIN & credentials in Settings."},
+                {"ok": True, "pin_configured": False, "message": "Full reset complete. Clean slate ready for new account setup."},
                 extra_headers={"Set-Cookie": "tr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"},
             )
             return
