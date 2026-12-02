@@ -1,0 +1,15 @@
+timestamp,action,symbol,qty,order_id,signal_price,fill_price,slippage,latency_ms,status,reason,mode,pnl_rs
+2026-11-28 07:37:37,BUY,SENSEX26D0384500CE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:37:47,BUY,SENSEX26D0384500PE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:38:08,BUY,SENSEX26D0384500CE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:38:14,BUY,SENSEX26D0384500CE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:41:34,BUY,SENSEX26D0384500CE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:41:57,BUY,SENSEX26D0384500CE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:42:03,BUY,SENSEX26D0384500PE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:44:56,BUY,SENSEX26D0384500CE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:45:03,BUY,SENSEX26D0384500PE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:45:04,BUY,SENSEX26D0384500PE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:45:09,BUY,SENSEX26D1084500CE,20,,0.0,0.0,0.0,0.0,REJECTED,Kotak Neo order rejected: unauthorized,MANUAL_SCALP,0.0
+2026-11-28 07:45:11,BUY,SENSEX26D1084500PE,20,,0.0,0.0,0.0,0.0,REJECTED,"Kotak Neo order rejected: (0)
+Reason: Server disconnected
+",MANUAL_SCALP,0.0
