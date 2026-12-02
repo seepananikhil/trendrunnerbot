@@ -2301,7 +2301,8 @@
         let runnerPnl = 0;
         sPos.forEach(s => { runnerPnl += Number(s.pnl_rs || 0); });
         const mtm = Number(d.mtm_pnl || 0);
-        const totalNetPnl = (String(d.env.TRADING_MODE || "paper").toLowerCase() === "live" && bPos.length > 0) ? mtm : (mtm + runnerPnl);
+        const isLiveMode = String(d.env.TRADING_MODE || "paper").toLowerCase() === "live";
+        const totalNetPnl = isLiveMode ? mtm : (mtm + runnerPnl);
 
         const rPill = document.getElementById("runnerPnlPill");
         rPill.classList.toggle("hidden", sPos.length === 0);
@@ -2464,13 +2465,15 @@
         if (apiOrders.length > 0) {
           apiOrdersBody.innerHTML = apiOrders.slice(-25).reverse().map(o => {
             const isBuy = String(o.action).toUpperCase() === 'BUY';
+            const stUp = String(o.status || 'DONE').toUpperCase();
+            const stCls = stUp === 'FILLED' ? 'badge-ok' : (stUp.includes('REJECT') ? 'badge-err' : 'badge-warn');
             return `<tr>
               <td style="font-family:var(--font-mono);font-size:11px;">${(o.timestamp || '').split(' ')[1] || o.timestamp}</td>
               <td><span class="${isBuy ? 'pos-type-ce' : 'pos-type-pe'}">${o.action || '—'}</span></td>
               <td style="font-family:var(--font-mono);font-size:11px;"><strong>${o.symbol || '—'}</strong></td>
               <td>${o.qty || '—'}</td>
               <td>₹${Number(o.fill_price || 0).toFixed(2)}</td>
-              <td><span class="badge ${o.status === 'FILLED' ? 'badge-ok' : 'badge-warn'}" style="font-size:9.5px;padding:1px 5px;">${o.status || 'DONE'}</span></td>
+              <td><span class="badge ${stCls}" style="font-size:9.5px;padding:1px 5px;">${stUp}</span></td>
             </tr>`;
           }).join("");
         } else {

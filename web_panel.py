@@ -85,7 +85,7 @@ _ENV_SAFE_KEYS = (
 _ENGINES_REF: dict = {}
 _TELEMETRY_REF: dict = {}
 _DUAL_REF: dict = {}
-_BROKER_CACHE: dict = {"ts": 0.0, "funds": {"ok": False}, "mtm": 0.0, "positions": []}
+_BROKER_CACHE: dict = {"ts": 0.0, "funds": {"ok": False}, "mtm": 0.0, "positions": [], "orders": [], "broker_trades": []}
 _SCALP_MONITORS: dict[str, dict] = {}
 
 
@@ -595,6 +595,115 @@ def _read_today_trades() -> list[dict]:
     return today_rows[-30:] if today_rows else rows[-20:]
 
 
+def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Fetch today's Kotak Neo order_report and reconstruct FIFO round-trip closed trades."""
+    client = get_kotak_client()
+    if not client:
+        return [], []
+    try:
+        res = client.order_report()
+    except Exception:
+        return [], []
+    if not isinstance(res, dict) or str(res.get("stat", "")).lower() != "ok":
+        return [], []
+
+    today_kotak = datetime.now(IST).strftime("%d-%b-%Y").lower()
+    raw_orders = []
+    for o in (res.get("data") or []):
+        dt_str = str(o.get("ordDtTm") or "").strip()
+        if dt_str and not dt_str.lower().startswith(today_kotak):
+            continue
+        raw_orders.append(o)
+
+    def _ord_key(o: dict):
+        dt_s = str(o.get("ordDtTm") or "").strip()
+        try:
+            dt_v = datetime.strptime(dt_s, "%d-%b-%Y %H:%M:%S")
+        except Exception:
+            dt_v = datetime.min
+        try:
+            oid = int(str(o.get("nOrdNo") or "0").strip() or "0")
+        except Exception:
+            oid = 0
+        return (dt_v, oid)
+
+    raw_orders.sort(key=_ord_key)
+
+    broker_orders: list[dict] = []
+    by_sym: dict[str, list[dict]] = {}
+    for o in raw_orders:
+        st_raw = str(o.get("ordSt") or "").strip().lower()
+        tt = str(o.get("trnsTp") or "").strip().upper()
+        sym = str(o.get("trdSym") or "").strip()
+        qty = int(o.get("fldQty") or o.get("qty") or 0)
+        prc = float(o.get("avgPrc") or o.get("prc") or 0.0)
+        dt_s = str(o.get("ordDtTm") or "").strip()
+        tm_s = dt_s.split()[1] if len(dt_s.split()) > 1 else dt_s
+        if st_raw in ("complete", "trd", "traded", "filled"):
+            st_lbl = "FILLED"
+            by_sym.setdefault(sym, []).append(o)
+        elif "reject" in st_raw:
+            st_lbl = "REJECTED"
+        elif "cancel" in st_raw:
+            st_lbl = "CANCELLED"
+        else:
+            st_lbl = st_raw.upper() or "OPEN"
+
+        broker_orders.append({
+            "timestamp": f"{datetime.now(IST).strftime('%Y-%m-%d')} {tm_s}",
+            "action": "BUY" if tt == "B" else "SELL",
+            "symbol": sym,
+            "qty": qty,
+            "fill_price": prc,
+            "status": st_lbl,
+            "reason": str(o.get("rejRsn") or "Kotak Live"),
+            "order_id": str(o.get("nOrdNo") or ""),
+        })
+
+    # FIFO round-trip trade reconstruction
+    broker_trades: list[dict] = []
+    for sym, ords in by_sym.items():
+        side_lbl = "CALL" if sym.upper().endswith("CE") else ("PUT" if sym.upper().endswith("PE") else "OPT")
+        buys: list[dict] = []
+        for o in ords:
+            tt = str(o.get("trnsTp") or "").strip().upper()
+            qty = int(o.get("fldQty") or o.get("qty") or 0)
+            prc = float(o.get("avgPrc") or 0.0)
+            dt_parts = str(o.get("ordDtTm") or "").split()
+            tm = dt_parts[1][:5] if len(dt_parts) > 1 else "--:--"
+            if qty <= 0:
+                continue
+            if tt == "B":
+                buys.append({"qty": qty, "price": prc, "time": tm})
+            elif tt == "S":
+                rem = qty
+                while rem > 0 and buys:
+                    b = buys[0]
+                    mq = min(rem, b["qty"])
+                    pts = round(prc - b["price"], 2)
+                    pnl_rs = round(pts * mq, 2)
+                    broker_trades.append({
+                        "date": datetime.now(IST).strftime("%Y-%m-%d"),
+                        "symbol": sym,
+                        "option": sym,
+                        "side": side_lbl,
+                        "entry_time": b["time"],
+                        "exit_time": tm,
+                        "entry_price": round(b["price"], 2),
+                        "exit_price": round(prc, 2),
+                        "qty": mq,
+                        "pnl_points": pts,
+                        "pnl_rupees": pnl_rs,
+                        "exit_reason": "KOTAK_LIVE",
+                    })
+                    b["qty"] -= mq
+                    rem -= mq
+                    if b["qty"] <= 0:
+                        buys.pop(0)
+
+    return broker_orders, broker_trades
+
+
 def _read_calendar_performance(month_str: str) -> dict:
     """Group closed trades by YYYY-MM-DD for calendar view."""
     target_month = (month_str or "").strip()[:7] or datetime.now(IST).strftime("%Y-%m")
@@ -980,10 +1089,22 @@ class PanelHandler(BaseHTTPRequestHandler):
                 _BROKER_CACHE["funds"] = {"ok": False}
                 _BROKER_CACHE["mtm"] = 0.0
                 _BROKER_CACHE["positions"] = []
+                _BROKER_CACHE["orders"] = []
+                _BROKER_CACHE["broker_trades"] = []
 
             funds = _BROKER_CACHE["funds"]
             mtm_pnl = _BROKER_CACHE["mtm"]
             positions = _BROKER_CACHE["positions"]
+            b_orders = list(_BROKER_CACHE.get("orders") or [])
+            b_trades = list(_BROKER_CACHE.get("broker_trades") or [])
+            csv_trades = _read_today_trades()
+            csv_orders = _read_today_api_orders()
+            merged_trades = b_trades if b_trades else csv_trades
+            if b_orders:
+                rejected_sim = [o for o in csv_orders if "REJECTED_SIM" in str(o.get("status", ""))]
+                merged_orders = b_orders + rejected_sim
+            else:
+                merged_orders = csv_orders
             locked, _ = is_risk_locked()
             env_safe = {k: os.getenv(k, "") for k in _ENV_SAFE_KEYS}
             running_strategy = []
@@ -1014,8 +1135,8 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "env": env_safe,
                 "portfolio": json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {},
                 "quotes": _get_latest_market_quotes(),
-                "trades": _read_today_trades(),
-                "api_orders": _read_today_api_orders(),
+                "trades": merged_trades,
+                "api_orders": merged_orders,
                 "telemetry": _TELEMETRY_REF,
                 "dual_gate": {"armed": _DUAL_REF.get("armed", {}), "confirmed": _DUAL_REF.get("confirmed")},
                 "logs": _read_recent_logs(60),
@@ -1753,6 +1874,9 @@ def start_web_panel(
                         realized_base = round(mtm_pnl - unreal_sum, 2)
                         _BROKER_CACHE["mtm"] = mtm_pnl
                         _BROKER_CACHE["positions"] = open_pos
+                        b_orders, b_trades = _fetch_kotak_live_orders_and_trades(open_pos)
+                        _BROKER_CACHE["orders"] = b_orders
+                        _BROKER_CACHE["broker_trades"] = b_trades
                         last_pos_ts = now_ts
                         _BROKER_CACHE["ts"] = now_ts
                     elif _BROKER_CACHE.get("positions"):
