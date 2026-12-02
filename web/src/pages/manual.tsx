@@ -825,7 +825,7 @@ export function ManualTradingPage() {
                 title="Available Trading Margin (Kotak Neo)"
               >
                 <Wallet className="size-3 text-primary shrink-0" />
-                <span>{availableFunds != null ? fmtRs(availableFunds) : isKotakConnected ? "₹37,258" : "—"}</span>
+                <span>{availableFunds != null ? fmtRs(availableFunds) : isKotakConnected ? "..." : "—"}</span>
               </div>
 
               {/* Closed Trades Log Button */}

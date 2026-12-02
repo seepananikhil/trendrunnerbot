@@ -170,7 +170,7 @@ export function SettingsPage() {
   )
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4">
+    <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
           {tabBtn("strategy", "Strategy & Strikes", Sliders)}
