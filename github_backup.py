@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""
+EOD GitHub Backup & Restore for Client-Specific Non-Secret Data.
+
+Pushes performance & order CSVs (never .env, tokens, or session files) to a
+dedicated `clients/<NEO_UCC>` branch so `main` remains clean for code deploys.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+import logging
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from typing import Optional
+
+import pytz
+
+logger = logging.getLogger("github_backup")
+ROOT = Path(__file__).resolve().parent
+IST = pytz.timezone("Asia/Kolkata")
+STAMP_FILE = ROOT / "data" / ".last_github_backup"
+
+
+def get_client_code() -> str:
+    raw = str(os.getenv("NEO_UCC", "") or "").strip()
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "", raw)
+    return cleaned or "default"
+
+
+def _remote_url_with_token() -> str:
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(ROOT), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        url = (res.stdout or "").strip()
+    except Exception:
+        url = ""
+    if not url:
+        return ""
+    pat = str(os.getenv("GITHUB_BACKUP_TOKEN", "") or "").strip()
+    if pat and url.startswith("https://") and "@" not in url:
+        return url.replace("https://", f"https://x-access-token:{pat}@", 1)
+    return url
+
+
+def _collect_client_files() -> list[tuple[Path, str]]:
+    """Return (src_path, rel_dest_path) for non-secret client data files."""
+    code = get_client_code()
+    prefix = f"clients/{code}"
+    items: list[tuple[Path, str]] = []
+
+    candidates = [
+        (ROOT / "data" / "performance" / "daily_account_pnl.csv", f"{prefix}/performance/daily_account_pnl.csv"),
+        (ROOT / "data" / "performance" / "trend_runner_trades.csv", f"{prefix}/performance/trend_runner_trades.csv"),
+        (ROOT / "paper" / "performance" / "trend_runner_trades.csv", f"{prefix}/paper/trend_runner_trades.csv"),
+    ]
+    for src, dst in candidates:
+        if src.is_file():
+            items.append((src, dst))
+
+    live_dir = ROOT / "data" / "live"
+    if live_dir.is_dir():
+        for f in sorted(live_dir.glob("live_orders_*.csv")):
+            if f.is_file():
+                items.append((f, f"{prefix}/orders/{f.name}"))
+
+    return items
+
+
+def backup_client_data(reason: str = "eod") -> dict:
+    """Copy non-secret client CSVs to a temp repo on branch `clients/<NEO_UCC>` and push."""
+    files = _collect_client_files()
+    if not files:
+        return {"ok": False, "message": "No client performance or order files to back up yet."}
+
+    remote = _remote_url_with_token()
+    if not remote:
+        return {"ok": False, "message": "Git origin remote URL not found."}
+
+    code = get_client_code()
+    branch = f"clients/{code}"
+
+    with tempfile.TemporaryDirectory(prefix="tr_backup_") as tmp:
+        tmp_dir = Path(tmp)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+
+        # Try cloning existing client branch; if missing on remote, init an orphan branch
+        clone = subprocess.run(
+            ["git", "clone", "--depth", "1", "--branch", branch, remote, str(tmp_dir)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=env,
+        )
+        if clone.returncode != 0:
+            subprocess.run(["git", "-C", str(tmp_dir), "init"], check=True, capture_output=True, timeout=10)
+            subprocess.run(["git", "-C", str(tmp_dir), "checkout", "-b", branch], check=True, capture_output=True, timeout=10)
+            subprocess.run(["git", "-C", str(tmp_dir), "remote", "add", "origin", remote], check=True, capture_output=True, timeout=10)
+
+        subprocess.run(["git", "-C", str(tmp_dir), "config", "user.name", f"TrendRunner ({code})"], capture_output=True, timeout=5)
+        subprocess.run(["git", "-C", str(tmp_dir), "config", "user.email", "bot@trendrunner.local"], capture_output=True, timeout=5)
+
+        for src, rel_dst in files:
+            dest = tmp_dir / rel_dst
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+
+        subprocess.run(["git", "-C", str(tmp_dir), "add", "."], check=True, capture_output=True, timeout=10)
+        diff = subprocess.run(["git", "-C", str(tmp_dir), "diff", "--cached", "--quiet"], capture_output=True, timeout=10)
+        if diff.returncode == 0:
+            return {"ok": True, "branch": branch, "files": len(files), "message": "No new changes to push."}
+
+        stamp = datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
+        subprocess.run(
+            ["git", "-C", str(tmp_dir), "commit", "-m", f"backup({code}): {reason} {stamp}"],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        push = subprocess.run(
+            ["git", "-C", str(tmp_dir), "push", "-u", "origin", branch],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=env,
+        )
+        if push.returncode != 0:
+            err = (push.stderr or push.stdout or "git push failed").strip()
+            return {"ok": False, "branch": branch, "message": err}
+
+    return {"ok": True, "branch": branch, "files": len(files), "message": f"Backed up {len(files)} file(s) to {branch}."}
+
+
+def restore_client_data_if_missing() -> dict:
+    """Restore client CSVs from `clients/<NEO_UCC>` branch if local daily_account_pnl.csv is missing."""
+    acct_csv = ROOT / "data" / "performance" / "daily_account_pnl.csv"
+    if acct_csv.exists():
+        return {"ok": True, "restored": 0, "message": "Local data already present."}
+
+    remote = _remote_url_with_token()
+    if not remote:
+        return {"ok": False, "restored": 0, "message": "Git origin remote URL not found."}
+
+    code = get_client_code()
+    branch = f"clients/{code}"
+    restored = 0
+    with tempfile.TemporaryDirectory(prefix="tr_restore_") as tmp:
+        tmp_dir = Path(tmp)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        clone = subprocess.run(
+            ["git", "clone", "--depth", "1", "--branch", branch, remote, str(tmp_dir)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=env,
+        )
+        if clone.returncode != 0:
+            return {"ok": False, "restored": 0, "message": f"No remote backup branch {branch}."}
+
+        base = tmp_dir / "clients" / code
+        mapping = [
+            (base / "performance" / "daily_account_pnl.csv", ROOT / "data" / "performance" / "daily_account_pnl.csv"),
+            (base / "performance" / "trend_runner_trades.csv", ROOT / "data" / "performance" / "trend_runner_trades.csv"),
+            (base / "paper" / "trend_runner_trades.csv", ROOT / "paper" / "performance" / "trend_runner_trades.csv"),
+        ]
+        for src, dst in mapping:
+            if src.is_file() and not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                restored += 1
+
+        orders_src = base / "orders"
+        if orders_src.is_dir():
+            for f in orders_src.glob("live_orders_*.csv"):
+                dst = ROOT / "data" / "live" / f.name
+                if not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, dst)
+                    restored += 1
+
+    return {"ok": True, "restored": restored, "message": f"Restored {restored} file(s) from {branch}."}
+
+
+def start_eod_backup_scheduler(stop_event: Optional[threading.Event] = None) -> None:
+    """Run an automatic EOD backup once per weekday after 15:40 IST."""
+    def _loop() -> None:
+        try:
+            res = restore_client_data_if_missing()
+            if res.get("restored", 0) > 0:
+                logger.info(f"GitHub backup restore: {res['message']}")
+        except Exception as exc:
+            logger.debug(f"GitHub restore skipped: {exc}")
+
+        while not (stop_event and stop_event.is_set()):
+            try:
+                now = datetime.now(IST)
+                if now.weekday() < 5 and (now.hour > 15 or (now.hour == 15 and now.minute >= 40)):
+                    today_s = now.strftime("%Y-%m-%d")
+                    last_s = STAMP_FILE.read_text(encoding="utf-8").strip() if STAMP_FILE.exists() else ""
+                    if last_s != today_s:
+                        res = backup_client_data("eod")
+                        logger.info(f"EOD GitHub backup: {res.get('message')}")
+                        if res.get("ok"):
+                            STAMP_FILE.parent.mkdir(parents=True, exist_ok=True)
+                            STAMP_FILE.write_text(today_s, encoding="utf-8")
+            except Exception as exc:
+                logger.debug(f"EOD GitHub backup error: {exc}")
+            time.sleep(60.0)
+
+    threading.Thread(target=_loop, daemon=True, name="github-eod-backup").start()

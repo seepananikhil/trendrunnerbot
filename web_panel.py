@@ -1392,6 +1392,10 @@ class PanelHandler(BaseHTTPRequestHandler):
                     return
                 send_telegram_message("✅ <b>Test Alert</b> from TrendRunner Control Panel.", blocking=True)
                 self._send_json(200, {"ok": True, "message": "Test alert sent to Telegram."})
+            elif action == "backup_github":
+                from github_backup import backup_client_data
+                res = backup_client_data("manual")
+                self._send_json(200, res)
             elif action == "detect_chat_id":
                 tok = str(data.get("bot_token") or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
                 if not tok:
@@ -1761,6 +1765,12 @@ def start_web_panel(
         start_kotak_ws(stop_event)
     except Exception as exc:
         logger.warning(f"Kotak WS startup skipped: {exc}")
+
+    try:
+        from github_backup import start_eod_backup_scheduler
+        start_eod_backup_scheduler(stop_event)
+    except Exception as exc:
+        logger.warning(f"GitHub EOD backup scheduler skipped: {exc}")
 
     threading.Thread(target=_broker_bg_poller, daemon=True, name="broker-cache-poller").start()
     t = threading.Thread(target=_serve, daemon=True, name="web-panel")
