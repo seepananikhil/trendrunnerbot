@@ -111,6 +111,9 @@ def clear_risk_lock() -> None:
             pass
 
 
+_LAST_KNOWN_LTPS: dict[str, float] = {}
+
+
 def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
     """Fetch current day realized + unrealized MTM P&L and open positions from Kotak Neo."""
     client = get_kotak_client()
@@ -124,75 +127,94 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
         if not isinstance(rows, list):
             return 0.0, []
 
-        total_pnl = 0.0
+        tot_realized = 0.0
+        tot_unrealized = 0.0
         open_positions = []
+        tokens = []
         for pos in rows:
             try:
-                buy_amt = float(pos.get("buyAmt") or 0.0)
-                sell_amt = float(pos.get("sellAmt") or 0.0)
-                cf_buy_amt = float(pos.get("cfBuyAmt") or 0.0)
-                cf_sell_amt = float(pos.get("cfSellAmt") or 0.0)
+                buy_amt = float(pos.get("buyAmt") or 0.0) + float(pos.get("cfBuyAmt") or 0.0)
+                sell_amt = float(pos.get("sellAmt") or 0.0) + float(pos.get("cfSellAmt") or 0.0)
                 fl_buy_qty = int(pos.get("flBuyQty") or 0) + int(pos.get("cfBuyQty") or 0)
                 fl_sell_qty = int(pos.get("flSellQty") or 0) + int(pos.get("cfSellQty") or 0)
                 net_qty = fl_buy_qty - fl_sell_qty
                 mult = float(pos.get("multiplier") or 1.0)
-                total_buy = buy_amt + cf_buy_amt
-                total_sell = sell_amt + cf_sell_amt
-                avg_px = 0.0
-                if net_qty > 0 and fl_buy_qty > 0:
-                    avg_px = round(total_buy / (fl_buy_qty * mult), 2)
-                elif net_qty < 0 and fl_sell_qty > 0:
-                    avg_px = round(total_sell / (fl_sell_qty * mult), 2)
 
-                ltp = float(pos.get("ltp") or pos.get("lp") or 0.0)
-                if ltp <= 0 and net_qty != 0:
-                    tok_id = str(pos.get("tok") or pos.get("instrumentToken") or "").strip()
-                    ex_seg = str(pos.get("exSeg") or "nse_fo")
-                    if tok_id:
-                        try:
-                            q_res = client.quotes(instrument_tokens=[{"instrument_token": tok_id, "exchange_segment": ex_seg}], quote_type="ltp")
-                            if isinstance(q_res, list) and q_res:
-                                ltp = float(q_res[0].get("ltp") or 0.0)
-                            elif isinstance(q_res, dict) and isinstance(q_res.get("message"), list) and q_res["message"]:
-                                ltp = float(q_res["message"][0].get("ltp") or 0.0)
-                        except Exception:
-                            pass
-                if ltp <= 0 and net_qty != 0:
-                    ltp = avg_px
+                if net_qty == 0:
+                    tot_realized += (sell_amt - buy_amt)
+                    continue
 
-                realized_part = (sell_amt + cf_sell_amt) - (buy_amt + cf_buy_amt)
-                unrealized_part = net_qty * ltp * mult if net_qty != 0 else 0.0
-                pnl = realized_part + unrealized_part
-                total_pnl += pnl
+                buy_avg = round(buy_amt / (fl_buy_qty * mult), 2) if fl_buy_qty > 0 else 0.0
+                sell_avg = round(sell_amt / (fl_sell_qty * mult), 2) if fl_sell_qty > 0 else 0.0
+                if net_qty > 0 and fl_sell_qty > 0:
+                    tot_realized += round(sell_amt - (fl_sell_qty * buy_avg * mult), 2)
+                elif net_qty < 0 and fl_buy_qty > 0:
+                    tot_realized += round((fl_buy_qty * sell_avg * mult) - buy_amt, 2)
 
-                if net_qty != 0:
-                    sym_str = str(pos.get("trdSym") or pos.get("sym") or "")
-                    ex_seg = str(pos.get("exSeg") or "nse_fo")
-                    lot_sz = int(pos.get("lotSize") or (20 if "SENSEX" in sym_str.upper() else 65))
-                    pos_unrealized = (ltp - avg_px) * net_qty * mult if (avg_px > 0 and ltp > 0) else 0.0
-                    cost_basis = avg_px * abs(net_qty) * mult
-                    pnl_pct = (pos_unrealized / cost_basis * 100.0) if cost_basis > 0 else 0.0
-                    open_positions.append({
-                        "symbol": sym_str,
-                        "exchange": ex_seg,
-                        "exchange_segment": ex_seg,
-                        "product": str(pos.get("prod") or "NRML"),
-                        "net_qty": net_qty,
-                        "qty": abs(net_qty),
-                        "lot_size": lot_sz,
-                        "ltp": round(ltp, 2),
-                        "last_price": round(ltp, 2),
-                        "avg_price": avg_px,
-                        "buy_avg": avg_px if net_qty > 0 else 0.0,
-                        "sell_avg": avg_px if net_qty < 0 else 0.0,
-                        "average_price": avg_px,
-                        "pnl": round(pos_unrealized, 2),
-                        "unrealized_pnl": round(pos_unrealized, 2),
-                        "pnl_pct": round(pnl_pct, 2),
-                    })
+                tok_id = str(pos.get("tok") or pos.get("instrumentToken") or "").strip()
+                ex_seg = str(pos.get("exSeg") or "nse_fo")
+                sym_str = str(pos.get("trdSym") or pos.get("sym") or "")
+                lot_sz = int(pos.get("lotSize") or (20 if "SENSEX" in sym_str.upper() else 65))
+                if tok_id:
+                    tokens.append({"instrument_token": tok_id, "exchange_segment": ex_seg})
+                open_positions.append({
+                    "tok": tok_id,
+                    "symbol": sym_str,
+                    "exchange": ex_seg,
+                    "exchange_segment": ex_seg,
+                    "product": str(pos.get("prod") or "NRML"),
+                    "net_qty": net_qty,
+                    "qty": abs(net_qty),
+                    "lot_size": lot_sz,
+                    "mult": mult,
+                    "avg_price": buy_avg if net_qty > 0 else sell_avg,
+                    "buy_avg": buy_avg,
+                    "sell_avg": sell_avg,
+                    "average_price": buy_avg if net_qty > 0 else sell_avg,
+                })
             except Exception:
                 continue
-        return round(total_pnl, 2), open_positions
+
+        quotes_map: dict[str, float] = {}
+        if tokens:
+            try:
+                q_resp = client.quotes(instrument_tokens=tokens)
+                if isinstance(q_resp, list):
+                    for item in q_resp:
+                        if isinstance(item, dict):
+                            t = str(item.get("exchange_token") or item.get("instrument_token") or "")
+                            try:
+                                ltp_val = float(item.get("ltp") or 0.0)
+                            except (ValueError, TypeError):
+                                ltp_val = 0.0
+                            if t and ltp_val > 0:
+                                quotes_map[t] = ltp_val
+                                _LAST_KNOWN_LTPS[t] = ltp_val
+            except Exception:
+                pass
+
+        for p in open_positions:
+            tok = p.pop("tok", "")
+            mult = p.pop("mult", 1.0)
+            net_qty = p["net_qty"]
+            avg_px = p["avg_price"]
+            ltp = quotes_map.get(tok) or _LAST_KNOWN_LTPS.get(tok) or _LAST_KNOWN_LTPS.get(p["symbol"]) or avg_px
+            _LAST_KNOWN_LTPS[tok] = ltp
+            _LAST_KNOWN_LTPS[p["symbol"]] = ltp
+            if net_qty > 0:
+                unrealized = round(net_qty * (ltp - p["buy_avg"]) * mult, 2)
+                pnl_pct = round(((ltp - p["buy_avg"]) / p["buy_avg"]) * 100.0, 2) if p["buy_avg"] > 0 else 0.0
+            else:
+                unrealized = round(abs(net_qty) * (p["sell_avg"] - ltp) * mult, 2)
+                pnl_pct = round(((p["sell_avg"] - ltp) / p["sell_avg"]) * 100.0, 2) if p["sell_avg"] > 0 else 0.0
+            p["ltp"] = round(ltp, 2)
+            p["last_price"] = round(ltp, 2)
+            p["pnl"] = unrealized
+            p["unrealized_pnl"] = unrealized
+            p["pnl_pct"] = pnl_pct
+            tot_unrealized += unrealized
+
+        return round(tot_realized + tot_unrealized, 2), open_positions
     except Exception as exc:
         logger.debug(f"Risk guardian position fetch error: {exc}")
         return 0.0, []
