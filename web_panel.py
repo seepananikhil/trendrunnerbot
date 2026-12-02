@@ -278,6 +278,7 @@ def _get_available_expiries(symbol: str) -> list[str]:
 
 
 _DAY_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
+_MANUAL_QUOTE_CACHE: dict[tuple[str, int, str], tuple[float, dict]] = {}
 
 
 def _read_day_candles(symbol: str, date_str: str) -> dict:
@@ -753,6 +754,8 @@ def _extract_session_token(cookie_header: str) -> str:
 
 
 class PanelHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def _is_authorized(self) -> bool:
         if not _get_active_pin():
             return True
@@ -765,16 +768,29 @@ class PanelHandler(BaseHTTPRequestHandler):
         _PANEL_SESSIONS.pop(tok, None)
         return False
 
-    def _send_json(self, code: int, payload: dict, extra_headers: Optional[dict] = None) -> None:
-        body = json.dumps(payload).encode("utf-8")
+    def _send_bytes(self, code: int, content_type: str, raw_body: bytes, extra_headers: Optional[dict] = None) -> None:
+        accept_enc = str(self.headers.get("Accept-Encoding") or "").lower()
+        use_gzip = ("gzip" in accept_enc) and len(raw_body) >= 1024 and not content_type.startswith("image/png")
+        if use_gzip:
+            import gzip
+            body = gzip.compress(raw_body, compresslevel=5)
+        else:
+            body = raw_body
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", content_type)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_json(self, code: int, payload: dict, extra_headers: Optional[dict] = None) -> None:
+        raw_body = json.dumps(payload).encode("utf-8")
+        self._send_bytes(code, "application/json", raw_body, extra_headers=extra_headers)
 
     def do_GET(self) -> None:
         parsed_path = urlparse(self.path).path
@@ -826,24 +842,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 fpath = WEB_DIST / rel
                 ctype, _ = mimetypes.guess_type(str(fpath))
                 body = fpath.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", ctype or "application/octet-stream")
-                self.send_header("Content-Length", str(len(body)))
-                if rel.startswith("assets/"):
-                    self.send_header("Cache-Control", "public, max-age=31536000, immutable")
-                else:
-                    self.send_header("Cache-Control", "public, max-age=3600")
-                self.end_headers()
-                self.wfile.write(body)
+                cc = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "public, max-age=3600"
+                self._send_bytes(200, ctype or "application/octet-stream", body, extra_headers={"Cache-Control": cc})
                 return
             if parsed_path in ("/", "/live", "/scalp", "/paper", "/settings", "/login") and (WEB_DIST / "index.html").is_file():
                 body = (WEB_DIST / "index.html").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send_bytes(200, "text/html; charset=utf-8", body, extra_headers={"Cache-Control": "no-store"})
                 return
 
         if parsed_path in ("/", "/scalp", "/performance", "/live"):
@@ -1064,15 +1068,23 @@ class PanelHandler(BaseHTTPRequestHandler):
                 strike = int(float((qs.get("strike") or ["83600"])[0]))
             except Exception:
                 strike = 83600 if sym == "SENSEX" else 25650
+            q_key = (sym, strike, expiry or "")
+            q_now = time.time()
+            q_cached = _MANUAL_QUOTE_CACHE.get(q_key)
+            if q_cached and (q_now - q_cached[0]) < 2.0:
+                self._send_json(200, q_cached[1])
+                return
             ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False)
-            self._send_json(200, {
+            payload = {
                 "ok": bool(ce_q or pe_q),
                 "symbol": sym,
                 "strike": strike,
                 "expiry": expiry,
                 "ce": ce_q or {"symbol": f"{sym} {strike} CE", "ltp": 0.0},
                 "pe": pe_q or {"symbol": f"{sym} {strike} PE", "ltp": 0.0},
-            })
+            }
+            _MANUAL_QUOTE_CACHE[q_key] = (q_now, payload)
+            self._send_json(200, payload)
             return
 
         self._send_json(404, {"error": "Not found"})
