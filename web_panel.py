@@ -57,7 +57,6 @@ from telegram_notifier import (
 logger = logging.getLogger("web_panel")
 
 ROOT = Path(__file__).resolve().parent
-PANEL_HTML = ROOT / "panel.html"
 WEB_DIST = ROOT / "web" / "dist"
 ENV_PATH = ROOT / ".env"
 PORTFOLIO_PATH = ROOT / "portfolio_config.json"
@@ -1034,15 +1033,6 @@ class PanelHandler(BaseHTTPRequestHandler):
             self.wfile.write(svg)
             return
 
-        if parsed_path == "/panel.html":
-            body = PANEL_HTML.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-
         if WEB_DIST.exists():
             rel = parsed_path.lstrip("/")
             if rel and (WEB_DIST / rel).is_file():
@@ -1058,13 +1048,8 @@ class PanelHandler(BaseHTTPRequestHandler):
                 self._send_bytes(200, "text/html; charset=utf-8", body, extra_headers={"Cache-Control": "no-store"})
                 return
 
-        if parsed_path in ("/", "/scalp", "/performance", "/live"):
-            body = PANEL_HTML.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+        if parsed_path in ("/", "/scalp", "/performance", "/live", "/paper", "/settings", "/login"):
+            self._send_json(503, {"error": "React UI build missing (web/dist/index.html). Run npm run build in web/."})
             return
 
         if parsed_path == "/api/auth/status":
