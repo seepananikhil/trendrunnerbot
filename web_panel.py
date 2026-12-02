@@ -978,6 +978,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "mode": str(os.getenv("TRADING_MODE", "paper")).upper(),
                 "killed": STOP_FILE.exists(),
                 "daily_loss_limit": rg_cfg["daily_loss_limit"],
+                "kotak_mtm": round(mtm_pnl, 2),
                 "token": {"valid": bool(tok.get("valid")), "ucc": tok.get("ucc"), **tok},
                 "kotak": {"connected": bool(tok.get("valid")), "ucc": tok.get("ucc"), **tok},
                 "last_tick": {"ltp": quotes.get("nifty", {}).get("ltp"), "time": hhmm_s},

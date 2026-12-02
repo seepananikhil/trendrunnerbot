@@ -1097,28 +1097,34 @@ export function LivePage() {
           </button>
 
           {/* Real Live Broker Net P&L Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setTradeModeFilter("LIVE")
-              setIsSidePanelOpen(true)
-              setSideTab(liveMetrics.openCount > 0 ? "ACTIVE" : "SUMMARY")
-            }}
-            className={`flex items-center space-x-1 px-2 py-1 rounded-md border text-xs font-mono font-bold shadow-xs transition-all cursor-pointer select-none ${
-              liveMetrics.totalPnl > 0
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                : liveMetrics.totalPnl < 0
-                ? "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
-                : "bg-muted/60 border-border text-foreground hover:bg-muted"
-            } ${isSidePanelOpen && tradeModeFilter === "LIVE" ? "ring-2 ring-primary/40" : ""}`}
-            title="Kotak Neo Real Broker P&L (Click to view Live trades)"
-          >
-            <span className="inline-flex size-2 rounded-full bg-rose-500 animate-pulse" />
-            <span className="text-[10px] font-sans font-semibold text-muted-foreground uppercase tracking-wide">Live:</span>
-            <span>
-              {liveMetrics.totalPnl >= 0 ? "+" : ""}{fmtRs(liveMetrics.totalPnl)}
-            </span>
-          </button>
+          {(() => {
+            const brokerMtm = Number((status as { kotak_mtm?: number } | null)?.kotak_mtm || 0)
+            const displayLivePnl = liveMetrics.totalPnl !== 0 ? liveMetrics.totalPnl : brokerMtm
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setTradeModeFilter("LIVE")
+                  setIsSidePanelOpen(true)
+                  setSideTab(liveMetrics.openCount > 0 ? "ACTIVE" : "SUMMARY")
+                }}
+                className={`flex items-center space-x-1 px-2 py-1 rounded-md border text-xs font-mono font-bold shadow-xs transition-all cursor-pointer select-none ${
+                  displayLivePnl > 0
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                    : displayLivePnl < 0
+                    ? "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
+                    : "bg-muted/60 border-border text-foreground hover:bg-muted"
+                } ${isSidePanelOpen && tradeModeFilter === "LIVE" ? "ring-2 ring-primary/40" : ""}`}
+                title="Kotak Neo Real Broker P&L (Click to view Live trades)"
+              >
+                <span className="inline-flex size-2 rounded-full bg-rose-500 animate-pulse" />
+                <span className="text-[10px] font-sans font-semibold text-muted-foreground uppercase tracking-wide">Live:</span>
+                <span>
+                  {displayLivePnl >= 0 ? "+" : ""}{fmtRs(displayLivePnl)}
+                </span>
+              </button>
+            )
+          })()}
 
           {/* Paper Apex Duo Net P&L Button */}
           <button

@@ -248,7 +248,7 @@ class MarketDataStreamer:
 
             self.poll_quotes_once(day)
             now_ts = time.time()
-            if now_ts - last_candle_sync >= 15.0:
+            if now_ts - last_candle_sync >= 45.0:
                 self.fetch_candles(day)
                 last_candle_sync = now_ts
 
