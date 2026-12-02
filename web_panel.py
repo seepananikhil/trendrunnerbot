@@ -761,6 +761,10 @@ class PanelHandler(BaseHTTPRequestHandler):
             return True
         tok = _extract_session_token(self.headers.get("Cookie", ""))
         if not tok:
+            auth_hdr = str(self.headers.get("Authorization") or "").strip()
+            if auth_hdr.lower().startswith("bearer "):
+                tok = auth_hdr[7:].strip()
+        if not tok:
             return False
         exp = _PANEL_SESSIONS.get(tok, 0.0)
         if exp > time.time():
@@ -1117,7 +1121,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 _PANEL_SESSIONS[tok] = now_ts + _SESSION_TTL_SEC
                 _save_sessions()
                 cookie = f"tr_session={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={_SESSION_TTL_SEC}"
-                self._send_json(200, {"ok": True, "locked": False}, extra_headers={"Set-Cookie": cookie})
+                self._send_json(200, {"ok": True, "locked": False, "token": tok}, extra_headers={"Set-Cookie": cookie})
             else:
                 fails += 1
                 lock_until = (now_ts + 30.0) if fails >= 5 else 0.0
