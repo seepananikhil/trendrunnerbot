@@ -709,8 +709,8 @@ export function ManualTradingPage() {
     >
       {/* ─── TOP & MIDDLE SECTION ─── */}
       <div className="flex flex-col gap-1.5 min-h-0">
-        {/* ─── 0. APP BRANDING & THEME HEADER (HIDDEN ON MOBILE PWA) ─── */}
-        <header className="hidden md:flex items-center justify-between px-1 py-1 shrink-0 select-none">
+        {/* ─── 0. APP BRANDING & THEME HEADER (HIDDEN — GLOBAL LAYOUT HEADER USED ON DESKTOP) ─── */}
+        <header className="hidden items-center justify-between px-1 py-1 shrink-0 select-none">
           <div className="flex items-center gap-2">
             <div className="grid size-7 place-items-center rounded-xl bg-primary text-primary-foreground font-black text-xs shadow-xs">
               A

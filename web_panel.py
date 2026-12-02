@@ -1046,8 +1046,13 @@ class PanelHandler(BaseHTTPRequestHandler):
         if parsed_path == "/api/manual-options":
             qs = parse_qs(urlparse(self.path).query)
             sym = str((qs.get("symbol") or ["SENSEX"])[0]).strip().upper()
-            exps = [{"expiry": e, "strikes": []} for e in _get_available_expiries(sym)]
-            self._send_json(200, {"ok": True, "symbol": sym, "expiries": exps})
+            q_now = _get_latest_market_quotes()
+            spot = float((q_now.get("sensex" if sym == "SENSEX" else "nifty", {}) or {}).get("ltp") or (83600.0 if sym == "SENSEX" else 25650.0))
+            step = 100 if sym == "SENSEX" else 50
+            atm = int(round(spot / step) * step)
+            strikes = [atm + i * step for i in range(-15, 16)]
+            exps = [{"expiry": e, "strikes": strikes} for e in _get_available_expiries(sym)]
+            self._send_json(200, {"ok": True, "symbol": sym, "spot": spot, "atm": atm, "expiries": exps})
             return
 
         if parsed_path == "/api/manual-quote":
@@ -1055,10 +1060,10 @@ class PanelHandler(BaseHTTPRequestHandler):
             sym = str((qs.get("symbol") or ["SENSEX"])[0]).strip().upper()
             expiry = str((qs.get("expiry") or [""])[0]).strip() or None
             try:
-                strike = int(float((qs.get("strike") or ["84500"])[0]))
+                strike = int(float((qs.get("strike") or ["83600"])[0]))
             except Exception:
-                strike = 84500 if sym == "SENSEX" else 25950
-            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=True)
+                strike = 83600 if sym == "SENSEX" else 25650
+            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False)
             self._send_json(200, {
                 "ok": bool(ce_q or pe_q),
                 "symbol": sym,

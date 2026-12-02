@@ -135,35 +135,58 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
                 fl_buy_qty = int(pos.get("flBuyQty") or 0) + int(pos.get("cfBuyQty") or 0)
                 fl_sell_qty = int(pos.get("flSellQty") or 0) + int(pos.get("cfSellQty") or 0)
                 net_qty = fl_buy_qty - fl_sell_qty
-                ltp = float(pos.get("ltp") or pos.get("stkPrc") or 0.0)
                 mult = float(pos.get("multiplier") or 1.0)
+                total_buy = buy_amt + cf_buy_amt
+                total_sell = sell_amt + cf_sell_amt
+                avg_px = 0.0
+                if net_qty > 0 and fl_buy_qty > 0:
+                    avg_px = round(total_buy / (fl_buy_qty * mult), 2)
+                elif net_qty < 0 and fl_sell_qty > 0:
+                    avg_px = round(total_sell / (fl_sell_qty * mult), 2)
+
+                ltp = float(pos.get("ltp") or pos.get("lp") or 0.0)
+                if ltp <= 0 and net_qty != 0:
+                    tok_id = str(pos.get("tok") or pos.get("instrumentToken") or "").strip()
+                    ex_seg = str(pos.get("exSeg") or "nse_fo")
+                    if tok_id:
+                        try:
+                            q_res = client.quotes(instrument_tokens=[{"instrument_token": tok_id, "exchange_segment": ex_seg}], quote_type="ltp")
+                            if isinstance(q_res, list) and q_res:
+                                ltp = float(q_res[0].get("ltp") or 0.0)
+                            elif isinstance(q_res, dict) and isinstance(q_res.get("message"), list) and q_res["message"]:
+                                ltp = float(q_res["message"][0].get("ltp") or 0.0)
+                        except Exception:
+                            pass
+                if ltp <= 0 and net_qty != 0:
+                    ltp = avg_px
+
                 realized_part = (sell_amt + cf_sell_amt) - (buy_amt + cf_buy_amt)
                 unrealized_part = net_qty * ltp * mult if net_qty != 0 else 0.0
                 pnl = realized_part + unrealized_part
                 total_pnl += pnl
 
                 if net_qty != 0:
-                    total_buy = buy_amt + cf_buy_amt
-                    total_sell = sell_amt + cf_sell_amt
-                    avg_px = 0.0
-                    if net_qty > 0 and fl_buy_qty > 0:
-                        avg_px = round(total_buy / (fl_buy_qty * mult), 2)
-                    elif net_qty < 0 and fl_sell_qty > 0:
-                        avg_px = round(total_sell / (fl_sell_qty * mult), 2)
                     sym_str = str(pos.get("trdSym") or pos.get("sym") or "")
+                    ex_seg = str(pos.get("exSeg") or "nse_fo")
                     lot_sz = int(pos.get("lotSize") or (20 if "SENSEX" in sym_str.upper() else 65))
-                    pos_unrealized = (ltp - avg_px) * net_qty * mult if (avg_px > 0 and ltp > 0) else pnl
+                    pos_unrealized = (ltp - avg_px) * net_qty * mult if (avg_px > 0 and ltp > 0) else 0.0
                     cost_basis = avg_px * abs(net_qty) * mult
                     pnl_pct = (pos_unrealized / cost_basis * 100.0) if cost_basis > 0 else 0.0
                     open_positions.append({
                         "symbol": sym_str,
-                        "exchange_segment": str(pos.get("exSeg") or "nse_fo"),
+                        "exchange": ex_seg,
+                        "exchange_segment": ex_seg,
                         "product": str(pos.get("prod") or "NRML"),
                         "net_qty": net_qty,
+                        "qty": abs(net_qty),
                         "lot_size": lot_sz,
                         "ltp": round(ltp, 2),
+                        "last_price": round(ltp, 2),
                         "avg_price": avg_px,
-                        "pnl": round(pnl, 2),
+                        "buy_avg": avg_px if net_qty > 0 else 0.0,
+                        "sell_avg": avg_px if net_qty < 0 else 0.0,
+                        "average_price": avg_px,
+                        "pnl": round(pos_unrealized, 2),
                         "unrealized_pnl": round(pos_unrealized, 2),
                         "pnl_pct": round(pnl_pct, 2),
                     })
