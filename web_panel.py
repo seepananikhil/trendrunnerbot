@@ -190,20 +190,36 @@ def _scalp_sl_tp_watcher_loop(stop_event: Optional[threading.Event] = None) -> N
                     net_qty = int(pos.get("net_qty") or 0)
                     is_long = net_qty > 0
                     peak_px = float(mon.get("peak_px") or entry_px)
-                    last_mod_peak = float(mon.get("last_mod_peak") or peak_px)
                     if is_long and ltp > peak_px:
                         peak_px = ltp
                         mon["peak_px"] = peak_px
-                        if sl_pts > 0 and mon.get("sl_order_id") and (peak_px - last_mod_peak >= 1.0):
-                            if modify_kotak_sl_order(mon["sl_order_id"], abs(net_qty), peak_px - sl_pts):
-                                mon["last_mod_peak"] = peak_px
                     elif not is_long and ltp < peak_px:
                         peak_px = ltp
                         mon["peak_px"] = peak_px
+
+                    is_sensex = sym.upper().startswith("SENSEX")
+                    be_trig, be_lock = (25.0, 3.0) if is_sensex else (10.0, 1.5)
+                    p1_trig, p1_lock = (45.0, 20.0) if is_sensex else (18.0, 8.0)
+
+                    eff_sl = 0.0
+                    if sl_pts > 0 and is_long:
+                        mfe = peak_px - entry_px
+                        eff_sl = peak_px - sl_pts
+                        if mfe >= p1_trig:
+                            eff_sl = max(eff_sl, entry_px + p1_lock)
+                        elif mfe >= be_trig:
+                            eff_sl = max(eff_sl, entry_px + be_lock)
+                        last_sl_px = float(mon.get("last_sl_px") or (entry_px - sl_pts))
+                        if mon.get("sl_order_id") and (eff_sl - last_sl_px >= 1.0):
+                            if modify_kotak_sl_order(mon["sl_order_id"], abs(net_qty), eff_sl):
+                                mon["last_sl_px"] = eff_sl
+
                     trail_diff = (ltp - peak_px) if is_long else (peak_px - ltp)
                     entry_diff = (ltp - entry_px) if is_long else (entry_px - ltp)
                     exit_reason = ""
-                    if sl_pts > 0 and trail_diff <= -sl_pts:
+                    if sl_pts > 0 and is_long and eff_sl > 0 and ltp <= eff_sl:
+                        exit_reason = f"SCALP_TL_HIT (SL ₹{eff_sl:.2f} | Peak ₹{peak_px:.2f})"
+                    elif sl_pts > 0 and not is_long and trail_diff <= -sl_pts:
                         exit_reason = f"SCALP_TL_HIT (-{sl_pts:.1f}pts from peak {peak_px:.2f})"
                     elif tp_pts > 0 and entry_diff >= tp_pts:
                         exit_reason = f"SCALP_TP_HIT (+{tp_pts:.1f}pts)"

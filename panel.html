@@ -1595,8 +1595,8 @@
               <!-- 4. TRAILING LOSS (TL) & TARGET (TP) -->
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
                 <div>
-                  <label for="scalpSlPts">Trailing Loss (TL pts, 0 = Off)</label>
-                  <input id="scalpSlPts" type="number" min="0" step="5" class="form-control" value="0" />
+                  <label for="scalpSlPts">Trailing Loss (TL pts, Auto-BE)</label>
+                  <input id="scalpSlPts" type="number" min="0" step="5" class="form-control" value="35" />
                   <div class="pill-row" style="margin-top:5px;">
                     <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpSlPts').value=0">Off</button>
                     <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpSlPts').value=15">15</button>
@@ -2673,6 +2673,10 @@
       const strikeEl = document.getElementById("scalpStrike");
       strikeEl.step = step;
       strikeEl.value = getScalpAtm();
+      const slEl = document.getElementById("scalpSlPts");
+      if (slEl && (slEl.value === "35" || slEl.value === "12" || slEl.value === "0")) {
+        slEl.value = idx === "SENSEX" ? 35 : 12;
+      }
       document.getElementById("scalpOffM2").textContent = `-${step * 2}`;
       document.getElementById("scalpOffM1").textContent = `-${step}`;
       document.getElementById("scalpOffP1").textContent = `+${step}`;
