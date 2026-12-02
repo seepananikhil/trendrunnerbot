@@ -277,43 +277,43 @@ def _get_available_expiries(symbol: str) -> list[str]:
     return [(base + timedelta(days=7 * i)).strftime("%Y-%m-%d") for i in range(4)]
 
 
+_DAY_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
+
+
 def _read_day_candles(symbol: str, date_str: str) -> dict:
     """Return 1m OHLC candles for NIFTY/SENSEX from data/live CSV matching live.tsx / candle-chart.tsx."""
     sym = symbol.strip().upper()
     day = date_str.strip() or datetime.now(IST).strftime("%Y-%m-%d")
+    now_ts = time.time()
+    cached = _DAY_CACHE.get((sym, day))
+    if cached and (now_ts - cached[0]) < 2.0:
+        return cached[1]
+
     fn = "sensex_1min" if sym == "SENSEX" else "nifty_1min"
     p = ROOT / "data" / "live" / f"{fn}_{day}.csv"
     candles = []
     setup = {}
     if p.exists():
         try:
-            import pandas as _pd
-            df = _pd.read_csv(p)
-            ts_col = "timestamp" if "timestamp" in df.columns else ("Timestamp" if "Timestamp" in df.columns else None)
-            if ts_col and not df.empty:
-                close_col = "close" if "close" in df.columns else "Close"
-                open_col = "open" if "open" in df.columns else "Open"
-                high_col = "high" if "high" in df.columns else "High"
-                low_col = "low" if "low" in df.columns else "Low"
-                df["ema200"] = df[close_col].astype(float).ewm(span=200, adjust=False).mean()
-                for row in df.itertuples(index=False):
-                    d_row = row._asdict() if hasattr(row, "_asdict") else {}
-                    t_raw = str(d_row.get(ts_col, ""))
-                    try:
-                        dt = _pd.to_datetime(t_raw)
-                        if dt.tzinfo is not None:
-                            dt = dt.tz_convert(IST)
-                        hhmm = dt.strftime("%H:%M")
-                    except Exception:
-                        hhmm = t_raw[11:16] if len(t_raw) >= 16 else t_raw[:5]
+            with p.open("r", encoding="utf-8") as f:
+                ema = None
+                k = 2.0 / (200.0 + 1.0)
+                for row in csv.DictReader(f):
+                    t_raw = str(row.get("timestamp") or row.get("Timestamp") or "").strip()
+                    if len(t_raw) >= 16 and t_raw[10] in (" ", "T"):
+                        hhmm = t_raw[11:16]
+                    else:
+                        hhmm = t_raw[:5]
+                    c_px = float(row.get("close") or row.get("Close") or 0.0)
+                    ema = c_px if ema is None else (c_px * k + ema * (1.0 - k))
                     candles.append({
                         "time": hhmm,
-                        "open": float(d_row.get(open_col, 0.0)),
-                        "high": float(d_row.get(high_col, 0.0)),
-                        "low": float(d_row.get(low_col, 0.0)),
-                        "close": float(d_row.get(close_col, 0.0)),
+                        "open": float(row.get("open") or row.get("Open") or 0.0),
+                        "high": float(row.get("high") or row.get("High") or 0.0),
+                        "low": float(row.get("low") or row.get("Low") or 0.0),
+                        "close": c_px,
                         "volume": 0.0,
-                        "ema200": round(float(d_row.get("ema200", 0.0)), 2),
+                        "ema200": round(ema, 2),
                     })
                 or_bars = [c for c in candles if "09:15" <= c["time"] < "09:30"]
                 if or_bars:
@@ -341,7 +341,7 @@ def _read_day_candles(symbol: str, date_str: str) -> dict:
                 "option": str(tr.get("option_symbol") or tr.get("option") or ""),
             })
 
-    return {
+    res = {
         "symbol": sym,
         "date": day,
         "candles": candles,
@@ -351,6 +351,8 @@ def _read_day_candles(symbol: str, date_str: str) -> dict:
         "signals": [],
         "vix": _get_latest_market_quotes().get("vix_chg"),
     }
+    _DAY_CACHE[(sym, day)] = (now_ts, res)
+    return res
 
 
 def _update_env_file(updates: dict[str, str]) -> None:
@@ -827,6 +829,10 @@ class PanelHandler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", ctype or "application/octet-stream")
                 self.send_header("Content-Length", str(len(body)))
+                if rel.startswith("assets/"):
+                    self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+                else:
+                    self.send_header("Cache-Control", "public, max-age=3600")
                 self.end_headers()
                 self.wfile.write(body)
                 return
@@ -834,6 +840,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 body = (WEB_DIST / "index.html").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -1015,13 +1022,8 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if parsed_path == "/api/positions":
-            tok = kotak_token_status(auto_login=False)
-            if tok.get("valid"):
-                mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
-                _BROKER_CACHE["mtm"] = mtm_pnl
-                _BROKER_CACHE["positions"] = open_pos
-            else:
-                mtm_pnl, open_pos = 0.0, []
+            mtm_pnl = float(_BROKER_CACHE.get("mtm") or 0.0)
+            open_pos = _BROKER_CACHE.get("positions") or []
             running = sum(float(p.get("unrealized_pnl", p.get("pnl", 0.0)) or 0.0) for p in open_pos)
             realized = mtm_pnl - running
             self._send_json(200, {
@@ -1037,9 +1039,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if parsed_path == "/api/funds":
-            tok = kotak_token_status(auto_login=False)
-            funds = available_kotak_funds() if tok.get("valid") else {"ok": False}
-            _BROKER_CACHE["funds"] = funds
+            funds = _BROKER_CACHE.get("funds") or {"ok": False}
             self._send_json(200, funds)
             return
 
@@ -1584,8 +1584,32 @@ def start_web_panel(
         return None
 
     port = int(os.getenv("WEB_PANEL_PORT", "8080") or 8080)
+    ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer(("0.0.0.0", port), PanelHandler)
+    server.daemon_threads = True
     server.timeout = 1.0
+
+    def _broker_bg_poller() -> None:
+        last_funds_ts = 0.0
+        while not (stop_event and stop_event.is_set()):
+            try:
+                tok = kotak_token_status(auto_login=False)
+                now_ts = time.time()
+                if tok.get("valid"):
+                    mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
+                    _BROKER_CACHE["mtm"] = mtm_pnl
+                    _BROKER_CACHE["positions"] = open_pos
+                    if (now_ts - last_funds_ts) >= 8.0:
+                        _BROKER_CACHE["funds"] = available_kotak_funds()
+                        last_funds_ts = now_ts
+                    _BROKER_CACHE["ts"] = now_ts
+                else:
+                    _BROKER_CACHE["funds"] = {"ok": False}
+                    _BROKER_CACHE["mtm"] = 0.0
+                    _BROKER_CACHE["positions"] = []
+            except Exception:
+                pass
+            time.sleep(2.5)
 
     def _serve() -> None:
         logger.info(f"Web control panel listening on http://0.0.0.0:{port}/")
@@ -1593,6 +1617,7 @@ def start_web_panel(
             server.handle_request()
         server.server_close()
 
+    threading.Thread(target=_broker_bg_poller, daemon=True, name="broker-cache-poller").start()
     t = threading.Thread(target=_serve, daemon=True, name="web-panel")
     t.start()
     w = threading.Thread(target=_scalp_sl_tp_watcher_loop, args=(stop_event,), daemon=True, name="scalp-watcher")
