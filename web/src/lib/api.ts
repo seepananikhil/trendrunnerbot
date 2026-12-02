@@ -564,19 +564,25 @@ export type ManualOptionQuote = {
   error?: string
 }
 
-export async function getJSON<T>(url: string): Promise<T> {
+export async function getJSON<T>(url: string, timeoutMs = 6000): Promise<T> {
   const token = typeof window !== "undefined" ? localStorage.getItem("algo_auth") : null
   const headers: Record<string, string> = {}
   if (token) headers["Authorization"] = `Bearer ${token}`
-  const res = await fetch(url, { cache: "no-store", headers })
-  const data = await res.json()
-  if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined") {
-      localStorage.removeItem("algo_auth")
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, { cache: "no-store", headers, signal: controller.signal })
+    const data = await res.json()
+    if (!res.ok) {
+      if (res.status === 401 && typeof window !== "undefined") {
+        localStorage.removeItem("algo_auth")
+      }
+      throw new Error(data?.error ?? `HTTP ${res.status}`)
     }
-    throw new Error(data?.error ?? `HTTP ${res.status}`)
+    return data as T
+  } finally {
+    clearTimeout(timer)
   }
-  return data as T
 }
 
 export async function postJSON<T>(url: string, body?: unknown): Promise<T> {

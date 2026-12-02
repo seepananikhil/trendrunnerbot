@@ -180,18 +180,47 @@ def get_live_option_pair_ltp(
 
     tokens = []
     info_by_tok: Dict[str, Tuple[str, Dict[str, Any]]] = {}
+    ce_res: Optional[Dict[str, Any]] = None
+    pe_res: Optional[Dict[str, Any]] = None
+    ts_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    try:
+        from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
+    except Exception:
+        get_ws_scrip_ltp = None  # type: ignore[assignment]
+        request_ws_scrip = None  # type: ignore[assignment]
+
     for opt_t, info in (("CE", ce_info), ("PE", pe_info)):
         if info and info.get("token"):
             tok = info["token"]
             seg = info.get("exchange_segment", "nse_fo")
+            if request_ws_scrip is not None:
+                request_ws_scrip(seg, tok)
+            ws_tick = get_ws_scrip_ltp(tok, seg) if get_ws_scrip_ltp is not None else None
+            if ws_tick and float(ws_tick.get("ltp") or 0.0) > 0:
+                ltp_ws = float(ws_tick["ltp"])
+                res_obj = {
+                    "symbol": info["symbol"],
+                    "token": tok,
+                    "expiry": info["expiry"],
+                    "exchange_segment": seg,
+                    "ltp": ltp_ws,
+                    "bid": ltp_ws,
+                    "ask": ltp_ws,
+                    "timestamp": ws_tick.get("time") or ts_str,
+                }
+                _QUOTE_CACHE[f"{symbol_name}_{strike}_{opt_t}_{expiry_date or 'nearest'}"] = (now_ts, res_obj)
+                if opt_t == "CE":
+                    ce_res = res_obj
+                else:
+                    pe_res = res_obj
+                continue
             tokens.append({"instrument_token": tok, "exchange_segment": seg})
             info_by_tok[tok] = (opt_t, info)
 
     if not tokens:
-        return None, None
+        return ce_res, pe_res
 
-    ce_res: Optional[Dict[str, Any]] = None
-    pe_res: Optional[Dict[str, Any]] = None
     for attempt in range(2):
         try:
             q_list = client.quotes(tokens, quote_type="ltp")

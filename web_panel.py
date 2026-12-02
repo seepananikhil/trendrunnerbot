@@ -463,6 +463,14 @@ _INDEX_QUOTE_CACHE: dict[str, object] = {"ts": 0.0, "data": {}}
 
 
 def _get_latest_market_quotes() -> dict:
+    try:
+        from kotak_ws import get_ws_index_quotes
+        ws_q = get_ws_index_quotes()
+        if ws_q and ("nifty" in ws_q or "sensex" in ws_q):
+            return ws_q
+    except Exception:
+        pass
+
     today_s = datetime.now(IST).strftime("%Y-%m-%d")
     quotes_file = ROOT / "data" / "live" / f"quotes_{today_s}.json"
     if quotes_file.exists():
@@ -880,16 +888,8 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if parsed_path == "/api/state":
-            import time as _t
             tok = kotak_token_status(auto_login=False)
-            now_ts = _t.time()
-            if tok.get("valid") and (now_ts - _BROKER_CACHE["ts"] >= 1.0):
-                _BROKER_CACHE["funds"] = available_kotak_funds()
-                mtm_pnl, positions = fetch_kotak_mtm_and_positions()
-                _BROKER_CACHE["mtm"] = mtm_pnl
-                _BROKER_CACHE["positions"] = positions
-                _BROKER_CACHE["ts"] = now_ts
-            elif not tok.get("valid"):
+            if not tok.get("valid"):
                 _BROKER_CACHE["funds"] = {"ok": False}
                 _BROKER_CACHE["mtm"] = 0.0
                 _BROKER_CACHE["positions"] = []
@@ -959,7 +959,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 strike = int(float((qs.get("strike") or ["84500"])[0]))
             except Exception:
                 strike = 84500 if sym == "SENSEX" else 25950
-            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=True)
+            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False)
             self._send_json(200, {
                 "ok": bool(ce_q or pe_q),
                 "symbol": sym,
@@ -1607,32 +1607,46 @@ def start_web_panel(
     server.timeout = 1.0
 
     def _broker_bg_poller() -> None:
+        from kotak_ws import get_ws_status, pop_order_feed_dirty
+
+        last_pos_ts = 0.0
         last_funds_ts = 0.0
         while not (stop_event and stop_event.is_set()):
             try:
                 tok = kotak_token_status(auto_login=False)
                 now_ts = time.time()
                 if tok.get("valid"):
-                    mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
-                    _BROKER_CACHE["mtm"] = mtm_pnl
-                    _BROKER_CACHE["positions"] = open_pos
-                    if (now_ts - last_funds_ts) >= 8.0:
+                    ws_st = get_ws_status()
+                    order_dirty = pop_order_feed_dirty()
+                    pos_interval = 10.0 if ws_st.get("order_ws") else 2.5
+                    if order_dirty or (now_ts - last_pos_ts) >= pos_interval:
+                        mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
+                        _BROKER_CACHE["mtm"] = mtm_pnl
+                        _BROKER_CACHE["positions"] = open_pos
+                        last_pos_ts = now_ts
+                        _BROKER_CACHE["ts"] = now_ts
+                    if order_dirty or (now_ts - last_funds_ts) >= 15.0:
                         _BROKER_CACHE["funds"] = available_kotak_funds()
                         last_funds_ts = now_ts
-                    _BROKER_CACHE["ts"] = now_ts
                 else:
                     _BROKER_CACHE["funds"] = {"ok": False}
                     _BROKER_CACHE["mtm"] = 0.0
                     _BROKER_CACHE["positions"] = []
             except Exception:
                 pass
-            time.sleep(2.5)
+            time.sleep(1.0)
 
     def _serve() -> None:
         logger.info(f"Web control panel listening on http://0.0.0.0:{port}/")
         while not (stop_event and stop_event.is_set()):
             server.handle_request()
         server.server_close()
+
+    try:
+        from kotak_ws import start_kotak_ws
+        start_kotak_ws(stop_event)
+    except Exception as exc:
+        logger.warning(f"Kotak WS startup skipped: {exc}")
 
     threading.Thread(target=_broker_bg_poller, daemon=True, name="broker-cache-poller").start()
     t = threading.Thread(target=_serve, daemon=True, name="web-panel")

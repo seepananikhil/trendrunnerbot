@@ -176,9 +176,29 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
                 continue
 
         quotes_map: dict[str, float] = {}
-        if tokens:
+        missing_tokens = []
+        try:
+            from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
+        except Exception:
+            get_ws_scrip_ltp = None  # type: ignore[assignment]
+            request_ws_scrip = None  # type: ignore[assignment]
+
+        for t_item in tokens:
+            t_id = t_item["instrument_token"]
+            t_seg = t_item["exchange_segment"]
+            if request_ws_scrip is not None:
+                request_ws_scrip(t_seg, t_id)
+            ws_tick = get_ws_scrip_ltp(t_id, t_seg) if get_ws_scrip_ltp is not None else None
+            if ws_tick and float(ws_tick.get("ltp") or 0.0) > 0:
+                ltp_val = float(ws_tick["ltp"])
+                quotes_map[t_id] = ltp_val
+                _LAST_KNOWN_LTPS[t_id] = ltp_val
+            else:
+                missing_tokens.append(t_item)
+
+        if missing_tokens:
             try:
-                q_resp = client.quotes(instrument_tokens=tokens)
+                q_resp = client.quotes(instrument_tokens=missing_tokens)
                 if isinstance(q_resp, list):
                     for item in q_resp:
                         if isinstance(item, dict):

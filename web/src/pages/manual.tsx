@@ -419,33 +419,45 @@ export function ManualTradingPage() {
   // Refresh state
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  // Fetch Quotes for both CE and PE in a single batch request
+  // Fetch Quotes for both CE and PE in a single batch request (sequential, timeout-safe)
   useEffect(() => {
     if (!strike) return
 
     let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let activeController: AbortController | null = null
     setQuoteLoading(true)
 
     async function loadQuotes() {
+      if (cancelled) return
+      activeController?.abort()
+      const controller = new AbortController()
+      activeController = controller
+      const abortTimer = setTimeout(() => controller.abort(), 4500)
       try {
         const expParam = currentExpiry ? `&expiry=${encodeURIComponent(currentExpiry)}` : ""
-        const res = await fetch(`/api/manual-quote?symbol=${indexSymbol}&strike=${strike}&pair=1${expParam}`)
+        const res = await fetch(`/api/manual-quote?symbol=${indexSymbol}&strike=${strike}&pair=1${expParam}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        })
         const data = await res.json()
 
         if (cancelled) return
 
         const curSpot = indexSymbol === "NIFTY" ? (spotMap.NIFTY || niftySpot) : (spotMap.SENSEX || sensexSpot)
+        const ceLtp = Number(data?.ce?.ltp ?? data?.ce?.last_price ?? 0)
+        const peLtp = Number(data?.pe?.ltp ?? data?.pe?.last_price ?? 0)
 
         if (data && data.ok) {
-          if (data.ce && data.ce.last_price > 0) {
-            setCePrice(data.ce.last_price)
+          if (ceLtp > 0) {
+            setCePrice(ceLtp)
             setCeSymbol(data.ce.symbol || "")
           } else {
             setCePrice(calcEstimatedOptionPrice(indexSymbol, curSpot, Number(strike), "CE"))
           }
 
-          if (data.pe && data.pe.last_price > 0) {
-            setPePrice(data.pe.last_price)
+          if (peLtp > 0) {
+            setPePrice(peLtp)
             setPeSymbol(data.pe.symbol || "")
           } else {
             setPePrice(calcEstimatedOptionPrice(indexSymbol, curSpot, Number(strike), "PE"))
@@ -455,28 +467,28 @@ export function ManualTradingPage() {
           setPePrice(calcEstimatedOptionPrice(indexSymbol, curSpot, Number(strike), "PE"))
         }
       } catch (err) {
-        console.warn("Quote fetch error", err)
         if (!cancelled) {
+          console.warn("Quote fetch error", err)
           const curSpot = indexSymbol === "NIFTY" ? (spotMap.NIFTY || niftySpot) : (spotMap.SENSEX || sensexSpot)
           setCePrice(calcEstimatedOptionPrice(indexSymbol, curSpot, Number(strike), "CE"))
           setPePrice(calcEstimatedOptionPrice(indexSymbol, curSpot, Number(strike), "PE"))
         }
       } finally {
-        if (!cancelled) setQuoteLoading(false)
+        clearTimeout(abortTimer)
+        if (!cancelled) {
+          setQuoteLoading(false)
+          if (isMarketOpen) {
+            timer = setTimeout(() => void loadQuotes(), 2500)
+          }
+        }
       }
     }
 
     void loadQuotes()
-    // When market is closed, exchange quotes do not change. Do not poll in a loop!
-    if (!isMarketOpen) {
-      return () => {
-        cancelled = true
-      }
-    }
-    const timer = setInterval(() => void loadQuotes(), 4000)
     return () => {
       cancelled = true
-      clearInterval(timer)
+      if (timer) clearTimeout(timer)
+      activeController?.abort()
     }
   }, [indexSymbol, currentExpiry, strike, isMarketOpen])
 
