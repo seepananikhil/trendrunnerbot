@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="Scalp" />
+    <title>AlgoNeo Scalper</title>
+    <script>
+      window.addEventListener('error', function(e) {
+        console.error('PWA Startup Error:', e);
+        var el = document.getElementById('pwa-err');
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'pwa-err';
+          el.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;background:#dc2626;color:#fff;padding:10px 14px;border-radius:10px;font-size:11px;z-index:999999;font-family:monospace;word-break:break-all;box-shadow:0 10px 25px rgba(0,0,0,0.5);';
+          document.body.appendChild(el);
+        }
+        el.textContent = 'App Init Error: ' + (e.message || String(e));
+      });
+    </script>
+    <script type="module" crossorigin src="/assets/index-CBntiyIc.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-B6T9OJhh.css">
+  </head>
+  <body style="margin:0;background:#09090b;color:#f4f4f5;">
+    <div id="root">
+      <div style="position:fixed;inset:0;background:#09090b;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#a1a1aa;gap:12px;-webkit-user-select:none;user-select:none;">
+        <div style="width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#10b981,#059669);display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:900;font-size:22px;box-shadow:0 0 28px rgba(16,185,129,0.35);">
+          ⚡
+        </div>
+        <div style="font-size:14px;font-weight:800;letter-spacing:0.06em;color:#f4f4f5;">ALGO SCALPER</div>
+        <div style="font-size:11px;color:#71717a;font-family:monospace;display:flex;align-items:center;gap:6px;">
+          <span>Connecting order pad...</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

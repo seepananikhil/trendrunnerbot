@@ -1,0 +1,465 @@
+import { useCallback, useEffect, useState } from "react"
+import { Activity, CheckCircle2, KeyRound, Save, ShieldAlert, Sliders, XCircle } from "lucide-react"
+import { toast } from "sonner"
+import { cn } from "@/lib/utils"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+
+interface HealthCheck {
+  name: string
+  status: string
+  detail: string
+}
+
+type SettingsTab = "strategy" | "risk" | "broker"
+
+export function SettingsPage() {
+  const [tab, setTab] = useState<SettingsTab>("strategy")
+  const [env, setEnv] = useState<Record<string, string>>({
+    TRADING_MODE: "paper",
+    SENSEX_STRIKE_MODE: "otm300",
+    NIFTY_STRIKE_MODE: "otm100",
+    TRADING_LOTS: "1",
+    SIZING_MODE: "fixed",
+    MAX_DAILY_LOSS: "0",
+    PER_TRADE_AUTO_CUT: "true",
+    PER_TRADE_LOSS_LIMIT: "750",
+    PER_TRADE_LOSS_PCT: "10",
+    PER_TRADE_TARGET_AUTO: "false",
+    PER_TRADE_TARGET_LIMIT: "1350",
+    PER_TRADE_TARGET_PCT: "16",
+    ACCOUNT_CAPITAL: "100000",
+  })
+  const [instruments, setInstruments] = useState("BOTH")
+  const [checks, setChecks] = useState<HealthCheck[]>([])
+  const [saving, setSaving] = useState(false)
+  const [creds, setCreds] = useState({
+    NEO_CONSUMER_KEY: "",
+    NEO_UCC: "",
+    NEO_MOBILE_NUMBER: "",
+    NEO_MPIN: "",
+    NEO_TOTP_SECRET: "",
+    TELEGRAM_BOT_TOKEN: "",
+    TELEGRAM_CHAT_ID: "",
+  })
+  const [savingCreds, setSavingCreds] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const [sRes, stRes] = await Promise.all([fetch("/api/settings"), fetch("/api/state")])
+      if (sRes.ok) {
+        const d = await sRes.json()
+        if (d.env) setEnv((prev) => ({ ...prev, ...d.env }))
+        if (d.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
+      }
+      if (stRes.ok) {
+        const st = await stRes.json()
+        if (Array.isArray(st.checks)) setChecks(st.checks)
+      }
+    } catch {
+      toast.error("Failed to load engine settings")
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          env: { ...env, STRIKE_MODE: env.SENSEX_STRIKE_MODE },
+          portfolio: { trading_instruments: instruments },
+        }),
+      })
+      const d = await res.json()
+      if (d.ok) {
+        toast.success(d.message || "Engine settings saved")
+        void load()
+      } else {
+        toast.error(d.message || "Save failed")
+      }
+    } catch (e: any) {
+      toast.error(String(e?.message || e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const saveCreds = async () => {
+    const envPayload: Record<string, string> = {}
+    for (const [k, v] of Object.entries(creds)) {
+      if (v.trim()) envPayload[k] = v.trim()
+    }
+    if (Object.keys(envPayload).length === 0) {
+      toast.info("Enter at least one credential field to update")
+      return
+    }
+    setSavingCreds(true)
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ env: envPayload }),
+      })
+      const d = await res.json()
+      if (d.ok) {
+        toast.success(d.message || "Broker & Telegram credentials saved")
+        setCreds({
+          NEO_CONSUMER_KEY: "",
+          NEO_UCC: "",
+          NEO_MOBILE_NUMBER: "",
+          NEO_MPIN: "",
+          NEO_TOTP_SECRET: "",
+          TELEGRAM_BOT_TOKEN: "",
+          TELEGRAM_CHAT_ID: "",
+        })
+        void load()
+      } else {
+        toast.error(d.message || "Failed to save credentials")
+      }
+    } catch (e: any) {
+      toast.error(String(e?.message || e))
+    } finally {
+      setSavingCreds(false)
+    }
+  }
+
+  const runAction = async (action: string, extra?: Record<string, string>) => {
+    try {
+      const res = await fetch("/api/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...(extra || {}) }),
+      })
+      const d = await res.json()
+      if (d.ok) {
+        toast.success(d.message || "Done")
+        if (action === "detect_chat_id" && d.chat_id) {
+          setCreds((prev) => ({ ...prev, TELEGRAM_CHAT_ID: String(d.chat_id) }))
+        }
+      } else {
+        toast.error(d.message || "Action failed")
+      }
+      void load()
+    } catch (e: any) {
+      toast.error(String(e?.message || e))
+    }
+  }
+
+  const tabBtn = (id: SettingsTab, label: string, Icon: typeof Sliders) => (
+    <button
+      type="button"
+      onClick={() => setTab(id)}
+      className={cn(
+        "flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer",
+        tab === id
+          ? "bg-primary text-primary-foreground shadow-xs"
+          : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+      )}
+    >
+      <Icon className="size-3.5" />
+      <span>{label}</span>
+    </button>
+  )
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
+          {tabBtn("strategy", "Strategy & Strikes", Sliders)}
+          {tabBtn("risk", "Risk & Targets", ShieldAlert)}
+          {tabBtn("broker", "Broker & Telegram", KeyRound)}
+        </div>
+        {tab !== "broker" && (
+          <Button size="sm" onClick={() => void save()} disabled={saving} className="h-9 gap-1.5 text-xs font-bold px-4">
+            <Save className="size-3.5" />
+            {saving ? "Saving..." : "Save Settings"}
+          </Button>
+        )}
+      </div>
+
+      {tab === "strategy" && (
+        <Card>
+          <CardHeader className="py-3 px-4 border-b border-border/60">
+            <CardTitle className="text-sm font-bold">Strategy, Strikes &amp; Sizing</CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-1.5">
+              <Label>Execution Mode</Label>
+              <select
+                value={env.TRADING_MODE || "paper"}
+                onChange={(e) => setEnv({ ...env, TRADING_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="paper">PAPER (Simulation)</option>
+                <option value="live">LIVE (Real Kotak Orders)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Trading Instruments</Label>
+              <select
+                value={instruments}
+                onChange={(e) => setInstruments(e.target.value)}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="BOTH">NIFTY + SENSEX (Apex Duo)</option>
+                <option value="SENSEX">SENSEX Only</option>
+                <option value="NIFTY">NIFTY Only</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>NIFTY Strike Depth</Label>
+              <select
+                value={env.NIFTY_STRIKE_MODE || "otm100"}
+                onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="otm100">OTM +100 (Locked Weekly)</option>
+                <option value="otm150">OTM +150</option>
+                <option value="atm">ATM</option>
+                <option value="itm150">ITM -150</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>SENSEX Strike Depth</Label>
+              <select
+                value={env.SENSEX_STRIKE_MODE || "otm300"}
+                onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="otm300">OTM +300 (Locked Weekly)</option>
+                <option value="otm200">OTM +200</option>
+                <option value="atm">ATM</option>
+                <option value="itm300">ITM -300</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Sizing Mode</Label>
+              <select
+                value={env.SIZING_MODE || "fixed"}
+                onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
+                <option value="auto_scale">Auto Step-Up</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Default Lots</Label>
+              <Input
+                type="number"
+                min={1}
+                value={env.TRADING_LOTS || "1"}
+                onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "risk" && (
+        <div className="space-y-4">
+          <Card className="border-rose-500/25">
+            <CardHeader className="py-3 px-4 border-b border-rose-500/15 bg-rose-500/5">
+              <CardTitle className="text-sm font-bold text-rose-500">Stop Loss Guard</CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <Label>Per-Lot SL Auto-Cut</Label>
+                  <select
+                    value={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false" ? "false" : "true"}
+                    onChange={(e) => setEnv({ ...env, PER_TRADE_AUTO_CUT: e.target.value })}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  >
+                    <option value="true">Enabled</option>
+                    <option value="false">Disabled (Off)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Per-Lot SL (₹) [₹600–900]</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={50}
+                    disabled={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false"}
+                    value={env.PER_TRADE_LOSS_LIMIT || "750"}
+                    onChange={(e) => setEnv({ ...env, PER_TRADE_LOSS_LIMIT: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Per-Lot SL (%) [-8 to -10%]</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={1}
+                    disabled={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false"}
+                    value={env.PER_TRADE_LOSS_PCT || "10"}
+                    onChange={(e) => setEnv({ ...env, PER_TRADE_LOSS_PCT: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5 max-w-xs">
+                <Label>Daily Overall Loss Limit (₹, 0 = Off)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={env.MAX_DAILY_LOSS ?? "0"}
+                  onChange={(e) => setEnv({ ...env, MAX_DAILY_LOSS: e.target.value })}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-emerald-500/25">
+            <CardHeader className="py-3 px-4 border-b border-emerald-500/15 bg-emerald-500/5">
+              <CardTitle className="text-sm font-bold text-emerald-500">Target / Profit Booking</CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end text-xs">
+              <div className="space-y-1.5">
+                <Label>Target Mode</Label>
+                <select
+                  value={String(env.PER_TRADE_TARGET_AUTO || "false").toLowerCase() === "true" ? "true" : "false"}
+                  onChange={(e) => setEnv({ ...env, PER_TRADE_TARGET_AUTO: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="false">Open (Trail Runner · Off)</option>
+                  <option value="true">Fixed Per-Lot Target</option>
+                </select>
+              </div>
+              {String(env.PER_TRADE_TARGET_AUTO || "false").toLowerCase() === "true" ? (
+                <>
+                  <div className="space-y-1.5">
+                    <Label>Per-Lot Target (₹) [₹1200–1500]</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={50}
+                      value={env.PER_TRADE_TARGET_LIMIT || "1350"}
+                      onChange={(e) => setEnv({ ...env, PER_TRADE_TARGET_LIMIT: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Per-Lot Target (%) [15–18%]</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={env.PER_TRADE_TARGET_PCT || "16"}
+                      onChange={(e) => setEnv({ ...env, PER_TRADE_TARGET_PCT: e.target.value })}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="sm:col-span-2 h-9 flex items-center px-3 rounded-md border border-emerald-500/20 bg-background/60 text-xs font-mono text-emerald-500 font-semibold">
+                  Target Open — Winners trail freely with 1m 200-EMA
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {tab === "broker" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card className="lg:col-span-2">
+            <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between">
+              <CardTitle className="text-sm font-bold">Broker &amp; Telegram Credentials</CardTitle>
+              <Button size="sm" onClick={() => void saveCreds()} disabled={savingCreds} className="h-8 text-xs font-bold">
+                {savingCreds ? "Saving..." : "Save Credentials"}
+              </Button>
+            </CardHeader>
+            <CardContent className="p-4 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Kotak UCC</Label>
+                  <Input placeholder="Keep current" value={creds.NEO_UCC} onChange={(e) => setCreds({ ...creds, NEO_UCC: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Mobile Number</Label>
+                  <Input placeholder="+91..." value={creds.NEO_MOBILE_NUMBER} onChange={(e) => setCreds({ ...creds, NEO_MOBILE_NUMBER: e.target.value })} />
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <Label>Kotak Consumer Key</Label>
+                  <Input type="password" placeholder="Keep current or paste new" value={creds.NEO_CONSUMER_KEY} onChange={(e) => setCreds({ ...creds, NEO_CONSUMER_KEY: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Kotak MPIN</Label>
+                  <Input type="password" placeholder="Keep current" value={creds.NEO_MPIN} onChange={(e) => setCreds({ ...creds, NEO_MPIN: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label>TOTP Secret</Label>
+                  <Input type="password" placeholder="Keep current" value={creds.NEO_TOTP_SECRET} onChange={(e) => setCreds({ ...creds, NEO_TOTP_SECRET: e.target.value })} />
+                </div>
+              </div>
+              <div className="pt-3 border-t border-border/50 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Telegram Bot Token</Label>
+                  <Input type="password" placeholder="Keep current or paste token" value={creds.TELEGRAM_BOT_TOKEN} onChange={(e) => setCreds({ ...creds, TELEGRAM_BOT_TOKEN: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label>Telegram Chat ID</Label>
+                    <button
+                      type="button"
+                      onClick={() => void runAction("detect_chat_id", { bot_token: creds.TELEGRAM_BOT_TOKEN })}
+                      className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Detect Chat ID
+                    </button>
+                  </div>
+                  <Input placeholder="Keep current" value={creds.TELEGRAM_CHAT_ID} onChange={(e) => setCreds({ ...creds, TELEGRAM_CHAT_ID: e.target.value })} />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="py-3 px-4 border-b border-border/60">
+              <CardTitle className="text-sm font-bold flex items-center gap-2">
+                <Activity className="size-4 text-emerald-500" />
+                System Health &amp; Actions
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("login")}>
+                  Test Kotak
+                </Button>
+                <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("test_telegram")}>
+                  Test Telegram
+                </Button>
+                <Button variant="outline" size="sm" className="col-span-2 text-xs" onClick={() => void runAction("reset_risk")}>
+                  Reset Risk Lock
+                </Button>
+              </div>
+              <div className="space-y-2 pt-1">
+                {checks.map((c, i) => (
+                  <div key={i} className="flex items-start gap-2 p-2 rounded-lg border border-border/60 bg-muted/20 text-xs">
+                    {c.status === "ok" ? (
+                      <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="size-4 text-amber-500 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <div className="font-bold">{c.name}</div>
+                      <div className="text-[11px] text-muted-foreground">{c.detail}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  )
+}

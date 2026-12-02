@@ -58,6 +58,7 @@ logger = logging.getLogger("web_panel")
 
 ROOT = Path(__file__).resolve().parent
 PANEL_HTML = ROOT / "panel.html"
+WEB_DIST = ROOT / "web" / "dist"
 ENV_PATH = ROOT / ".env"
 PORTFOLIO_PATH = ROOT / "portfolio_config.json"
 STOP_FILE = ROOT / "STOP_TRADING"
@@ -67,6 +68,12 @@ _ENV_SAFE_KEYS = (
     "TRADING_MODE",
     "TRADING_LOTS",
     "MAX_DAILY_LOSS",
+    "PER_TRADE_AUTO_CUT",
+    "PER_TRADE_LOSS_LIMIT",
+    "PER_TRADE_LOSS_PCT",
+    "PER_TRADE_TARGET_AUTO",
+    "PER_TRADE_TARGET_LIMIT",
+    "PER_TRADE_TARGET_PCT",
     "ACCOUNT_CAPITAL",
     "STRIKE_MODE",
     "SENSEX_STRIKE_MODE",
@@ -262,12 +269,88 @@ def _get_available_expiries(symbol: str) -> list[str]:
         _EXPIRY_CACHE[sym] = (now_ts, sorted_exp)
         return sorted_exp
 
-    # Fallback: next 4 weekly expiries (Thursday for SENSEX/NIFTY fallback)
+    # Fallback: next 4 weekly expiries (Tuesday for NIFTY, Thursday for SENSEX)
     today_d = datetime.now(IST).date()
-    target_wd = 3  # Thursday
+    target_wd = 1 if sym == "NIFTY" else 3
     days_ahead = (target_wd - today_d.weekday()) % 7
     base = today_d + timedelta(days=days_ahead)
     return [(base + timedelta(days=7 * i)).strftime("%Y-%m-%d") for i in range(4)]
+
+
+def _read_day_candles(symbol: str, date_str: str) -> dict:
+    """Return 1m OHLC candles for NIFTY/SENSEX from data/live CSV matching live.tsx / candle-chart.tsx."""
+    sym = symbol.strip().upper()
+    day = date_str.strip() or datetime.now(IST).strftime("%Y-%m-%d")
+    fn = "sensex_1min" if sym == "SENSEX" else "nifty_1min"
+    p = ROOT / "data" / "live" / f"{fn}_{day}.csv"
+    candles = []
+    setup = {}
+    if p.exists():
+        try:
+            import pandas as _pd
+            df = _pd.read_csv(p)
+            ts_col = "timestamp" if "timestamp" in df.columns else ("Timestamp" if "Timestamp" in df.columns else None)
+            if ts_col and not df.empty:
+                close_col = "close" if "close" in df.columns else "Close"
+                open_col = "open" if "open" in df.columns else "Open"
+                high_col = "high" if "high" in df.columns else "High"
+                low_col = "low" if "low" in df.columns else "Low"
+                df["ema200"] = df[close_col].astype(float).ewm(span=200, adjust=False).mean()
+                for row in df.itertuples(index=False):
+                    d_row = row._asdict() if hasattr(row, "_asdict") else {}
+                    t_raw = str(d_row.get(ts_col, ""))
+                    try:
+                        dt = _pd.to_datetime(t_raw)
+                        if dt.tzinfo is not None:
+                            dt = dt.tz_convert(IST)
+                        hhmm = dt.strftime("%H:%M")
+                    except Exception:
+                        hhmm = t_raw[11:16] if len(t_raw) >= 16 else t_raw[:5]
+                    candles.append({
+                        "time": hhmm,
+                        "open": float(d_row.get(open_col, 0.0)),
+                        "high": float(d_row.get(high_col, 0.0)),
+                        "low": float(d_row.get(low_col, 0.0)),
+                        "close": float(d_row.get(close_col, 0.0)),
+                        "volume": 0.0,
+                        "ema200": round(float(d_row.get("ema200", 0.0)), 2),
+                    })
+                or_bars = [c for c in candles if "09:15" <= c["time"] < "09:30"]
+                if or_bars:
+                    setup = {
+                        "or_high": max(c["high"] for c in or_bars),
+                        "or_low": min(c["low"] for c in or_bars),
+                    }
+        except Exception as exc:
+            logger.debug(f"Failed reading {p}: {exc}")
+
+    day_trades = []
+    for tr in _read_today_trades():
+        tr_sym = str(tr.get("symbol", "")).upper()
+        tr_date = str(tr.get("date", "")).strip()
+        if tr_date == day and (sym in tr_sym or (sym == "NIFTY" and not tr_sym)):
+            day_trades.append({
+                "entry": str(tr.get("entry_time", ""))[:5],
+                "exit": str(tr.get("exit_time", ""))[:5],
+                "side": str(tr.get("side", "LONG")).upper(),
+                "entry_price": float(tr.get("entry_price") or 0.0),
+                "exit_price": float(tr.get("exit_price") or 0.0),
+                "pnl": float(tr.get("pnl_points") or 0.0),
+                "pnl_rs": float(tr.get("real_pnl_rs") or tr.get("pnl_rs") or 0.0),
+                "reason": str(tr.get("exit_reason") or ""),
+                "option": str(tr.get("option_symbol") or tr.get("option") or ""),
+            })
+
+    return {
+        "symbol": sym,
+        "date": day,
+        "candles": candles,
+        "setup": setup,
+        "trades": day_trades,
+        "boxes": [],
+        "signals": [],
+        "vix": _get_latest_market_quotes().get("vix_chg"),
+    }
 
 
 def _update_env_file(updates: dict[str, str]) -> None:
@@ -466,19 +549,23 @@ def _read_recent_logs(limit: int = 60) -> list[str]:
 
 
 def _read_today_trades() -> list[dict]:
-    trades_csv = ROOT / "data" / "performance" / "trend_runner_trades.csv"
-    if not trades_csv.exists():
-        return []
+    candidates = [
+        ROOT / "data" / "performance" / "trend_runner_trades.csv",
+        ROOT / "paper" / "performance" / "trend_runner_trades.csv",
+    ]
     today_s = datetime.now(IST).strftime("%Y-%m-%d")
     rows = []
-    try:
-        with trades_csv.open("r", encoding="utf-8") as f:
-            for r in csv.DictReader(f):
-                rows.append(r)
-    except Exception:
-        pass
+    for trades_csv in candidates:
+        if not trades_csv.exists():
+            continue
+        try:
+            with trades_csv.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    rows.append(r)
+        except Exception:
+            pass
     today_rows = [r for r in rows if str(r.get("date", "")).strip() == today_s]
-    return today_rows[-20:] if today_rows else rows[-15:]
+    return today_rows[-30:] if today_rows else rows[-20:]
 
 
 def _read_calendar_performance(month_str: str) -> dict:
@@ -544,6 +631,62 @@ def _read_calendar_performance(month_str: str) -> dict:
         })
 
     total_trades = len(rows)
+
+    # All-time daily capital growth & payoff curve (prefer real Kotak daily_account_pnl.csv, fallback to strategy CSVs)
+    all_daily: dict[str, float] = {}
+    seen_all: set[tuple] = set()
+    for csv_path in candidates:
+        if not csv_path.exists():
+            continue
+        try:
+            with csv_path.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    d_str = str(r.get("date", "")).strip()
+                    if not d_str or len(d_str) < 10:
+                        continue
+                    key = (d_str, r.get("symbol"), r.get("entry_time"), r.get("exit_time"), r.get("option"))
+                    if key in seen_all:
+                        continue
+                    seen_all.add(key)
+                    pnl_v = float(r.get("pnl_rupees") or r.get("real_pnl_rs") or r.get("pnl_rs") or 0.0)
+                    all_daily[d_str] = all_daily.get(d_str, 0.0) + pnl_v
+        except Exception:
+            pass
+
+    acct_csv = ROOT / "data" / "performance" / "daily_account_pnl.csv"
+    if acct_csv.exists():
+        try:
+            with acct_csv.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    d_str = str(r.get("date", "")).strip()
+                    if d_str and len(d_str) >= 10:
+                        all_daily[d_str] = float(r.get("net_pnl") or 0.0)
+        except Exception:
+            pass
+
+    try:
+        start_cap = float(os.getenv("ACCOUNT_CAPITAL", "100000") or 100000.0)
+    except Exception:
+        start_cap = 100000.0
+    if start_cap < 50000.0:
+        start_cap = 100000.0
+
+    cum_pnl = 0.0
+    peak_pnl = 0.0
+    max_dd = 0.0
+    equity_curve = []
+    for d_str in sorted(all_daily.keys()):
+        dp = round(all_daily[d_str], 2)
+        cum_pnl = round(cum_pnl + dp, 2)
+        peak_pnl = max(peak_pnl, cum_pnl)
+        max_dd = min(max_dd, cum_pnl - peak_pnl)
+        equity_curve.append({
+            "time": d_str,
+            "daily_pnl": dp,
+            "cum_pnl": cum_pnl,
+            "capital": round(start_cap + cum_pnl, 2),
+        })
+
     return {
         "ok": True,
         "month": target_month,
@@ -552,6 +695,11 @@ def _read_calendar_performance(month_str: str) -> dict:
         "win_rate": round((month_wins / total_trades) * 100.0, 1) if total_trades > 0 else 0.0,
         "trading_days": len(days),
         "days": days,
+        "starting_capital": start_cap,
+        "current_capital": round(start_cap + cum_pnl, 2),
+        "total_pnl": round(cum_pnl, 2),
+        "max_dd": round(max_dd, 2),
+        "equity_curve": equity_curve,
     }
 
 
@@ -628,7 +776,70 @@ class PanelHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed_path = urlparse(self.path).path
-        if parsed_path in ("/", "/panel.html", "/scalp", "/performance"):
+        if parsed_path == "/manifest.webmanifest":
+            manifest = {
+                "name": "Nikhil Scalp",
+                "short_name": "Scalp",
+                "start_url": "/scalp",
+                "display": "standalone",
+                "orientation": "portrait",
+                "background_color": "#0f172a",
+                "theme_color": "#0f172a",
+                "icons": [
+                    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+                ],
+            }
+            self._send_json(200, manifest)
+            return
+
+        if parsed_path == "/icon.svg":
+            svg = (
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
+                '<rect width="128" height="128" rx="28" fill="#0f172a"/>'
+                '<path d="M24 84 L52 54 L72 70 L104 34" stroke="#10b981" stroke-width="11" '
+                'fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+                '<circle cx="104" cy="34" r="7" fill="#38bdf8"/>'
+                '</svg>'
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Content-Length", str(len(svg)))
+            self.end_headers()
+            self.wfile.write(svg)
+            return
+
+        if parsed_path == "/panel.html":
+            body = PANEL_HTML.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if WEB_DIST.exists():
+            rel = parsed_path.lstrip("/")
+            if rel and (WEB_DIST / rel).is_file():
+                import mimetypes
+                fpath = WEB_DIST / rel
+                ctype, _ = mimetypes.guess_type(str(fpath))
+                body = fpath.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype or "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed_path in ("/", "/live", "/scalp", "/paper", "/settings", "/login") and (WEB_DIST / "index.html").is_file():
+                body = (WEB_DIST / "index.html").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+        if parsed_path in ("/", "/scalp", "/performance", "/live"):
             body = PANEL_HTML.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -639,9 +850,13 @@ class PanelHandler(BaseHTTPRequestHandler):
 
         if parsed_path == "/api/auth/status":
             pin_configured = bool(_get_active_pin())
+            authed = self._is_authorized()
             self._send_json(200, {
+                "ok": True,
                 "pin_configured": pin_configured,
-                "locked": pin_configured and (not self._is_authorized()),
+                "pin_enabled": pin_configured,
+                "authenticated": authed,
+                "locked": pin_configured and (not authed),
             })
             return
 
@@ -740,6 +955,120 @@ class PanelHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if parsed_path == "/api/status":
+            tok = kotak_token_status(auto_login=False)
+            locked, lock_info = is_risk_locked()
+            from risk_guardian import get_guardian_config
+            rg_cfg = get_guardian_config()
+            quotes = _get_latest_market_quotes()
+            mtm_pnl = float(_BROKER_CACHE.get("mtm") or 0.0)
+            today_s = datetime.now(IST).strftime("%Y-%m-%d")
+            now_s = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
+            hhmm_s = datetime.now(IST).strftime("%H:%M")
+            self._send_json(200, {
+                "today": today_s,
+                "now": now_s,
+                "mode": str(os.getenv("TRADING_MODE", "paper")).upper(),
+                "killed": STOP_FILE.exists(),
+                "daily_loss_limit": rg_cfg["daily_loss_limit"],
+                "token": {"valid": bool(tok.get("valid")), "ucc": tok.get("ucc"), **tok},
+                "kotak": {"connected": bool(tok.get("valid")), "ucc": tok.get("ucc"), **tok},
+                "last_tick": {"ltp": quotes.get("nifty", {}).get("ltp"), "time": hhmm_s},
+                "sensex_last_tick": {"ltp": quotes.get("sensex", {}).get("ltp"), "time": hhmm_s},
+                "quotes": quotes,
+                "risk_guardian": {
+                    "status": "LOCKED" if locked else "ACTIVE",
+                    "is_locked": locked,
+                    "lock_info": lock_info,
+                    "enabled": rg_cfg["enabled"],
+                    "daily_loss_limit": rg_cfg["daily_loss_limit"],
+                    "per_trade_loss_limit": rg_cfg.get("per_trade_loss_limit", 650.0),
+                    "per_trade_loss_pct": rg_cfg.get("per_trade_loss_pct", 20.0),
+                    "per_trade_auto_cut": rg_cfg.get("per_trade_auto_cut", True),
+                    "remaining_buffer": max(0.0, rg_cfg["daily_loss_limit"] + mtm_pnl),
+                },
+            })
+            return
+
+        if parsed_path == "/api/day":
+            qs = parse_qs(urlparse(self.path).query)
+            sym = str((qs.get("symbol") or ["NIFTY"])[0]).strip().upper()
+            d_str = str((qs.get("date") or [""])[0]).strip()
+            self._send_json(200, _read_day_candles(sym, d_str))
+            return
+
+        if parsed_path == "/api/strategy-telemetry":
+            self._send_json(200, {
+                "state": _TELEMETRY_REF,
+                "dual_gate": {"armed": _DUAL_REF.get("armed", {}), "confirmed": _DUAL_REF.get("confirmed")},
+            })
+            return
+
+        if parsed_path == "/api/trades":
+            self._send_json(200, _read_today_trades())
+            return
+
+        if parsed_path == "/api/settings":
+            env_safe = {k: os.getenv(k, "") for k in _ENV_SAFE_KEYS}
+            port_cfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {}
+            self._send_json(200, {"ok": True, "env": env_safe, "portfolio": port_cfg})
+            return
+
+        if parsed_path == "/api/positions":
+            tok = kotak_token_status(auto_login=False)
+            if tok.get("valid"):
+                mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
+                _BROKER_CACHE["mtm"] = mtm_pnl
+                _BROKER_CACHE["positions"] = open_pos
+            else:
+                mtm_pnl, open_pos = 0.0, []
+            running = sum(float(p.get("unrealized_pnl", p.get("pnl", 0.0)) or 0.0) for p in open_pos)
+            realized = mtm_pnl - running
+            self._send_json(200, {
+                "ok": True,
+                "open_positions": open_pos,
+                "closed_positions": [],
+                "summary": {
+                    "net_pnl": round(mtm_pnl, 2),
+                    "realized_pnl": round(realized, 2),
+                    "unrealized_pnl": round(running, 2),
+                },
+            })
+            return
+
+        if parsed_path == "/api/funds":
+            tok = kotak_token_status(auto_login=False)
+            funds = available_kotak_funds() if tok.get("valid") else {"ok": False}
+            _BROKER_CACHE["funds"] = funds
+            self._send_json(200, funds)
+            return
+
+        if parsed_path == "/api/manual-options":
+            qs = parse_qs(urlparse(self.path).query)
+            sym = str((qs.get("symbol") or ["SENSEX"])[0]).strip().upper()
+            exps = [{"expiry": e, "strikes": []} for e in _get_available_expiries(sym)]
+            self._send_json(200, {"ok": True, "symbol": sym, "expiries": exps})
+            return
+
+        if parsed_path == "/api/manual-quote":
+            qs = parse_qs(urlparse(self.path).query)
+            sym = str((qs.get("symbol") or ["SENSEX"])[0]).strip().upper()
+            expiry = str((qs.get("expiry") or [""])[0]).strip() or None
+            try:
+                strike = int(float((qs.get("strike") or ["84500"])[0]))
+            except Exception:
+                strike = 84500 if sym == "SENSEX" else 25950
+            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=True)
+            self._send_json(200, {
+                "ok": bool(ce_q or pe_q),
+                "symbol": sym,
+                "strike": strike,
+                "expiry": expiry,
+                "ce": ce_q or {"symbol": f"{sym} {strike} CE", "ltp": 0.0},
+                "pe": pe_q or {"symbol": f"{sym} {strike} PE", "ltp": 0.0},
+            })
+            return
+
         self._send_json(404, {"error": "Not found"})
 
     def do_POST(self) -> None:
@@ -751,7 +1080,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "error": "Invalid JSON"})
             return
 
-        if self.path == "/api/auth/unlock":
+        if self.path in ("/api/auth/unlock", "/api/auth/login"):
             active_pin = _get_active_pin()
             if not active_pin:
                 self._send_json(200, {"ok": True, "pin_configured": False})
@@ -896,6 +1225,51 @@ class PanelHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "message": f"Save failed: {exc}"})
             return
 
+        if self.path == "/api/auth/logout":
+            self._send_json(200, {"ok": True})
+            return
+
+        if self.path in ("/api/kill-switch/on", "/api/kill-switch/off"):
+            if self.path.endswith("/on"):
+                STOP_FILE.write_text("paused_via_react_ui\n", encoding="utf-8")
+                self._send_json(200, {"ok": True, "killed": True, "message": "Trading PAUSED."})
+            else:
+                if STOP_FILE.exists():
+                    STOP_FILE.unlink()
+                self._send_json(200, {"ok": True, "killed": False, "message": "Trading RESUMED."})
+            return
+
+        if self.path == "/api/risk-guardian/reset":
+            from risk_guardian import clear_risk_lock
+            clear_risk_lock()
+            self._send_json(200, {"ok": True, "message": "Risk Guardian lock cleared."})
+            return
+
+        if self.path == "/api/exit-all":
+            _, open_pos = fetch_kotak_mtm_and_positions()
+            square_off_all_kotak_positions(open_pos, "REACT_EXIT_ALL")
+            _SCALP_MONITORS.clear()
+            self._send_json(200, {"ok": True, "message": f"Squared off {len(open_pos)} position(s)."})
+            return
+
+        if self.path == "/api/exit-position":
+            sym = str(data.get("symbol", "")).strip()
+            qty = abs(int(data.get("qty") or 0))
+            side_str = str(data.get("side", "SELL")).upper()
+            side = 1 if side_str == "BUY" else -1
+            prod = str(data.get("product") or "NRML")
+            ex_seg = str(data.get("exchange_segment") or data.get("exchange") or "") or None
+            if not sym or qty <= 0:
+                self._send_json(400, {"ok": False, "message": "Symbol and qty required"})
+                return
+            try:
+                oid, fill_px = place_kotak_order(symbol=sym, qty=qty, side=side, product=prod, exchange_segment=ex_seg)
+                _SCALP_MONITORS.pop(sym, None)
+                self._send_json(200, {"ok": True, "order_id": oid, "fill_price": fill_px, "message": f"Exited {sym} (#{oid})"})
+            except Exception as exc:
+                self._send_json(200, {"ok": False, "message": f"Exit failed: {exc}"})
+            return
+
         if self.path == "/api/action":
             action = str(data.get("action", "")).lower()
             if action == "pause":
@@ -909,6 +1283,10 @@ class PanelHandler(BaseHTTPRequestHandler):
                 if STOP_FILE.exists():
                     STOP_FILE.unlink()
                 self._send_json(200, {"ok": True, "message": "Trade entries RESUMED."})
+            elif action == "reset_risk":
+                from risk_guardian import clear_risk_lock
+                clear_risk_lock()
+                self._send_json(200, {"ok": True, "message": "Risk Guardian lock cleared and trading unlocked."})
             elif action == "login":
                 res = kotak_login()
                 if res.get("ok"):
@@ -993,7 +1371,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "message": "Unknown action"})
             return
 
-        if self.path == "/api/scalp/order":
+        if self.path in ("/api/scalp/order", "/api/scalp-order", "/api/manual-order"):
             locked, _ = is_risk_locked()
             if locked:
                 self._send_json(200, {"ok": False, "message": "Trading halted: Risk Guardian lock active today."})
@@ -1107,7 +1485,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": False, "message": f"REJECTED: {opt_sym} — {exc}"})
             return
 
-        if self.path == "/api/scalp/update_tp_sl":
+        if self.path in ("/api/scalp/update_tp_sl", "/api/update-tp-tl"):
             sym = str(data.get("symbol", "")).strip()
             if not sym:
                 self._send_json(400, {"ok": False, "message": "Symbol required"})

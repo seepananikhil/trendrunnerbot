@@ -1,0 +1,31 @@
+{
+  "name": "AlgoNeo Scalper",
+  "short_name": "Scalp",
+  "description": "Zero-Brokerage 1-Tap Mobile Option Scalper",
+  "id": "/scalp",
+  "start_url": "/scalp",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

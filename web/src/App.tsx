@@ -1,0 +1,62 @@
+import { lazy, Suspense } from "react"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { ThemeProvider } from "next-themes"
+import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { Layout } from "@/components/layout"
+import { StatusProvider } from "@/lib/status"
+import { AuthProvider, AuthGate } from "@/lib/auth"
+import { ManualTradingPage } from "@/pages/manual"
+
+const LivePage = lazy(() => import("@/pages/live").then(m => ({ default: m.LivePage })))
+const PaperPage = lazy(() => import("@/pages/paper").then(m => ({ default: m.PaperPage })))
+const SettingsPage = lazy(() => import("@/pages/settings").then(m => ({ default: m.SettingsPage })))
+const LoginPage = lazy(() => import("@/pages/login").then(m => ({ default: m.LoginPage })))
+
+function PageFallback() {
+  return (
+    <div className="flex h-full w-full items-center justify-center min-h-[260px] text-xs font-mono text-muted-foreground animate-pulse">
+      Loading...
+    </div>
+  )
+}
+
+export function App() {
+  return (
+    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+      <TooltipProvider delay={300}>
+        <AuthProvider>
+          <StatusProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/login" element={<Suspense fallback={<PageFallback />}><LoginPage /></Suspense>} />
+                <Route
+                  path="/*"
+                  element={
+                    <AuthGate>
+                      <Layout>
+                        <Suspense fallback={<PageFallback />}>
+                          <Routes>
+                            <Route path="/" element={<Navigate to="/live" replace />} />
+                            <Route path="/live" element={<LivePage />} />
+                            <Route path="/scalp" element={<ManualTradingPage />} />
+                            <Route path="/paper" element={<PaperPage />} />
+                            <Route path="/settings" element={<SettingsPage />} />
+                            <Route path="*" element={<Navigate to="/live" replace />} />
+                          </Routes>
+                        </Suspense>
+                      </Layout>
+                    </AuthGate>
+                  }
+                />
+              </Routes>
+            </BrowserRouter>
+            <Toaster position="bottom-right" richColors closeButton />
+          </StatusProvider>
+        </AuthProvider>
+      </TooltipProvider>
+    </ThemeProvider>
+  )
+}
+
+export default App

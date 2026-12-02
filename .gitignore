@@ -17,3 +17,6 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+
+# Frontend
+web/node_modules/

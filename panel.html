@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Scalp" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
   <title>Nikhil's Trading Room</title>
   <script>
     (function(){
@@ -1138,6 +1145,67 @@
       .pill-btn, .btn-buy-ce, .btn-buy-pe, #viewScalp .btn {
         min-height: 44px;
       }
+      .watch-quotes-grid {
+        grid-template-columns: 1fr !important;
+      }
+      .buy-pad-grid .btn-buy-ce, .buy-pad-grid .btn-buy-pe {
+        min-height: 68px;
+      }
+      /* Mobile Single-Page No-Scroll Scalp PWA Mode */
+      #viewScalp.scalp-mobile-active {
+        height: calc(100dvh - 104px);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .scalp-mobile-tabs {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-bottom: 8px;
+        flex-shrink: 0;
+      }
+      #viewScalp #scalpPnlHeaderCard {
+        padding: 9px 11px !important;
+        margin-bottom: 6px !important;
+        gap: 4px !important;
+        flex-shrink: 0;
+      }
+      #viewScalp #scalpOverallPnlBig {
+        font-size: 21px !important;
+      }
+      #viewScalp #scalpActiveJumpBanner {
+        padding: 6px 10px !important;
+        margin-bottom: 6px !important;
+        font-size: 11px !important;
+        flex-shrink: 0;
+      }
+      #viewScalp #scalpMainGrid {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      #viewScalp #scalpOrderCard,
+      #viewScalp #scalpRightCard {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+      }
+      #viewScalp #scalpOrderCard .right-header {
+        padding: 8px 10px;
+      }
+      #viewScalp #scalpOrderCard .tab-content-pane {
+        padding: 8px 10px;
+        gap: 8px !important;
+      }
+      #viewScalp.mob-tab-order #scalpRightCard { display: none; }
+      #viewScalp.mob-tab-pos #scalpOrderCard { display: none; }
+      #viewScalp.mob-tab-pos #scalpWatchCard { display: none; }
+      #viewScalp.mob-tab-quotes #scalpOrderCard { display: none; }
+      #viewScalp.mob-tab-quotes #scalpPosHeader,
+      #viewScalp.mob-tab-quotes #scalpPositionsWrap { display: none; }
     }
 
     .hidden { display: none !important; }
@@ -1402,10 +1470,59 @@
       </div>
 
       <!-- VIEW 2: MANUAL SCALP (1-TAP LIVE KOTAK EXECUTION) -->
-      <div id="viewScalp" class="hidden">
-        <div class="scalp-grid">
+      <div id="viewScalp" class="hidden scalp-mobile-active mob-tab-order">
+        <!-- RISK GUARDIAN LOCK BANNER -->
+        <div id="scalpRiskLockBanner" class="hidden" style="margin-bottom:10px;padding:10px 12px;border-radius:10px;border:1px solid rgba(239,68,68,0.45);background:rgba(239,68,68,0.10);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="font-size:12px;font-weight:700;color:#dc2626;">🚨 GUARDIAN LOCKED — Auto-closing open positions</div>
+          <button type="button" class="btn btn-danger" style="width:auto;padding:4px 10px;font-size:11px;" onclick="resetRiskGuardianFromScalp()">Reset &amp; Unlock</button>
+        </div>
+
+        <!-- UNIFIED OVERALL P&L + MARGIN + LOG HEADER (MATCHING MAIN /SCALP) -->
+        <div id="scalpPnlHeaderCard" style="margin-bottom:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--card-bg);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:10.5px;font-weight:800;letter-spacing:0.06em;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
+              <span id="scalpLiveDot" style="width:7px;height:7px;border-radius:50%;background:var(--text-muted);display:inline-block;"></span>
+              OVERALL P&amp;L
+            </span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span id="scalpWalletBadge" style="font-size:11px;font-weight:700;font-family:var(--font-mono);padding:3px 8px;border-radius:7px;background:var(--sub-bg);border:1px solid var(--border);">💼 ₹—</span>
+              <button type="button" id="scalpLogToggleBtn" class="pill-btn" style="width:auto;padding:3px 9px;font-size:11px;" onclick="toggleScalpHistoryLog()">🕒 Log (0)</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px;">
+            <div id="scalpOverallPnlBig" style="font-size:26px;font-weight:900;font-family:var(--font-mono);line-height:1;">₹0</div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;font-family:var(--font-mono);font-size:11.5px;line-height:1.35;">
+              <div><span style="font-family:var(--font-sans);font-size:10.5px;color:var(--text-muted);">Realised: </span><strong id="scalpRealisedVal">₹0</strong></div>
+              <div><span style="font-family:var(--font-sans);font-size:10.5px;color:var(--text-muted);">Running: </span><strong id="scalpRunningVal">₹0</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ACTIVE POSITION JUMP BANNER -->
+        <button type="button" id="scalpActiveJumpBanner" class="hidden" onclick="setScalpMobileTab('pos'); document.getElementById('scalpPositionsWrap').scrollIntoView({behavior:'smooth'})" style="width:100%;margin-bottom:10px;padding:9px 12px;border-radius:10px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.12);display:flex;align-items:center;justify-content:space-between;font-family:var(--font-mono);font-size:12px;font-weight:700;cursor:pointer;color:var(--text-main);">
+          <span id="scalpActiveJumpLabel">● Position Active</span>
+          <span id="scalpActiveJumpPnl">₹0 ➔</span>
+        </button>
+
+        <!-- MOBILE 3-TAB SWITCHER (SINGLE PAGE NO SCROLL) -->
+        <div class="scalp-mobile-tabs" style="display:none;">
+          <button type="button" id="scalpMobTabOrder" class="pill-btn active" style="min-height:36px;font-size:11.5px;" onclick="setScalpMobileTab('order')">🎯 Order</button>
+          <button type="button" id="scalpMobTabPos" class="pill-btn" style="min-height:36px;font-size:11.5px;" onclick="setScalpMobileTab('pos')">📊 Positions</button>
+          <button type="button" id="scalpMobTabQuotes" class="pill-btn" style="min-height:36px;font-size:11.5px;" onclick="setScalpMobileTab('quotes')">📡 Quotes</button>
+        </div>
+
+        <!-- TODAY'S CLOSED TRADES LOG VIEW (TOGGLED BY LOG BUTTON) -->
+        <div id="scalpHistoryPane" class="hidden" style="margin-bottom:10px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text-muted);">🕒 Today's Closed Trades</span>
+            <button type="button" class="pill-btn" style="width:auto;padding:3px 10px;font-size:11px;" onclick="toggleScalpHistoryLog()">✕ Close</button>
+          </div>
+          <div id="scalpHistoryList" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;"></div>
+        </div>
+
+        <div id="scalpMainGrid" class="scalp-grid">
           <!-- LEFT: 1-TAP SCALP ORDER PAD -->
-          <div class="card-left">
+          <div id="scalpOrderCard" class="card-left">
             <div class="right-header">
               <div>
                 <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;">
@@ -1480,10 +1597,22 @@
                 <div>
                   <label for="scalpSlPts">Trailing Loss (TL pts, 0 = Off)</label>
                   <input id="scalpSlPts" type="number" min="0" step="5" class="form-control" value="0" />
+                  <div class="pill-row" style="margin-top:5px;">
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpSlPts').value=0">Off</button>
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpSlPts').value=15">15</button>
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpSlPts').value=25">25</button>
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpSlPts').value=40">40</button>
+                  </div>
                 </div>
                 <div>
                   <label for="scalpTpPts">Target (TP pts, 0 = Off)</label>
                   <input id="scalpTpPts" type="number" min="0" step="5" class="form-control" value="0" />
+                  <div class="pill-row" style="margin-top:5px;">
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpTpPts').value=0">Off</button>
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpTpPts').value=20">20</button>
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpTpPts').value=40">40</button>
+                    <button type="button" class="pill-btn" style="padding:3px;font-size:10.5px;" onclick="document.getElementById('scalpTpPts').value=60">60</button>
+                  </div>
                 </div>
               </div>
 
@@ -1510,8 +1639,8 @@
           </div>
 
           <!-- RIGHT: LIVE KOTAK SCALP POSITIONS & MTM -->
-          <div class="card-right">
-            <div class="right-header">
+          <div id="scalpRightCard" class="card-right">
+            <div id="scalpPosHeader" class="right-header">
               <div>
                 <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:8px;">
                   <span>📊 Live Kotak Positions</span>
@@ -1529,6 +1658,64 @@
                 <div class="radar-pulse">📊</div>
                 <div style="font-weight:600;color:var(--text-main);margin-bottom:4px;">No Open Broker Positions</div>
                 <div style="font-size:12px;">Use BUY CE / BUY PE on the left to place instant live market orders.</div>
+              </div>
+            </div>
+
+            <!-- LIVE OPTION QUOTES: SENSEX & NIFTY BY EXPIRY (10s AUTO-REFRESH) -->
+            <div id="scalpWatchCard" style="border-top:1px solid var(--border);padding:12px 14px;background:var(--sub-bg);">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div style="font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;">
+                  <span>📡 Live Option Quotes (10s)</span>
+                  <span id="scalpQuotesUpdated" style="font-size:10.5px;color:var(--text-muted);font-weight:500;font-family:var(--font-mono);">—</span>
+                </div>
+                <button type="button" class="btn" style="width:auto;padding:3px 9px;font-size:11px;" onclick="refreshAllScalpWatchQuotes(true)">↻ Refresh</button>
+              </div>
+              <div class="watch-quotes-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <!-- SENSEX QUOTE CARD -->
+                <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
+                    <span style="font-weight:800;font-size:12px;color:var(--brand);cursor:pointer;" onclick="loadWatchQuoteToPad('SENSEX')" title="Click to load SENSEX into order pad">SENSEX</span>
+                    <select id="liveQExpSensex" class="form-control" style="padding:3px 6px;font-size:11px;width:auto;max-width:135px;" onchange="fetchWatchQuote('SENSEX')"></select>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+                    <span style="font-size:10.5px;color:var(--text-muted);">Strike:</span>
+                    <input id="liveQStrikeSensex" type="number" step="100" class="form-control" style="padding:3px 6px;font-size:12px;font-weight:700;font-family:var(--font-mono);width:82px;" value="84500" onchange="fetchWatchQuote('SENSEX')" />
+                    <button type="button" class="pill-btn" style="padding:2px 6px;font-size:10px;" onclick="syncWatchStrikeToAtm('SENSEX')">ATM</button>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-family:var(--font-mono);font-size:11.5px;">
+                    <div style="background:rgba(16,185,129,0.08);border-radius:6px;padding:6px 8px;cursor:pointer;" onclick="loadWatchQuoteToPad('SENSEX')">
+                      <div style="font-size:10px;color:#059669;font-weight:700;">CE</div>
+                      <div id="liveQCeSensex" style="font-weight:800;">₹—</div>
+                    </div>
+                    <div style="background:rgba(239,68,68,0.08);border-radius:6px;padding:6px 8px;cursor:pointer;" onclick="loadWatchQuoteToPad('SENSEX')">
+                      <div style="font-size:10px;color:#dc2626;font-weight:700;">PE</div>
+                      <div id="liveQPeSensex" style="font-weight:800;">₹—</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- NIFTY QUOTE CARD -->
+                <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
+                    <span style="font-weight:800;font-size:12px;color:var(--brand);cursor:pointer;" onclick="loadWatchQuoteToPad('NIFTY')" title="Click to load NIFTY into order pad">NIFTY</span>
+                    <select id="liveQExpNifty" class="form-control" style="padding:3px 6px;font-size:11px;width:auto;max-width:135px;" onchange="fetchWatchQuote('NIFTY')"></select>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+                    <span style="font-size:10.5px;color:var(--text-muted);">Strike:</span>
+                    <input id="liveQStrikeNifty" type="number" step="50" class="form-control" style="padding:3px 6px;font-size:12px;font-weight:700;font-family:var(--font-mono);width:82px;" value="25950" onchange="fetchWatchQuote('NIFTY')" />
+                    <button type="button" class="pill-btn" style="padding:2px 6px;font-size:10px;" onclick="syncWatchStrikeToAtm('NIFTY')">ATM</button>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-family:var(--font-mono);font-size:11.5px;">
+                    <div style="background:rgba(16,185,129,0.08);border-radius:6px;padding:6px 8px;cursor:pointer;" onclick="loadWatchQuoteToPad('NIFTY')">
+                      <div style="font-size:10px;color:#059669;font-weight:700;">CE</div>
+                      <div id="liveQCeNifty" style="font-weight:800;">₹—</div>
+                    </div>
+                    <div style="background:rgba(239,68,68,0.08);border-radius:6px;padding:6px 8px;cursor:pointer;" onclick="loadWatchQuoteToPad('NIFTY')">
+                      <div style="font-size:10px;color:#dc2626;font-weight:700;">PE</div>
+                      <div id="liveQPeNifty" style="font-weight:800;">₹—</div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1697,7 +1884,25 @@
               </div>
               <div class="form-group">
                 <label for="setMaxDailyLoss">Daily Loss Limit (₹)</label>
-                <input id="setMaxDailyLoss" type="number" step="500" class="form-control" value="3000" />
+                <input id="setMaxDailyLoss" type="number" step="500" class="form-control" value="5000" />
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+              <div class="form-group">
+                <label for="setPerTradeAutoCut">Per-Lot SL Auto-Cut</label>
+                <select id="setPerTradeAutoCut" class="form-control">
+                  <option value="true">Enabled</option>
+                  <option value="false">Disabled</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="setPerTradeLossLimit">Per-Lot SL (₹)</label>
+                <input id="setPerTradeLossLimit" type="number" step="50" min="100" class="form-control" value="650" />
+              </div>
+              <div class="form-group">
+                <label for="setPerTradeLossPct">Per-Lot SL (%)</label>
+                <input id="setPerTradeLossPct" type="number" step="5" min="5" max="90" class="form-control" value="20" />
               </div>
             </div>
 
@@ -2288,7 +2493,10 @@
           document.getElementById("setSizingMode").value = d.env.SIZING_MODE || "auto_scale";
           document.getElementById("setCapitalPerLot").value = d.env.CAPITAL_PER_LOT || "25000";
           document.getElementById("setAccountCapital").value = d.env.ACCOUNT_CAPITAL || "25000";
-          document.getElementById("setMaxDailyLoss").value = d.env.MAX_DAILY_LOSS || "3000";
+          document.getElementById("setMaxDailyLoss").value = d.env.MAX_DAILY_LOSS || "5000";
+          document.getElementById("setPerTradeAutoCut").value = String(d.env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false" ? "false" : "true";
+          document.getElementById("setPerTradeLossLimit").value = d.env.PER_TRADE_LOSS_LIMIT || "650";
+          document.getElementById("setPerTradeLossPct").value = d.env.PER_TRADE_LOSS_PCT || "20";
           updateScalePreview();
         }
         updateScalpState(d);
@@ -2409,6 +2617,9 @@
           MAX_LOTS_CAP: "100",
           ACCOUNT_CAPITAL: document.getElementById("setAccountCapital").value,
           MAX_DAILY_LOSS: document.getElementById("setMaxDailyLoss").value,
+          PER_TRADE_AUTO_CUT: document.getElementById("setPerTradeAutoCut").value,
+          PER_TRADE_LOSS_LIMIT: document.getElementById("setPerTradeLossLimit").value,
+          PER_TRADE_LOSS_PCT: document.getElementById("setPerTradeLossPct").value,
         },
         portfolio: {
           trading_instruments: document.getElementById("setTradingInstruments").value,
@@ -2640,7 +2851,121 @@
       } catch (e) {}
     }
 
+    let _scalpOrderInFlight = false;
+    let _scalpLastQuoteTs = 0;
+    let _scalpHistoryOpen = false;
+    let _watchInitialized = { SENSEX: false, NIFTY: false };
+
+    function setScalpMobileTab(tab) {
+      const el = document.getElementById("viewScalp");
+      if (!el) return;
+      el.classList.remove("mob-tab-order", "mob-tab-pos", "mob-tab-quotes");
+      el.classList.add(`mob-tab-${tab}`);
+      document.getElementById("scalpMobTabOrder")?.classList.toggle("active", tab === "order");
+      document.getElementById("scalpMobTabPos")?.classList.toggle("active", tab === "pos");
+      document.getElementById("scalpMobTabQuotes")?.classList.toggle("active", tab === "quotes");
+    }
+
+    function toggleScalpHistoryLog() {
+      _scalpHistoryOpen = !_scalpHistoryOpen;
+      document.getElementById("scalpHistoryPane")?.classList.toggle("hidden", !_scalpHistoryOpen);
+      document.getElementById("scalpMainGrid")?.classList.toggle("hidden", _scalpHistoryOpen);
+      const btn = document.getElementById("scalpLogToggleBtn");
+      if (btn) btn.textContent = _scalpHistoryOpen ? "✕ Close Log" : "🕒 Log";
+    }
+
+    async function resetRiskGuardianFromScalp() {
+      try {
+        const res = await fetch("/api/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "reset_risk" })
+        });
+        const d = await res.json();
+        showBannerToast(d.message || "Risk Guardian Reset", !!d.ok);
+        refreshState();
+      } catch (e) {
+        showBannerToast(`Reset failed: ${e}`, false);
+      }
+    }
+
+    function _capFirst(sym) { return sym === "SENSEX" ? "Sensex" : "Nifty"; }
+
+    async function initWatchExpiries(sym) {
+      try {
+        let exps = _scalpExpiriesCache[sym];
+        if (!exps || !exps.length) {
+          const res = await fetch(`/api/scalp/expiries?symbol=${sym}`);
+          const d = await res.json();
+          exps = d.expiries || [];
+          if (exps.length) _scalpExpiriesCache[sym] = exps;
+        }
+        const sel = document.getElementById(`liveQExp${_capFirst(sym)}`);
+        if (sel && exps && exps.length) {
+          const prev = sel.value;
+          sel.innerHTML = exps.map((e, i) => `<option value="${e}">${formatExpiryLabel(e, i)}</option>`).join("");
+          if (prev && exps.includes(prev)) sel.value = prev;
+        }
+        if (!_watchInitialized[sym]) {
+          _watchInitialized[sym] = true;
+          syncWatchStrikeToAtm(sym, false);
+        }
+      } catch (e) {}
+    }
+
+    function syncWatchStrikeToAtm(sym, doFetch = true) {
+      const spot = _scalpSpots[sym] || (sym === "SENSEX" ? 84500 : 25950);
+      const step = sym === "SENSEX" ? 100 : 50;
+      const el = document.getElementById(`liveQStrike${_capFirst(sym)}`);
+      if (el) el.value = Math.round(spot / step) * step;
+      if (doFetch) fetchWatchQuote(sym);
+    }
+
+    async function fetchWatchQuote(sym) {
+      const tag = _capFirst(sym);
+      const strike = document.getElementById(`liveQStrike${tag}`)?.value;
+      const expiry = document.getElementById(`liveQExp${tag}`)?.value || "";
+      if (!strike) return;
+      try {
+        const expQ = expiry ? `&expiry=${encodeURIComponent(expiry)}` : "";
+        const res = await fetch(`/api/scalp/quote?symbol=${sym}&strike=${strike}${expQ}`);
+        const d = await res.json();
+        const ceLtp = Number(d.ce?.ltp || 0);
+        const peLtp = Number(d.pe?.ltp || 0);
+        document.getElementById(`liveQCe${tag}`).textContent = ceLtp > 0 ? `₹${ceLtp.toFixed(2)}` : "₹—";
+        document.getElementById(`liveQPe${tag}`).textContent = peLtp > 0 ? `₹${peLtp.toFixed(2)}` : "₹—";
+        const tsEl = document.getElementById("scalpQuotesUpdated");
+        if (tsEl) tsEl.textContent = new Date().toLocaleTimeString("en-IN", { hour12: false });
+      } catch (e) {}
+    }
+
+    async function refreshAllScalpWatchQuotes(forceExp = false) {
+      if (forceExp || !_watchInitialized.SENSEX) await initWatchExpiries("SENSEX");
+      if (forceExp || !_watchInitialized.NIFTY) await initWatchExpiries("NIFTY");
+      await Promise.all([fetchScalpQuotes(), fetchWatchQuote("SENSEX"), fetchWatchQuote("NIFTY")]);
+    }
+
+    function loadWatchQuoteToPad(sym) {
+      const tag = _capFirst(sym);
+      const strike = document.getElementById(`liveQStrike${tag}`)?.value;
+      const expiry = document.getElementById(`liveQExp${tag}`)?.value || "";
+      setScalpIndex(sym);
+      if (strike) document.getElementById("scalpStrike").value = strike;
+      setTimeout(() => {
+        const padExp = document.getElementById("scalpExpiry");
+        if (padExp && expiry) padExp.value = expiry;
+        updateScalpMoneyness();
+        fetchScalpQuotes();
+      }, 80);
+      setScalpMobileTab("order");
+    }
+
     async function hitScalpOrder(optType) {
+      if (_scalpOrderInFlight) return;
+      _scalpOrderInFlight = true;
+      const btns = document.querySelectorAll(".btn-buy-ce, .btn-buy-pe");
+      btns.forEach(b => { b.disabled = true; b.style.opacity = "0.7"; });
+
       const strike = Number(document.getElementById("scalpStrike").value);
       const expiry = document.getElementById("scalpExpiry").value || "";
       const lots = Math.max(1, Number(document.getElementById("scalpLots").value) || 1);
@@ -2667,6 +2992,9 @@
         refreshState();
       } catch (err) {
         showBannerToast(`Order error: ${err}`, false);
+      } finally {
+        _scalpOrderInFlight = false;
+        btns.forEach(b => { b.disabled = false; b.style.opacity = "1"; });
       }
     }
 
@@ -2696,6 +3024,79 @@
       document.getElementById("scalpSpotInfo").textContent = `${_scalpIndex} Spot: ${curSpot ? curSpot.toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "—"} · ATM: ${getScalpAtm()}`;
       updateScalpMoneyness();
 
+      const scalpEl = document.getElementById("viewScalp");
+      if (scalpEl && !scalpEl.classList.contains("hidden")) {
+        const nowTs = Date.now();
+        if (nowTs - _scalpLastQuoteTs >= 10000) {
+          _scalpLastQuoteTs = nowTs;
+          refreshAllScalpWatchQuotes(false);
+        }
+      }
+
+      // Unified Overall P&L + Margin + Log Header (matching main /scalp)
+      const mtm = Number(d.mtm_pnl || 0);
+      const posList = d.positions || [];
+      const runningPnl = posList.reduce((acc, p) => acc + Number(p.unrealized_pnl ?? p.pnl ?? 0), 0);
+      const realisedPnl = mtm - runningPnl;
+      const fmtRs = v => `${v > 0 ? '+' : v < 0 ? '-' : ''}₹${Math.abs(Math.round(v)).toLocaleString("en-IN")}`;
+
+      const bigEl = document.getElementById("scalpOverallPnlBig");
+      const realEl = document.getElementById("scalpRealisedVal");
+      const runEl = document.getElementById("scalpRunningVal");
+      const cardEl = document.getElementById("scalpPnlHeaderCard");
+      const dotEl = document.getElementById("scalpLiveDot");
+      if (bigEl) {
+        bigEl.textContent = fmtRs(mtm);
+        bigEl.style.color = mtm > 0 ? "#10b981" : mtm < 0 ? "#ef4444" : "var(--text-muted)";
+      }
+      if (realEl) {
+        realEl.textContent = fmtRs(realisedPnl);
+        realEl.style.color = realisedPnl > 0 ? "#10b981" : realisedPnl < 0 ? "#ef4444" : "var(--text-main)";
+      }
+      if (runEl) {
+        runEl.textContent = fmtRs(runningPnl);
+        runEl.style.color = posList.length ? (runningPnl >= 0 ? "#10b981" : "#ef4444") : "var(--text-muted)";
+      }
+      if (cardEl) {
+        cardEl.style.borderColor = mtm > 0 ? "rgba(16,185,129,0.4)" : mtm < 0 ? "rgba(239,68,68,0.4)" : "var(--border)";
+      }
+      if (dotEl) dotEl.style.background = posList.length ? "#10b981" : "var(--text-muted)";
+
+      const walletEl = document.getElementById("scalpWalletBadge");
+      if (walletEl) {
+        walletEl.textContent = (d.funds && d.funds.ok) ? `💼 ₹${Math.round(Number(d.funds.available_equity_funds || 0)).toLocaleString("en-IN")}` : "💼 ₹—";
+      }
+
+      const lockBanner = document.getElementById("scalpRiskLockBanner");
+      if (lockBanner) lockBanner.classList.toggle("hidden", !d.risk_locked);
+
+      const jumpBanner = document.getElementById("scalpActiveJumpBanner");
+      if (jumpBanner) {
+        jumpBanner.classList.toggle("hidden", posList.length === 0);
+        if (posList.length > 0) {
+          document.getElementById("scalpActiveJumpLabel").textContent = posList.length > 1 ? `● ${posList.length} Positions Active` : `● ${posList[0].symbol} Active`;
+          const jp = document.getElementById("scalpActiveJumpPnl");
+          jp.textContent = `${fmtRs(runningPnl)} ➔`;
+          jp.style.color = runningPnl >= 0 ? "#10b981" : "#ef4444";
+        }
+      }
+
+      const closedTrades = (d.trades || []).slice().reverse();
+      const logBtn = document.getElementById("scalpLogToggleBtn");
+      if (logBtn && !_scalpHistoryOpen) logBtn.textContent = `🕒 Log (${closedTrades.length})`;
+      const histList = document.getElementById("scalpHistoryList");
+      if (histList) {
+        histList.innerHTML = closedTrades.length === 0
+          ? `<div style="text-align:center;font-size:12px;color:var(--text-muted);padding:20px;">No closed trades yet today</div>`
+          : closedTrades.map(t => {
+              const tpnl = Number(t.real_pnl_rs || t.pnl_rs || 0);
+              return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;background:var(--sub-bg);border:1px solid var(--border);font-family:var(--font-mono);font-size:11.5px;">
+                <div><div style="font-weight:700;">${t.option_symbol || t.symbol || 'TRADE'}</div><div style="font-size:10px;color:var(--text-muted);">${t.exit_reason || ''} · ${t.exit_time || ''}</div></div>
+                <strong style="color:${tpnl >= 0 ? '#10b981' : '#ef4444'};">${fmtRs(tpnl)}</strong>
+              </div>`;
+            }).join("");
+      }
+
       const tagEl = document.getElementById("scalpBrokerTag");
       if (d.kotak && d.kotak.valid) {
         tagEl.className = "badge badge-ok";
@@ -2705,7 +3106,6 @@
         tagEl.textContent = "KOTAK DISCONNECTED";
       }
 
-      const mtm = Number(d.mtm_pnl || 0);
       const mtmEl = document.getElementById("scalpMtmBadge");
       const sign = mtm > 0 ? "+" : (mtm < 0 ? "-" : "");
       mtmEl.textContent = `MTM: ${sign}₹${Math.abs(mtm).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -2716,7 +3116,6 @@
         ? `Available Margin: ₹${Number(funds.available_equity_funds || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
         : "Available Margin: Connect Kotak Neo in Settings";
 
-      const posList = d.positions || [];
       const monitors = d.scalp_monitors || {};
       document.getElementById("scalpExitAllBtn").classList.toggle("hidden", posList.length === 0);
 
@@ -2805,7 +3204,12 @@
       refreshState();
       if (!_pollStarted) {
         _pollStarted = true;
-        setInterval(refreshState, 1000);
+        let _refreshBusy = false;
+        setInterval(async () => {
+          if (_refreshBusy) return;
+          _refreshBusy = true;
+          try { await refreshState(); } finally { _refreshBusy = false; }
+        }, 500);
         setInterval(() => {
           if (!_panelLocked && !document.getElementById("viewScalp").classList.contains("hidden")) {
             fetchScalpQuotes();

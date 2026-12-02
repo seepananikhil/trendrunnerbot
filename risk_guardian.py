@@ -47,19 +47,28 @@ def is_market_hours() -> bool:
 def get_guardian_config() -> dict:
     enabled = os.getenv("RISK_GUARDIAN_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
     auto_close = os.getenv("RISK_GUARDIAN_AUTO_CLOSE", "true").strip().lower() in ("1", "true", "yes", "on")
-    per_trade_auto_cut = os.getenv("PER_TRADE_AUTO_CUT", "false").strip().lower() in ("1", "true", "yes", "on")
+    per_trade_auto_cut = os.getenv("PER_TRADE_AUTO_CUT", "true").strip().lower() in ("1", "true", "yes", "on")
+    per_trade_target_auto = os.getenv("PER_TRADE_TARGET_AUTO", "false").strip().lower() in ("1", "true", "yes", "on")
     try:
-        limit = float(os.getenv("MAX_DAILY_LOSS", "2000.0") or 2000.0)
+        limit = float(os.getenv("MAX_DAILY_LOSS", "0") or 0.0)
     except ValueError:
-        limit = 2000.0
+        limit = 0.0
     try:
-        per_trade_loss_limit = float(os.getenv("PER_TRADE_LOSS_LIMIT", "650.0") or 650.0)
+        per_trade_loss_limit = float(os.getenv("PER_TRADE_LOSS_LIMIT", "750.0") or 750.0)
     except ValueError:
-        per_trade_loss_limit = 650.0
+        per_trade_loss_limit = 750.0
     try:
-        per_trade_loss_pct = float(os.getenv("PER_TRADE_LOSS_PCT", "20.0") or 20.0)
+        per_trade_loss_pct = float(os.getenv("PER_TRADE_LOSS_PCT", "10.0") or 10.0)
     except ValueError:
-        per_trade_loss_pct = 20.0
+        per_trade_loss_pct = 10.0
+    try:
+        per_trade_target_limit = float(os.getenv("PER_TRADE_TARGET_LIMIT", "1350.0") or 1350.0)
+    except ValueError:
+        per_trade_target_limit = 1350.0
+    try:
+        per_trade_target_pct = float(os.getenv("PER_TRADE_TARGET_PCT", "16.0") or 16.0)
+    except ValueError:
+        per_trade_target_pct = 16.0
     return {
         "enabled": enabled,
         "auto_close": auto_close,
@@ -67,6 +76,9 @@ def get_guardian_config() -> dict:
         "per_trade_auto_cut": per_trade_auto_cut,
         "per_trade_loss_limit": abs(per_trade_loss_limit),
         "per_trade_loss_pct": abs(per_trade_loss_pct),
+        "per_trade_target_auto": per_trade_target_auto,
+        "per_trade_target_limit": abs(per_trade_target_limit),
+        "per_trade_target_pct": abs(per_trade_target_pct),
     }
 
 
@@ -200,11 +212,15 @@ _PER_TRADE_COOLDOWN: dict[str, float] = {}
 
 
 def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]:
-    """Auto-close any open position that breaches per-lot rupee SL or percentage SL."""
-    if not cfg.get("per_trade_auto_cut", True):
+    """Auto-close any open position that breaches per-lot SL or hits per-lot Target."""
+    cut_sl = cfg.get("per_trade_auto_cut", True)
+    book_tp = cfg.get("per_trade_target_auto", False)
+    if not cut_sl and not book_tp:
         return []
-    base_loss_rs = float(cfg.get("per_trade_loss_limit", 650.0) or 650.0)
-    max_loss_pct = float(cfg.get("per_trade_loss_pct", 20.0) or 20.0)
+    base_loss_rs = float(cfg.get("per_trade_loss_limit", 750.0) or 750.0)
+    max_loss_pct = float(cfg.get("per_trade_loss_pct", 10.0) or 10.0)
+    base_tp_rs = float(cfg.get("per_trade_target_limit", 1350.0) or 1350.0)
+    max_tp_pct = float(cfg.get("per_trade_target_pct", 16.0) or 16.0)
     now = time.time()
     cuts: list[dict] = []
 
@@ -219,11 +235,15 @@ def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]
         lot_sz = int(pos.get("lot_size") or (20 if "SENSEX" in sym.upper() else 65))
         lots = max(1.0, round(float(qty) / float(lot_sz), 2)) if lot_sz > 0 else 1.0
         max_loss_rs = base_loss_rs * lots
+        target_rs = base_tp_rs * lots
         unrealized = float(pos.get("unrealized_pnl", pos.get("pnl", 0.0)) or 0.0)
         pnl_pct = float(pos.get("pnl_pct", 0.0) or 0.0)
 
-        breached_rs = max_loss_rs > 0 and unrealized <= -max_loss_rs
-        breached_pct = max_loss_pct > 0 and pnl_pct <= -max_loss_pct
+        breached_rs = cut_sl and max_loss_rs > 0 and unrealized <= -max_loss_rs
+        breached_pct = cut_sl and max_loss_pct > 0 and pnl_pct <= -max_loss_pct
+        hit_tp_rs = book_tp and target_rs > 0 and unrealized >= target_rs
+        hit_tp_pct = book_tp and max_tp_pct > 0 and pnl_pct >= max_tp_pct
+
         if breached_rs or breached_pct:
             _PER_TRADE_COOLDOWN[sym] = now
             reason = f"PER_TRADE_SL_HIT (Rs {unrealized:+,.2f} / {pnl_pct:+.1f}%, Limit -Rs {max_loss_rs:,.0f} / -{max_loss_pct:.0f}%)"
@@ -234,7 +254,54 @@ def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]
                 notify_system("Per-Trade SL Auto-Cut", f"{sym} (Qty {qty})\n{reason}", level="WARNING")
             else:
                 _PER_TRADE_COOLDOWN[sym] = now + 110.0
+        elif hit_tp_rs or hit_tp_pct:
+            _PER_TRADE_COOLDOWN[sym] = now
+            reason = f"PER_TRADE_TP_HIT (Rs {unrealized:+,.2f} / {pnl_pct:+.1f}%, Target +Rs {target_rs:,.0f} / +{max_tp_pct:.0f}%)"
+            logger.info(f"Per-trade target hit for {sym}: {reason}")
+            ok = square_off_all_kotak_positions([pos], reason)
+            if ok:
+                cuts.append({"symbol": sym, "qty": qty, "unrealized": unrealized, "pnl_pct": pnl_pct})
+                notify_system("Per-Trade Target Booked", f"{sym} (Qty {qty})\n{reason}", level="INFO")
+            else:
+                _PER_TRADE_COOLDOWN[sym] = now + 110.0
     return cuts
+
+
+_LAST_PNL_SNAP_TS: float = 0.0
+
+
+def _record_daily_account_pnl(day: str, net_mtm: float) -> None:
+    """Persist today's live Kotak account MTM P&L snapshot to data/performance/daily_account_pnl.csv."""
+    global _LAST_PNL_SNAP_TS
+    now = time.time()
+    if (now - _LAST_PNL_SNAP_TS) < 30.0:
+        return
+    _LAST_PNL_SNAP_TS = now
+    try:
+        perf_dir = ROOT / "data" / "performance"
+        perf_dir.mkdir(parents=True, exist_ok=True)
+        csv_path = perf_dir / "daily_account_pnl.csv"
+        rows: dict[str, dict] = {}
+        if csv_path.exists():
+            import csv
+            with csv_path.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    d = str(r.get("date", "")).strip()
+                    if d:
+                        rows[d] = r
+        rows[day] = {
+            "date": day,
+            "net_pnl": f"{round(net_mtm, 2):.2f}",
+            "updated_at": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        import csv
+        with csv_path.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=["date", "net_pnl", "updated_at"])
+            w.writeheader()
+            for d in sorted(rows.keys()):
+                w.writerow(rows[d])
+    except Exception as exc:
+        logger.debug(f"Daily account PnL snapshot error: {exc}")
 
 
 def _guardian_loop(stop_event: threading.Event) -> None:
@@ -253,6 +320,7 @@ def _guardian_loop(stop_event: threading.Event) -> None:
                 continue
 
             total_pnl, open_positions = fetch_kotak_mtm_and_positions()
+            _record_daily_account_pnl(cur_day, total_pnl)
             locked, _ = is_risk_locked()
 
             if locked:
@@ -267,7 +335,7 @@ def _guardian_loop(stop_event: threading.Event) -> None:
                     total_pnl, open_positions = fetch_kotak_mtm_and_positions()
 
             limit = cfg["daily_loss_limit"]
-            if total_pnl <= -limit:
+            if limit > 0 and total_pnl <= -limit:
                 logger.error(f"DAILY LOSS LIMIT BREACHED: P&L ₹{total_pnl:+,.2f} <= -₹{limit:,.2f}")
                 lock_payload = {
                     "date": cur_day,
