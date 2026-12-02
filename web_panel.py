@@ -1349,6 +1349,8 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "WEB_PANEL_PIN": "",
                 "TELEGRAM_BOT_TOKEN": "",
                 "TELEGRAM_CHAT_ID": "",
+                "ACCOUNT_CAPITAL": "25000",
+                "TRADING_MODE": "paper",
             })
             for cfg_f in (
                 ROOT / "kotak_token.json",
@@ -1356,38 +1358,50 @@ class PanelHandler(BaseHTTPRequestHandler):
                 ROOT / "RISK_LOCK.json",
                 ROOT / "STOP_TRADING",
                 _SESSIONS_PATH,
-                ROOT / "data" / "performance" / "trend_runner_trades.csv",
-                ROOT / "paper" / "performance" / "trend_runner_trades.csv",
-                ROOT / "data" / "live" / "manual_scalp_orders.csv",
             ):
                 if cfg_f.exists():
                     try:
                         cfg_f.unlink()
                     except Exception:
                         pass
-            for glob_dir, pat in ((ROOT / "data" / "live", "live_orders_*.csv"), (ROOT / "data" / "live", "quotes_*.json")):
-                if glob_dir.exists():
-                    for f in glob_dir.glob(pat):
-                        try:
-                            f.unlink()
-                        except Exception:
-                            pass
-            log_file = ROOT / "logs" / "engine.log"
-            if log_file.exists():
-                try:
-                    log_file.write_text("", encoding="utf-8")
-                except Exception:
-                    pass
+            for data_dir in (ROOT / "data", ROOT / "paper", ROOT / "logs"):
+                if data_dir.exists():
+                    for f in data_dir.rglob("*"):
+                        if f.is_file():
+                            try:
+                                if f.name == "engine.log":
+                                    f.write_text("", encoding="utf-8")
+                                else:
+                                    f.unlink()
+                            except Exception:
+                                pass
             _SCALP_MONITORS.clear()
             _PANEL_SESSIONS.clear()
             _save_sessions()
             _BROKER_CACHE["funds"] = {"ok": False}
             _BROKER_CACHE["mtm"] = 0.0
             _BROKER_CACHE["positions"] = []
+            _BROKER_CACHE["orders"] = []
+            _BROKER_CACHE["broker_trades"] = []
             _BROKER_CACHE["ts"] = 0.0
+            _INDEX_QUOTE_CACHE["ts"] = 0.0
+            _INDEX_QUOTE_CACHE["data"] = {}
+            for eng in (_ENGINES_REF or {}).values():
+                if eng is None:
+                    continue
+                for attr, val in (("active_position", None), ("trades_today", []), ("daily_pnl", 0.0)):
+                    if hasattr(eng, attr):
+                        try:
+                            setattr(eng, attr, list(val) if isinstance(val, list) else val)
+                        except Exception:
+                            pass
+            if isinstance(_DUAL_REF, dict):
+                for key in ("trades", "closed_trades", "orders"):
+                    if isinstance(_DUAL_REF.get(key), list):
+                        _DUAL_REF[key].clear()
             self._send_json(
                 200,
-                {"ok": True, "pin_configured": False, "message": "Full reset complete. Clean slate ready for new account setup."},
+                {"ok": True, "pin_configured": False, "message": "Full reset complete. All balances, trades, logs, and credentials cleared."},
                 extra_headers={"Set-Cookie": "tr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"},
             )
             return

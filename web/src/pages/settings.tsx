@@ -13,7 +13,7 @@ interface HealthCheck {
   detail: string
 }
 
-type SettingsTab = "strategy" | "risk" | "broker"
+type SettingsTab = "strategy" | "risk" | "broker" | "system"
 
 export function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("strategy")
@@ -190,12 +190,13 @@ export function SettingsPage() {
   return (
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
           {tabBtn("strategy", "Strategy & Strikes", Sliders)}
           {tabBtn("risk", "Risk & Targets", ShieldAlert)}
           {tabBtn("broker", "Broker & Telegram", KeyRound)}
+          {tabBtn("system", "System & Reset", Activity)}
         </div>
-        {tab !== "broker" && (
+        {(tab === "strategy" || tab === "risk") && (
           <Button size="sm" onClick={() => void save()} disabled={saving} className="h-9 gap-1.5 text-xs font-bold px-4">
             <Save className="size-3.5" />
             {saving ? "Saving..." : "Save Settings"}
@@ -387,68 +388,91 @@ export function SettingsPage() {
       )}
 
       {tab === "broker" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <Card className="lg:col-span-2">
-            <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between">
-              <CardTitle className="text-sm font-bold">Broker &amp; Telegram Credentials</CardTitle>
-              <Button size="sm" onClick={() => void saveCreds()} disabled={savingCreds} className="h-8 text-xs font-bold">
-                {savingCreds ? "Saving..." : "Save Credentials"}
-              </Button>
+        <Card>
+          <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between">
+            <CardTitle className="text-sm font-bold">Broker &amp; Telegram Credentials</CardTitle>
+            <Button size="sm" onClick={() => void saveCreds()} disabled={savingCreds} className="h-8 text-xs font-bold">
+              {savingCreds ? "Saving..." : "Save Credentials"}
+            </Button>
+          </CardHeader>
+          <CardContent className="p-4 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Kotak UCC</Label>
+                <Input placeholder="Keep current" value={creds.NEO_UCC} onChange={(e) => setCreds({ ...creds, NEO_UCC: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>Mobile Number</Label>
+                <Input placeholder="+91..." value={creds.NEO_MOBILE_NUMBER} onChange={(e) => setCreds({ ...creds, NEO_MOBILE_NUMBER: e.target.value })} />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <Label>Kotak Consumer Key</Label>
+                <Input type="password" placeholder="Keep current or paste new" value={creds.NEO_CONSUMER_KEY} onChange={(e) => setCreds({ ...creds, NEO_CONSUMER_KEY: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>Kotak MPIN</Label>
+                <Input type="password" placeholder="Keep current" value={creds.NEO_MPIN} onChange={(e) => setCreds({ ...creds, NEO_MPIN: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>TOTP Secret</Label>
+                <Input type="password" placeholder="Keep current" value={creds.NEO_TOTP_SECRET} onChange={(e) => setCreds({ ...creds, NEO_TOTP_SECRET: e.target.value })} />
+              </div>
+            </div>
+            <div className="pt-3 border-t border-border/50 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Telegram Bot Token</Label>
+                <Input type="password" placeholder="Keep current or paste token" value={creds.TELEGRAM_BOT_TOKEN} onChange={(e) => setCreds({ ...creds, TELEGRAM_BOT_TOKEN: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label>Telegram Chat ID</Label>
+                  <button
+                    type="button"
+                    onClick={() => void runAction("detect_chat_id", { bot_token: creds.TELEGRAM_BOT_TOKEN })}
+                    className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Detect Chat ID
+                  </button>
+                </div>
+                <Input placeholder="Keep current" value={creds.TELEGRAM_CHAT_ID} onChange={(e) => setCreds({ ...creds, TELEGRAM_CHAT_ID: e.target.value })} />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "system" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card>
+            <CardHeader className="py-3 px-4 border-b border-border/60">
+              <CardTitle className="text-sm font-bold flex items-center gap-2">
+                <Activity className="size-4 text-emerald-500" />
+                System Health
+              </CardTitle>
             </CardHeader>
-            <CardContent className="p-4 space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label>Kotak UCC</Label>
-                  <Input placeholder="Keep current" value={creds.NEO_UCC} onChange={(e) => setCreds({ ...creds, NEO_UCC: e.target.value })} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Mobile Number</Label>
-                  <Input placeholder="+91..." value={creds.NEO_MOBILE_NUMBER} onChange={(e) => setCreds({ ...creds, NEO_MOBILE_NUMBER: e.target.value })} />
-                </div>
-                <div className="sm:col-span-2 space-y-1">
-                  <Label>Kotak Consumer Key</Label>
-                  <Input type="password" placeholder="Keep current or paste new" value={creds.NEO_CONSUMER_KEY} onChange={(e) => setCreds({ ...creds, NEO_CONSUMER_KEY: e.target.value })} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Kotak MPIN</Label>
-                  <Input type="password" placeholder="Keep current" value={creds.NEO_MPIN} onChange={(e) => setCreds({ ...creds, NEO_MPIN: e.target.value })} />
-                </div>
-                <div className="space-y-1">
-                  <Label>TOTP Secret</Label>
-                  <Input type="password" placeholder="Keep current" value={creds.NEO_TOTP_SECRET} onChange={(e) => setCreds({ ...creds, NEO_TOTP_SECRET: e.target.value })} />
-                </div>
-              </div>
-              <div className="pt-3 border-t border-border/50 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label>Telegram Bot Token</Label>
-                  <Input type="password" placeholder="Keep current or paste token" value={creds.TELEGRAM_BOT_TOKEN} onChange={(e) => setCreds({ ...creds, TELEGRAM_BOT_TOKEN: e.target.value })} />
-                </div>
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Label>Telegram Chat ID</Label>
-                    <button
-                      type="button"
-                      onClick={() => void runAction("detect_chat_id", { bot_token: creds.TELEGRAM_BOT_TOKEN })}
-                      className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-                    >
-                      Detect Chat ID
-                    </button>
+            <CardContent className="p-4 space-y-2">
+              {checks.map((c, i) => (
+                <div key={i} className="flex items-start gap-2 p-2.5 rounded-lg border border-border/60 bg-muted/20 text-xs">
+                  {c.status === "ok" ? (
+                    <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="size-4 text-amber-500 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <div className="font-bold">{c.name}</div>
+                    <div className="text-[11px] text-muted-foreground">{c.detail}</div>
                   </div>
-                  <Input placeholder="Keep current" value={creds.TELEGRAM_CHAT_ID} onChange={(e) => setCreds({ ...creds, TELEGRAM_CHAT_ID: e.target.value })} />
                 </div>
-              </div>
+              ))}
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="py-3 px-4 border-b border-border/60">
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Activity className="size-4 text-emerald-500" />
-                System Health &amp; Actions
-              </CardTitle>
+              <CardTitle className="text-sm font-bold">Diagnostics &amp; Reset</CardTitle>
             </CardHeader>
-            <CardContent className="p-4 space-y-3">
-              <div className="grid grid-cols-2 gap-2">
+            <CardContent className="p-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("login")}>
                   Test Kotak
                 </Button>
@@ -458,24 +482,15 @@ export function SettingsPage() {
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("reset_risk")}>
                   Reset Risk Lock
                 </Button>
+              </div>
+              <div className="pt-3 border-t border-border/60 space-y-2">
+                <div className="text-xs font-bold text-destructive">Factory Reset</div>
+                <p className="text-[11px] text-muted-foreground">
+                  Clears Kotak &amp; Telegram credentials, PIN, daily account balances, trade history, orders, logs, and cached broker state for a completely clean slate.
+                </p>
                 <Button variant="destructive" size="sm" className="text-xs" onClick={() => void fullReset()}>
                   Full Reset (Clean Slate)
                 </Button>
-              </div>
-              <div className="space-y-2 pt-1">
-                {checks.map((c, i) => (
-                  <div key={i} className="flex items-start gap-2 p-2 rounded-lg border border-border/60 bg-muted/20 text-xs">
-                    {c.status === "ok" ? (
-                      <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                    ) : (
-                      <XCircle className="size-4 text-amber-500 shrink-0 mt-0.5" />
-                    )}
-                    <div>
-                      <div className="font-bold">{c.name}</div>
-                      <div className="text-[11px] text-muted-foreground">{c.detail}</div>
-                    </div>
-                  </div>
-                ))}
               </div>
             </CardContent>
           </Card>
