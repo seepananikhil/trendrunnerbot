@@ -54,9 +54,9 @@ export function Layout({ children }: { children: ReactNode }) {
               <Zap className="size-3.5" />
               <span>Scalp</span>
             </NavLink>
-            <NavLink to="/paper" className={linkCls}>
+            <NavLink to="/performance" className={linkCls}>
               <FileText className="size-3.5" />
-              <span>Paper</span>
+              <span>Performance</span>
             </NavLink>
             <NavLink to="/settings" className={linkCls}>
               <Settings className="size-3.5" />

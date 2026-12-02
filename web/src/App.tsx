@@ -40,7 +40,8 @@ export function App() {
                             <Route path="/" element={<Navigate to="/live" replace />} />
                             <Route path="/live" element={<LivePage />} />
                             <Route path="/scalp" element={<ManualTradingPage />} />
-                            <Route path="/paper" element={<PaperPage />} />
+                            <Route path="/performance" element={<PaperPage />} />
+                            <Route path="/paper" element={<Navigate to="/performance" replace />} />
                             <Route path="/settings" element={<SettingsPage />} />
                             <Route path="*" element={<Navigate to="/live" replace />} />
                           </Routes>

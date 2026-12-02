@@ -643,12 +643,12 @@ def _read_calendar_performance(month_str: str) -> dict:
 
     total_trades = len(rows)
 
-    # All-time daily capital growth & payoff curve (prefer real Kotak daily_account_pnl.csv, fallback to strategy CSVs)
-    all_daily: dict[str, float] = {}
-    seen_all: set[tuple] = set()
-    for csv_path in candidates:
+    # All-time daily capital growth & payoff curve: track Real vs Paper separately + combined
+    def _collect_daily_csv(csv_path: Path) -> dict[str, float]:
+        daily_map: dict[str, float] = {}
+        seen_rows: set[tuple] = set()
         if not csv_path.exists():
-            continue
+            return daily_map
         try:
             with csv_path.open("r", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
@@ -656,13 +656,17 @@ def _read_calendar_performance(month_str: str) -> dict:
                     if not d_str or len(d_str) < 10:
                         continue
                     key = (d_str, r.get("symbol"), r.get("entry_time"), r.get("exit_time"), r.get("option"))
-                    if key in seen_all:
+                    if key in seen_rows:
                         continue
-                    seen_all.add(key)
+                    seen_rows.add(key)
                     pnl_v = float(r.get("pnl_rupees") or r.get("real_pnl_rs") or r.get("pnl_rs") or 0.0)
-                    all_daily[d_str] = all_daily.get(d_str, 0.0) + pnl_v
+                    daily_map[d_str] = daily_map.get(d_str, 0.0) + pnl_v
         except Exception:
             pass
+        return daily_map
+
+    real_daily = _collect_daily_csv(ROOT / "data" / "performance" / "trend_runner_trades.csv")
+    paper_daily = _collect_daily_csv(ROOT / "paper" / "performance" / "trend_runner_trades.csv")
 
     acct_csv = ROOT / "data" / "performance" / "daily_account_pnl.csv"
     if acct_csv.exists():
@@ -671,9 +675,14 @@ def _read_calendar_performance(month_str: str) -> dict:
                 for r in csv.DictReader(f):
                     d_str = str(r.get("date", "")).strip()
                     if d_str and len(d_str) >= 10:
-                        all_daily[d_str] = float(r.get("net_pnl") or 0.0)
+                        real_daily[d_str] = float(r.get("net_pnl") or 0.0)
         except Exception:
             pass
+
+    all_daily: dict[str, float] = {}
+    for src in (paper_daily, real_daily):
+        for d_str, val in src.items():
+            all_daily[d_str] = all_daily.get(d_str, 0.0) + val
 
     try:
         start_cap = float(os.getenv("ACCOUNT_CAPITAL", "100000") or 100000.0)
@@ -682,21 +691,33 @@ def _read_calendar_performance(month_str: str) -> dict:
     if start_cap < 50000.0:
         start_cap = 100000.0
 
-    cum_pnl = 0.0
-    peak_pnl = 0.0
-    max_dd = 0.0
-    equity_curve = []
-    for d_str in sorted(all_daily.keys()):
-        dp = round(all_daily[d_str], 2)
-        cum_pnl = round(cum_pnl + dp, 2)
-        peak_pnl = max(peak_pnl, cum_pnl)
-        max_dd = min(max_dd, cum_pnl - peak_pnl)
-        equity_curve.append({
-            "time": d_str,
-            "daily_pnl": dp,
-            "cum_pnl": cum_pnl,
-            "capital": round(start_cap + cum_pnl, 2),
-        })
+    def _build_equity_stats(daily_map: dict[str, float]) -> dict:
+        c_pnl = 0.0
+        p_pnl = 0.0
+        m_dd = 0.0
+        curve = []
+        for d_str in sorted(daily_map.keys()):
+            dp = round(daily_map[d_str], 2)
+            c_pnl = round(c_pnl + dp, 2)
+            p_pnl = max(p_pnl, c_pnl)
+            m_dd = min(m_dd, c_pnl - p_pnl)
+            curve.append({
+                "time": d_str,
+                "daily_pnl": dp,
+                "cum_pnl": c_pnl,
+                "capital": round(start_cap + c_pnl, 2),
+            })
+        return {
+            "starting_capital": start_cap,
+            "current_capital": round(start_cap + c_pnl, 2),
+            "total_pnl": round(c_pnl, 2),
+            "max_dd": round(m_dd, 2),
+            "equity_curve": curve,
+        }
+
+    combined_stats = _build_equity_stats(all_daily)
+    real_stats = _build_equity_stats(real_daily)
+    paper_stats = _build_equity_stats(paper_daily)
 
     return {
         "ok": True,
@@ -706,11 +727,9 @@ def _read_calendar_performance(month_str: str) -> dict:
         "win_rate": round((month_wins / total_trades) * 100.0, 1) if total_trades > 0 else 0.0,
         "trading_days": len(days),
         "days": days,
-        "starting_capital": start_cap,
-        "current_capital": round(start_cap + cum_pnl, 2),
-        "total_pnl": round(cum_pnl, 2),
-        "max_dd": round(max_dd, 2),
-        "equity_curve": equity_curve,
+        **combined_stats,
+        "real": real_stats,
+        "paper": paper_stats,
     }
 
 
@@ -857,7 +876,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 cc = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "public, max-age=3600"
                 self._send_bytes(200, ctype or "application/octet-stream", body, extra_headers={"Cache-Control": cc})
                 return
-            if parsed_path in ("/", "/live", "/scalp", "/paper", "/settings", "/login") and (WEB_DIST / "index.html").is_file():
+            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/settings", "/login") and (WEB_DIST / "index.html").is_file():
                 body = (WEB_DIST / "index.html").read_bytes()
                 self._send_bytes(200, "text/html; charset=utf-8", body, extra_headers={"Cache-Control": "no-store"})
                 return
