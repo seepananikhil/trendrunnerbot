@@ -70,7 +70,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 _ENV_SAFE_KEYS = (
     "TRADING_MODE",
     "TRADING_LOTS",
-    "RISK_GUARDIAN_ENABLED",
     "MAX_DAILY_LOSS",
     "PER_TRADE_AUTO_CUT",
     "PER_TRADE_LOSS_LIMIT",
