@@ -151,18 +151,22 @@ export function ManualTradingPage() {
     NIFTY: "",
     SENSEX: "",
   })
-  // Fallback weekly expiries so the dropdown is NEVER empty or stuck on "Loading expiries..."
+  // Fallback weekly expiries (Tuesday for NIFTY, Thursday for SENSEX) in IST
   const getDefaultExpiries = (sym: "NIFTY" | "SENSEX"): ManualExpiryGroup[] => {
-    const d = new Date()
+    const now = new Date()
+    const ist = new Date(now.getTime() + now.getTimezoneOffset() * 60000 + 3600000 * 5.5)
     const res: ManualExpiryGroup[] = []
-    const baseDay = sym === "SENSEX" ? 5 : 4
+    const baseDay = sym === "SENSEX" ? 4 : 2
+    const pastClose = ist.getHours() > 15 || (ist.getHours() === 15 && ist.getMinutes() >= 30)
     for (let i = 0; i < 4; i++) {
-      const dt = new Date(d)
+      const dt = new Date(ist)
       const diff = ((baseDay - dt.getDay() + 7) % 7) + i * 7
-      dt.setDate(dt.getDate() + (diff === 0 && d.getHours() >= 15 ? 7 : diff))
-      const iso = dt.toISOString().split("T")[0]
+      dt.setDate(dt.getDate() + (diff === 0 && pastClose ? 7 : diff))
+      const y = dt.getFullYear()
+      const m = String(dt.getMonth() + 1).padStart(2, "0")
+      const dStr = String(dt.getDate()).padStart(2, "0")
       res.push({
-        expiry: iso,
+        expiry: `${y}-${m}-${dStr}`,
         lot_size: sym === "SENSEX" ? 20 : 65,
         strikes: [],
       })
@@ -217,12 +221,12 @@ export function ManualTradingPage() {
       })
   }, [])
 
-  // Fetch on mount and when indexSymbol changes
+  // Fetch on mount, symbol change, and when Kotak connects
   useEffect(() => {
     fetchOptionsFor(indexSymbol)
     const altSymbol: "NIFTY" | "SENSEX" = indexSymbol === "NIFTY" ? "SENSEX" : "NIFTY"
     fetchOptionsFor(altSymbol)
-  }, [indexSymbol, fetchOptionsFor])
+  }, [indexSymbol, isKotakConnected, fetchOptionsFor])
 
   // Active expiries for current indexSymbol
   const expList = expiriesMap[indexSymbol]?.length ? expiriesMap[indexSymbol] : []

@@ -251,28 +251,37 @@ def _scalp_sl_tp_watcher_loop(stop_event: Optional[threading.Event] = None) -> N
 _EXPIRY_CACHE: dict[str, tuple[float, list[str]]] = {}
 
 
-def _get_available_expiries(symbol: str) -> list[str]:
+def _get_available_expiries(symbol: str, atm_strike: Optional[int] = None) -> list[str]:
     sym = symbol.strip().upper()
     now_ts = time.time()
     cached = _EXPIRY_CACHE.get(sym)
     if cached and (now_ts - cached[0] < 3600.0):
         return cached[1]
 
+    now_ist = datetime.now(IST)
+    min_date = now_ist.date() + timedelta(days=1) if (now_ist.hour > 15 or (now_ist.hour == 15 and now_ist.minute >= 30)) else now_ist.date()
     expiries: set[datetime] = set()
     client = get_kotak_client()
     if client:
         try:
             exch_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
-            res = client.search_scrip(exchange_segment=exch_seg, symbol=sym, option_type="CE")
+            kwargs: dict[str, str] = {"exchange_segment": exch_seg, "symbol": sym, "option_type": "CE"}
+            if atm_strike:
+                kwargs["strike_price"] = str(int(atm_strike))
+            res = client.search_scrip(**kwargs)
+            if not isinstance(res, list) and atm_strike:
+                res = client.search_scrip(exchange_segment=exch_seg, symbol=sym, option_type="CE")
             if isinstance(res, list):
-                today_d = datetime.now(IST).date()
                 for item in res:
                     if str(item.get("pSymbolName", "")).upper() != sym:
+                        continue
+                    trd_sym = str(item.get("pTrdSymbol", "")).upper()
+                    if trd_sym and not trd_sym.startswith(sym):
                         continue
                     exp_str = item.get("pExpiryDate")
                     try:
                         exp_dt = datetime.strptime(str(exp_str), "%d%b%Y")
-                        if exp_dt.date() >= today_d:
+                        if exp_dt.date() >= min_date:
                             expiries.add(exp_dt)
                     except Exception:
                         pass
@@ -285,9 +294,11 @@ def _get_available_expiries(symbol: str) -> list[str]:
         return sorted_exp
 
     # Fallback: next 4 weekly expiries (Tuesday for NIFTY, Thursday for SENSEX)
-    today_d = datetime.now(IST).date()
+    today_d = now_ist.date()
     target_wd = 1 if sym == "NIFTY" else 3
     days_ahead = (target_wd - today_d.weekday()) % 7
+    if days_ahead == 0 and min_date > today_d:
+        days_ahead = 7
     base = today_d + timedelta(days=days_ahead)
     return [(base + timedelta(days=7 * i)).strftime("%Y-%m-%d") for i in range(4)]
 
@@ -1285,7 +1296,8 @@ class PanelHandler(BaseHTTPRequestHandler):
             step = 100 if sym == "SENSEX" else 50
             atm = int(round(spot / step) * step)
             strikes = [atm + i * step for i in range(-15, 16)]
-            exps = [{"expiry": e, "strikes": strikes} for e in _get_available_expiries(sym)]
+            lot_sz = 20 if sym == "SENSEX" else 65
+            exps = [{"expiry": e, "lot_size": lot_sz, "strikes": strikes} for e in _get_available_expiries(sym, atm_strike=atm)]
             self._send_json(200, {"ok": True, "symbol": sym, "spot": spot, "atm": atm, "expiries": exps})
             return
 
