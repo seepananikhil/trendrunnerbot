@@ -24,6 +24,7 @@ export function SettingsPage() {
     NIFTY_STRIKE_MODE: "otm100",
     TRADING_LOTS: "1",
     SIZING_MODE: "fixed",
+    RISK_GUARDIAN_ENABLED: "true",
     MAX_DAILY_LOSS: "0",
     PER_TRADE_AUTO_CUT: "false",
     PER_TRADE_LOSS_LIMIT: "1000",
@@ -334,15 +335,28 @@ export function SettingsPage() {
                   />
                 </div>
               </div>
-              <div className="space-y-1.5 max-w-xs">
-                <Label>Daily Overall Loss Limit (₹, 0 = Off)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step={500}
-                  value={env.MAX_DAILY_LOSS ?? "0"}
-                  onChange={(e) => setEnv({ ...env, MAX_DAILY_LOSS: e.target.value })}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label>Risk Guardian (Master Guard)</Label>
+                  <select
+                    value={String(env.RISK_GUARDIAN_ENABLED || "true").toLowerCase() === "false" ? "false" : "true"}
+                    onChange={(e) => setEnv({ ...env, RISK_GUARDIAN_ENABLED: e.target.value })}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  >
+                    <option value="true">Enabled (Active — Enforces Daily Loss &amp; 25k/Lot Cap)</option>
+                    <option value="false">Disabled (Off)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Daily Overall Loss Limit (₹, 0 = Auto 10%)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={env.MAX_DAILY_LOSS ?? "0"}
+                    onChange={(e) => setEnv({ ...env, MAX_DAILY_LOSS: e.target.value })}
+                  />
+                </div>
               </div>
             </CardContent>
           </Card>
