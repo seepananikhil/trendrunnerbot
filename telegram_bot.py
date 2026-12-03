@@ -32,7 +32,7 @@ from broker_kotak import (
     kotak_token_status,
     place_kotak_order,
 )
-from option_pricing import _get_or_search_scrip
+from option_pricing import _get_or_search_scrip, get_live_option_pair_ltp
 from risk_guardian import (
     _get_today_opening_balance,
     fetch_kotak_mtm_and_positions,
@@ -94,30 +94,36 @@ def _answer_callback(bot_token: str, callback_id: str, text: str = "") -> None:
         pass
 
 
-def _get_spot_for_index(sym: str) -> float:
+def _get_spot_and_weekly_expiry(sym: str) -> tuple[float, int, str]:
+    spot = 83400.0 if sym == "SENSEX" else 25650.0
     try:
-        from web_panel import _get_latest_market_quotes
+        from web_panel import _get_available_expiries, _get_latest_market_quotes
         q = _get_latest_market_quotes(allow_rest=True)
         val = float((q.get(sym.lower(), {}) or {}).get("ltp") or 0.0)
         if val > 0:
-            return val
+            spot = val
+        step = 100 if sym == "SENSEX" else 50
+        atm = int(round(spot / step) * step)
+        exps = _get_available_expiries(sym, atm_strike=atm)
+        cur_exp = exps[0] if exps else ""
+        return spot, atm, cur_exp
     except Exception:
-        pass
-    return 83500.0 if sym == "SENSEX" else 25800.0
+        step = 100 if sym == "SENSEX" else 50
+        return spot, int(round(spot / step) * step), ""
 
 
 def _build_buy_root_menu() -> tuple[str, dict]:
     max_lots, eff_cap, _ = get_max_allowed_lots(_get_today_opening_balance())
     text = (
-        "⚡ <b>QUICK OPTION BUY</b>\n"
+        "⚡ <b>QUICK ATM OPTION BUY</b>\n"
         f"Capital: <b>₹{eff_cap:,.0f}</b> · Max Allowed: <b>{max_lots} Lot(s)</b>\n"
         "Choose index:"
     )
     markup = {
         "inline_keyboard": [
             [
-                {"text": "📈 SENSEX", "callback_data": "buy_idx:SENSEX:1"},
-                {"text": "📊 NIFTY", "callback_data": "buy_idx:NIFTY:1"},
+                {"text": "📈 SENSEX (ATM)", "callback_data": "buy_idx:SENSEX:1"},
+                {"text": "📊 NIFTY (ATM)", "callback_data": "buy_idx:NIFTY:1"},
             ]
         ]
     }
@@ -127,19 +133,29 @@ def _build_buy_root_menu() -> tuple[str, dict]:
 def _build_buy_strikes_menu(sym: str, lots: int) -> tuple[str, dict]:
     max_lots, _, _ = get_max_allowed_lots(_get_today_opening_balance())
     lots = max(1, min(lots, max_lots))
-    spot = _get_spot_for_index(sym)
-    step = 100 if sym == "SENSEX" else 50
+    spot, atm, cur_exp = _get_spot_and_weekly_expiry(sym)
     lot_sz = 20 if sym == "SENSEX" else 65
-    atm = int(round(spot / step) * step)
-    strikes = [atm + i * step for i in (-2, -1, 0, 1, 2)]
 
-    rows = []
-    for st in strikes:
-        tag = " ★" if st == atm else ""
-        rows.append([
-            {"text": f"{st}{tag} CE", "callback_data": f"buy_go:{sym}:{st}:CE:{lots}"},
-            {"text": f"{st}{tag} PE", "callback_data": f"buy_go:{sym}:{st}:PE:{lots}"},
-        ])
+    ce_px = pe_px = 0.0
+    try:
+        ce_q, pe_q = get_live_option_pair_ltp(sym, atm, expiry_date=cur_exp or None, bypass_cache=False, allow_reconnect=False)
+        ce_px = float((ce_q or {}).get("ltp") or 0.0)
+        pe_px = float((pe_q or {}).get("ltp") or 0.0)
+        if not cur_exp:
+            cur_exp = str((ce_q or pe_q or {}).get("expiry") or "")
+    except Exception:
+        pass
+
+    ce_lbl = f"🟢 BUY {atm} CE (₹{ce_px:.1f})" if ce_px > 0 else f"🟢 BUY {atm} CE"
+    pe_lbl = f"🔴 BUY {atm} PE (₹{pe_px:.1f})" if pe_px > 0 else f"🔴 BUY {atm} PE"
+    exp_tag = cur_exp or "auto"
+
+    rows = [
+        [
+            {"text": ce_lbl, "callback_data": f"buy_go:{sym}:{atm}:CE:{lots}:{exp_tag}"},
+            {"text": pe_lbl, "callback_data": f"buy_go:{sym}:{atm}:PE:{lots}:{exp_tag}"},
+        ]
+    ]
 
     lot_row = []
     if lots > 1:
@@ -154,9 +170,10 @@ def _build_buy_strikes_menu(sym: str, lots: int) -> tuple[str, dict]:
     ])
 
     text = (
-        f"⚡ <b>{sym}</b> · Spot: <b>{spot:,.1f}</b> · ATM: <b>{atm}</b>\n"
-        f"Size: <b>{lots} Lot(s) ({lots * lot_sz} Qty)</b>\n"
-        "Tap a strike to BUY at Market:"
+        f"⚡ <b>{sym} WEEKLY ATM</b>\n"
+        f"Spot: <b>{spot:,.1f}</b> · ATM: <b>{atm}</b>\n"
+        f"Expiry: <b>{cur_exp or 'Current Weekly'}</b> · Size: <b>{lots} Lot(s) ({lots * lot_sz} Qty)</b>\n"
+        "Tap CE or PE to BUY at Market:"
     )
     return text, {"inline_keyboard": rows}
 
@@ -205,10 +222,14 @@ def _handle_callback(bot_token: str, chat_id: str, cb: dict) -> None:
         return
 
     if data.startswith("buy_go:"):
-        _, sym, strike_s, opt_type, lots_s = data.split(":")
-        strike = int(strike_s)
-        lots = max(1, int(lots_s))
-        tok = kotak_token_status(auto_login=False)
+        parts = data.split(":")
+        sym = parts[1]
+        strike = int(parts[2])
+        opt_type = parts[3]
+        lots = max(1, int(parts[4]))
+        exp_raw = parts[5] if len(parts) > 5 else ""
+        expiry = None if (not exp_raw or exp_raw == "auto") else exp_raw
+        tok = kotak_token_status(auto_login=True)
         if not tok.get("valid"):
             _answer_callback(bot_token, cb_id, "Kotak session disconnected")
             _send_reply(bot_token, chat_id, "❌ Kotak Neo session disconnected. Send /login first.")
@@ -217,11 +238,11 @@ def _handle_callback(bot_token: str, chat_id: str, cb: dict) -> None:
         if not client:
             _answer_callback(bot_token, cb_id, "Kotak client unavailable")
             return
-        scrip = _get_or_search_scrip(client, sym, strike, opt_type)
+        scrip = _get_or_search_scrip(client, sym, strike, opt_type, expiry_date=expiry)
         opt_sym = str((scrip or {}).get("symbol") or "").strip()
         if not opt_sym:
             _answer_callback(bot_token, cb_id, "Contract not found")
-            _send_reply(bot_token, chat_id, f"❌ Contract not found for {sym} {strike} {opt_type}.")
+            _send_reply(bot_token, chat_id, f"❌ Contract not found for {sym} {strike} {opt_type} ({expiry or 'weekly'}).")
             return
         _, open_pos = fetch_kotak_mtm_and_positions()
         ok_risk, msg_risk = validate_order_risk(lots, opt_sym, open_pos, available_capital=_get_today_opening_balance())
