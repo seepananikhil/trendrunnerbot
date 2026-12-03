@@ -564,7 +564,7 @@ export type ManualOptionQuote = {
   error?: string
 }
 
-export async function getJSON<T>(url: string, timeoutMs = 6000): Promise<T> {
+export async function getJSON<T>(url: string, timeoutMs = 10000): Promise<T> {
   const token = typeof window !== "undefined" ? localStorage.getItem("algo_auth") : null
   const headers: Record<string, string> = {}
   if (token) headers["Authorization"] = `Bearer ${token}`

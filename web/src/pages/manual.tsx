@@ -438,7 +438,7 @@ export function ManualTradingPage() {
       activeController?.abort()
       const controller = new AbortController()
       activeController = controller
-      const abortTimer = setTimeout(() => controller.abort(), 4500)
+      const abortTimer = setTimeout(() => controller.abort(), 8000)
       try {
         const expParam = currentExpiry ? `&expiry=${encodeURIComponent(currentExpiry)}` : ""
         const res = await fetch(`/api/manual-quote?symbol=${indexSymbol}&strike=${strike}&pair=1${expParam}`, {

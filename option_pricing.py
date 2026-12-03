@@ -140,7 +140,7 @@ def get_live_option_ltp(
             break
         except Exception as exc:
             err_s = str(exc).lower()
-            if attempt == 0 and ("disconnected" in err_s or "connection" in err_s or "reset" in err_s):
+            if allow_reconnect and attempt == 0 and ("disconnected" in err_s or "connection" in err_s or "reset" in err_s):
                 reconnect_kotak_client()
                 client = get_kotak_client()
                 if client:
@@ -158,8 +158,13 @@ def get_live_option_pair_ltp(
     strike: int = 84500,
     expiry_date: Optional[str] = None,
     bypass_cache: bool = False,
+    allow_reconnect: bool = True,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """Fetch CE & PE option quotes in parallel scrip lookup + single batch quotes() call."""
+    if not allow_reconnect:
+        from broker_kotak import kotak_token_status
+        if not kotak_token_status(auto_login=False).get("valid"):
+            return None, None
     client = get_kotak_client()
     if not client:
         return None, None
@@ -251,7 +256,7 @@ def get_live_option_pair_ltp(
             break
         except Exception as exc:
             err_s = str(exc).lower()
-            if attempt == 0 and ("disconnected" in err_s or "connection" in err_s or "reset" in err_s):
+            if allow_reconnect and attempt == 0 and ("disconnected" in err_s or "connection" in err_s or "reset" in err_s):
                 reconnect_kotak_client()
                 client = get_kotak_client()
                 if client:

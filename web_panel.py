@@ -1189,7 +1189,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 strike = int(float((qs.get("strike") or ["84500"])[0]))
             except Exception:
                 strike = 84500 if sym == "SENSEX" else 25950
-            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False)
+            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False, allow_reconnect=False)
             self._send_json(200, {
                 "ok": bool(ce_q or pe_q),
                 "symbol": sym,
@@ -1319,7 +1319,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             if q_cached and (q_now - q_cached[0]) < 2.0:
                 self._send_json(200, q_cached[1])
                 return
-            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False)
+            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False, allow_reconnect=False)
             payload = {
                 "ok": bool(ce_q or pe_q),
                 "symbol": sym,
