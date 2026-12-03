@@ -1931,7 +1931,7 @@ def start_web_panel(
                                 _get_available_expiries(idx_sym, atm_strike=int(round(sp / step) * step))
                     ws_st = get_ws_status()
                     order_dirty = pop_order_feed_dirty()
-                    pos_interval = 10.0 if ws_st.get("order_ws") else 2.5
+                    pos_interval = 3.5 if ws_st.get("order_ws") else 2.0
                     if order_dirty or (now_ts - last_pos_ts) >= pos_interval:
                         mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
                         unreal_sum = sum(float(p.get("unrealized_pnl") or 0.0) for p in open_pos)

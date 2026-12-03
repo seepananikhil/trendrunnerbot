@@ -24,7 +24,7 @@ export function SettingsPage() {
     TRADING_LOTS: "1",
     SIZING_MODE: "fixed",
     MAX_DAILY_LOSS: "0",
-    PER_TRADE_AUTO_CUT: "true",
+    PER_TRADE_AUTO_CUT: "false",
     PER_TRADE_LOSS_LIMIT: "750",
     PER_TRADE_LOSS_PCT: "10",
     PER_TRADE_TARGET_AUTO: "false",

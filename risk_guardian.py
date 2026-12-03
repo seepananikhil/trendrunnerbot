@@ -47,7 +47,7 @@ def is_market_hours() -> bool:
 def get_guardian_config() -> dict:
     enabled = os.getenv("RISK_GUARDIAN_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
     auto_close = os.getenv("RISK_GUARDIAN_AUTO_CLOSE", "true").strip().lower() in ("1", "true", "yes", "on")
-    per_trade_auto_cut = os.getenv("PER_TRADE_AUTO_CUT", "true").strip().lower() in ("1", "true", "yes", "on")
+    per_trade_auto_cut = os.getenv("PER_TRADE_AUTO_CUT", "false").strip().lower() in ("1", "true", "yes", "on")
     per_trade_target_auto = os.getenv("PER_TRADE_TARGET_AUTO", "false").strip().lower() in ("1", "true", "yes", "on")
     try:
         limit = float(os.getenv("MAX_DAILY_LOSS", "0") or 0.0)
@@ -198,18 +198,18 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
 
         if missing_tokens:
             try:
-                q_resp = client.quotes(instrument_tokens=missing_tokens)
-                if isinstance(q_resp, list):
-                    for item in q_resp:
-                        if isinstance(item, dict):
-                            t = str(item.get("exchange_token") or item.get("instrument_token") or "")
-                            try:
-                                ltp_val = float(item.get("ltp") or 0.0)
-                            except (ValueError, TypeError):
-                                ltp_val = 0.0
-                            if t and ltp_val > 0:
-                                quotes_map[t] = ltp_val
-                                _LAST_KNOWN_LTPS[t] = ltp_val
+                q_resp = client.quotes(instrument_tokens=missing_tokens, quote_type="ltp")
+                q_items = q_resp if isinstance(q_resp, list) else (q_resp.get("data") or q_resp.get("result") or [] if isinstance(q_resp, dict) else [])
+                for item in q_items:
+                    if isinstance(item, dict):
+                        t = str(item.get("exchange_token") or item.get("instrument_token") or item.get("tok") or "").strip()
+                        try:
+                            ltp_val = float(item.get("ltp") or 0.0)
+                        except (ValueError, TypeError):
+                            ltp_val = 0.0
+                        if t and ltp_val > 0:
+                            quotes_map[t] = ltp_val
+                            _LAST_KNOWN_LTPS[t] = ltp_val
             except Exception:
                 pass
 
@@ -278,7 +278,7 @@ _PER_TRADE_COOLDOWN: dict[str, float] = {}
 
 def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]:
     """Auto-close any open position that breaches per-lot SL or hits per-lot Target."""
-    cut_sl = cfg.get("per_trade_auto_cut", True)
+    cut_sl = cfg.get("per_trade_auto_cut", False)
     book_tp = cfg.get("per_trade_target_auto", False)
     if not cut_sl and not book_tp:
         return []
