@@ -366,10 +366,10 @@ def place_kotak_order(
     reauthed_ok = False
     if _is_unauth(resp):
         logger.warning(f"Kotak Neo returned unauthorized on {symbol}; re-authenticating automatically...")
-        reconnect_kotak_client()
         k_res = kotak_login(force=True)
         if k_res.get("ok"):
             reauthed_ok = True
+            reconnect_kotak_client()
             client = get_kotak_client()
             if client is not None:
                 resp = _submit(client, product)

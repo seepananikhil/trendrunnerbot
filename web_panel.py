@@ -43,8 +43,10 @@ import requests
 from risk_guardian import (
     fetch_kotak_mtm_and_positions,
     get_guardian_config,
+    get_max_allowed_lots,
     is_risk_locked,
     square_off_all_kotak_positions,
+    validate_order_risk,
 )
 from telegram_notifier import (
     is_configured,
@@ -1205,6 +1207,15 @@ class PanelHandler(BaseHTTPRequestHandler):
             locked, lock_info = is_risk_locked()
             from risk_guardian import get_guardian_config
             rg_cfg = get_guardian_config()
+            funds_cache = _BROKER_CACHE.get("funds") or {}
+            avail_cap = float(funds_cache.get("available_equity_funds") or funds_cache.get("available_balance") or 0.0) if funds_cache.get("ok") else 0.0
+            max_allowed_lots, eff_cap, cap_per_lot = get_max_allowed_lots(avail_cap if avail_cap > 0 else None)
+            open_pos_list = _BROKER_CACHE.get("positions") or []
+            open_lots = sum(
+                round(abs(int(p.get("net_qty") or 0)) / max(1, int(p.get("lot_size") or (20 if "SENSEX" in str(p.get("symbol") or "").upper() else 65))), 2)
+                for p in open_pos_list
+                if abs(int(p.get("net_qty") or 0)) > 0
+            )
             quotes = _get_latest_market_quotes(allow_rest=False)
             mtm_pnl = float(_BROKER_CACHE.get("mtm") or 0.0)
             today_s = datetime.now(IST).strftime("%Y-%m-%d")
@@ -1238,9 +1249,13 @@ class PanelHandler(BaseHTTPRequestHandler):
                     "lock_info": lock_info,
                     "enabled": rg_cfg["enabled"],
                     "daily_loss_limit": rg_cfg["daily_loss_limit"],
-                    "per_trade_loss_limit": rg_cfg.get("per_trade_loss_limit", 650.0),
-                    "per_trade_loss_pct": rg_cfg.get("per_trade_loss_pct", 20.0),
-                    "per_trade_auto_cut": rg_cfg.get("per_trade_auto_cut", True),
+                    "per_trade_loss_limit": rg_cfg.get("per_trade_loss_limit", 1000.0),
+                    "per_trade_loss_pct": rg_cfg.get("per_trade_loss_pct", 0.0),
+                    "per_trade_auto_cut": rg_cfg.get("per_trade_auto_cut", False),
+                    "max_allowed_lots": max_allowed_lots,
+                    "open_lots": round(open_lots, 2),
+                    "capital_per_lot": cap_per_lot,
+                    "effective_capital": eff_cap,
                     "remaining_buffer": max(0.0, rg_cfg["daily_loss_limit"] + mtm_pnl),
                 },
             })
@@ -1733,6 +1748,17 @@ class PanelHandler(BaseHTTPRequestHandler):
             opt_sym = str((scrip or {}).get("symbol") or req_sym or "").strip()
             if not opt_sym:
                 self._send_json(400, {"ok": False, "error": f"Contract not found for {idx} {strike} {opt_type}.", "message": f"Contract not found for {idx} {strike} {opt_type}."})
+                return
+            funds_cache = _BROKER_CACHE.get("funds") or {}
+            avail_cap = float(funds_cache.get("available_equity_funds") or funds_cache.get("available_balance") or 0.0) if funds_cache.get("ok") else 0.0
+            risk_ok, risk_msg = validate_order_risk(
+                requested_lots=lots,
+                symbol=opt_sym,
+                open_positions=_BROKER_CACHE.get("positions") or [],
+                available_capital=avail_cap if avail_cap > 0 else None,
+            )
+            if not risk_ok:
+                self._send_json(403, {"ok": False, "error": risk_msg, "message": risk_msg})
                 return
             try:
                 oid, fill_px = place_kotak_order(

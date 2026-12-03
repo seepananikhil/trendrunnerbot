@@ -507,6 +507,7 @@ export function ManualTradingPage() {
     setPePrice(calcEstimatedOptionPrice(indexSymbol, curSpot, Number(nextStrike), "PE"))
   }
 
+  const maxAllowedLots = Math.max(1, status?.risk_guardian?.max_allowed_lots ?? 20)
   const totalQty = lots * lotSize
   const ceCost = cePrice != null && cePrice > 0 ? Math.round(cePrice * totalQty) : null
   const peCost = pePrice != null && pePrice > 0 ? Math.round(pePrice * totalQty) : null
@@ -1441,7 +1442,7 @@ export function ManualTradingPage() {
 
                 <div className="text-center">
                   <div className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground leading-none mb-1">
-                    LOTS & QUANTITY
+                    LOTS & QUANTITY · MAX {maxAllowedLots} (₹25k/LOT)
                   </div>
                   <div className="text-2xl font-black font-mono tracking-tight text-foreground flex items-center justify-center gap-1.5">
                     <span>{lots}</span>
@@ -1459,7 +1460,8 @@ export function ManualTradingPage() {
                   variant="ghost"
                   size="icon"
                   className="size-10 rounded-xl bg-muted/60 border border-border/70 hover:bg-muted active:scale-90"
-                  onClick={() => setLots((l) => Math.min(20, l + 1))}
+                  onClick={() => setLots((l) => Math.min(maxAllowedLots, l + 1))}
+                  disabled={lots >= maxAllowedLots}
                 >
                   <Plus className="size-4" />
                 </Button>
