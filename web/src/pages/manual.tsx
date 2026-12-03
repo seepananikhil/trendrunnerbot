@@ -222,11 +222,12 @@ export function ManualTradingPage() {
       })
   }, [])
 
-  // Fetch on mount, symbol change, and when Kotak connects
+  // Fetch active symbol immediately; defer alternate symbol so initial load stays lightweight
   useEffect(() => {
     fetchOptionsFor(indexSymbol)
     const altSymbol: "NIFTY" | "SENSEX" = indexSymbol === "NIFTY" ? "SENSEX" : "NIFTY"
-    fetchOptionsFor(altSymbol)
+    const t = setTimeout(() => fetchOptionsFor(altSymbol), 1200)
+    return () => clearTimeout(t)
   }, [indexSymbol, isKotakConnected, fetchOptionsFor])
 
   // Active expiries for current indexSymbol
@@ -424,9 +425,10 @@ export function ManualTradingPage() {
   // Refresh state
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  // Fetch Quotes for both CE and PE in a single batch request (sequential, timeout-safe)
+  // Fetch Quotes for both CE and PE in a single batch request (debounced on strike step, paused when viewing Position/History)
+  const openPosCount = positionsPoll.data?.open_positions?.length ?? 0
   useEffect(() => {
-    if (!strike) return
+    if (!strike || viewMode === "HISTORY" || (openPosCount > 0 && viewMode === "POSITION")) return
 
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -489,13 +491,14 @@ export function ManualTradingPage() {
       }
     }
 
-    void loadQuotes()
+    const debounceTimer = setTimeout(() => void loadQuotes(), 180)
     return () => {
       cancelled = true
+      clearTimeout(debounceTimer)
       if (timer) clearTimeout(timer)
       activeController?.abort()
     }
-  }, [indexSymbol, currentExpiry, strike, isMarketOpen])
+  }, [indexSymbol, currentExpiry, strike, isMarketOpen, viewMode, openPosCount])
 
   // Strike adjustment
   function stepStrike(dir: -1 | 1) {
@@ -624,9 +627,8 @@ export function ManualTradingPage() {
           return updated
         })
       }
-      await positionsPoll.reload()
-      await fundsPoll.reload()
       setViewMode("POSITION")
+      void Promise.allSettled([positionsPoll.reload(), fundsPoll.reload()])
     } catch (err: any) {
       toast.error("Order Rejected", { description: String(err?.message || err) })
     } finally {
@@ -1292,7 +1294,7 @@ export function ManualTradingPage() {
                 </div>
                 <div className="flex flex-col mt-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
                     <span className="text-base sm:text-lg font-black font-mono text-foreground tracking-tight">
                       {niftySpot > 0 ? Number(niftySpot).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}
                     </span>
@@ -1337,7 +1339,7 @@ export function ManualTradingPage() {
                 </div>
                 <div className="flex flex-col mt-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
                     <span className="text-base sm:text-lg font-black font-mono text-foreground tracking-tight">
                       {sensexSpot > 0 ? Number(sensexSpot).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}
                     </span>

@@ -1832,25 +1832,29 @@ class PanelHandler(BaseHTTPRequestHandler):
                 _BROKER_CACHE["ts"] = 0.0
                 logger.info(f"[SCALP] FILLED BUY {qty}x {opt_sym} @ ₹{fill_px:.2f} (Order {oid} | TL {sl_pts} | TP {tp_pts})")
                 if is_configured():
-                    quotes = _get_latest_market_quotes()
-                    notify_trade_entry(
-                        symbol=idx,
-                        stage="MANUAL_SCALP",
-                        side="CALL" if opt_type == "CE" else "PUT",
-                        option_str=f"{strike}{opt_type}",
-                        spot_entry=None,
-                        sl_pts=sl_pts,
-                        initial_sl=None,
-                        lots=lots,
-                        qty=qty,
-                        target_pts=tp_pts if tp_pts > 0 else None,
-                        option_symbol=opt_sym,
-                        option_entry_price=fill_px if fill_px > 0 else None,
-                        vix_chg=quotes.get("vix_chg"),
-                        order_id=oid,
-                        mode="LIVE",
-                        option_sl_px=max(0.05, fill_px - sl_pts) if (sl_pts > 0 and fill_px > 0) else None,
-                    )
+                    quotes = _get_latest_market_quotes(allow_rest=False)
+                    threading.Thread(
+                        target=notify_trade_entry,
+                        kwargs=dict(
+                            symbol=idx,
+                            stage="MANUAL_SCALP",
+                            side="CALL" if opt_type == "CE" else "PUT",
+                            option_str=f"{strike}{opt_type}",
+                            spot_entry=None,
+                            sl_pts=sl_pts,
+                            initial_sl=None,
+                            lots=lots,
+                            qty=qty,
+                            target_pts=tp_pts if tp_pts > 0 else None,
+                            option_symbol=opt_sym,
+                            option_entry_price=fill_px if fill_px > 0 else None,
+                            vix_chg=quotes.get("vix_chg"),
+                            order_id=oid,
+                            mode="LIVE",
+                            option_sl_px=max(0.05, fill_px - sl_pts) if (sl_pts > 0 and fill_px > 0) else None,
+                        ),
+                        daemon=True,
+                    ).start()
                 self._send_json(200, {
                     "ok": True,
                     "order_id": oid,
