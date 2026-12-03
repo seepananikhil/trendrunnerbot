@@ -471,6 +471,93 @@ def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]
     return cuts
 
 
+_OPENING_BAL_CACHE: tuple[str, float] = ("", 0.0)
+
+
+def _get_today_opening_balance() -> float | None:
+    """Return today's opening account balance from daily_account_pnl.csv (cached in memory)."""
+    global _OPENING_BAL_CACHE
+    day = today_str()
+    if _OPENING_BAL_CACHE[0] == day and _OPENING_BAL_CACHE[1] > 0:
+        return _OPENING_BAL_CACHE[1]
+    csv_path = ROOT / "data" / "performance" / "daily_account_pnl.csv"
+    if csv_path.exists():
+        try:
+            import csv
+            with csv_path.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if str(r.get("date", "")).strip() == day:
+                        val = float(r.get("opening_balance") or 0.0)
+                        if val > 0:
+                            _OPENING_BAL_CACHE = (day, val)
+                            return val
+        except Exception:
+            pass
+    return None
+
+
+_LOT_CAP_COOLDOWN: dict[str, float] = {}
+
+
+def enforce_lot_cap(open_positions: list[dict], cfg: dict, capital: float | None = None) -> list[dict]:
+    """Square off excess lots if total open lots exceed max_allowed_lots (even if placed via broker app)."""
+    if not cfg.get("auto_close", True) or not open_positions:
+        return []
+    eff_in = capital if (capital is not None and capital > 0) else _get_today_opening_balance()
+    max_lots, eff_cap, step = get_max_allowed_lots(eff_in)
+    parsed: list[tuple[dict, str, int, int, float]] = []
+    total_lots = 0.0
+    for p in open_positions:
+        sym = str(p.get("symbol") or "").strip()
+        net_qty = int(p.get("net_qty") or 0)
+        if not sym or net_qty == 0:
+            continue
+        lot_sz = max(1, int(p.get("lot_size") or (20 if "SENSEX" in sym.upper() else 65)))
+        pos_lots = round(float(abs(net_qty)) / float(lot_sz), 2)
+        total_lots += pos_lots
+        parsed.append((p, sym, net_qty, lot_sz, pos_lots))
+
+    if total_lots <= max_lots + 1e-6:
+        return []
+
+    excess_lots = total_lots - max_lots
+    now = time.time()
+    trimmed: list[dict] = []
+    # Trim largest positions first so excess exposure is reduced immediately
+    for p, sym, net_qty, lot_sz, pos_lots in sorted(parsed, key=lambda x: x[4], reverse=True):
+        if excess_lots <= 1e-6:
+            break
+        if (now - _LOT_CAP_COOLDOWN.get(sym, 0.0)) < 10.0:
+            continue
+        trim_lots = min(pos_lots, excess_lots)
+        trim_qty = int(round(trim_lots * lot_sz))
+        # Align to lot_sz multiple if >= 1 lot
+        if trim_qty >= lot_sz:
+            trim_qty = (trim_qty // lot_sz) * lot_sz
+        if trim_qty <= 0:
+            continue
+        side = -1 if net_qty > 0 else 1
+        prod = str(p.get("product") or "NRML")
+        ex_seg = p.get("exchange_segment") or ("bse_fo" if "SENSEX" in sym.upper() else "nse_fo")
+        _LOT_CAP_COOLDOWN[sym] = now
+        try:
+            oid, px = place_kotak_order(symbol=sym, qty=trim_qty, side=side, product=prod, exchange_segment=ex_seg)
+            excess_lots -= round(float(trim_qty) / float(lot_sz), 2)
+            trimmed.append({"symbol": sym, "qty": trim_qty, "order_id": oid, "price": px})
+            logger.warning(
+                f"Lot cap enforced: trimmed {trim_qty}x {sym} (open {total_lots:g} > max {max_lots} for ₹{eff_cap:,.0f} @ ₹{step:,.0f}/lot)"
+            )
+            notify_system(
+                "Lot Cap Enforced — Excess Squared Off",
+                f"Trimmed: {trim_qty}x {sym} @ ₹{px:.2f} (#{oid})\nAllowed: max {max_lots} lot(s) for ₹{eff_cap:,.0f} capital.",
+                level="WARNING",
+            )
+        except Exception as exc:
+            _LOT_CAP_COOLDOWN[sym] = now + 50.0
+            logger.error(f"Lot cap trim failed for {sym}: {exc}")
+    return trimmed
+
+
 _LAST_PNL_SNAP_TS: float = 0.0
 
 
@@ -565,6 +652,10 @@ def _guardian_loop(stop_event: threading.Event) -> None:
                 time.sleep(2)
                 continue
 
+            if open_positions:
+                trimmed = enforce_lot_cap(open_positions, cfg)
+                if trimmed:
+                    total_pnl, open_positions = fetch_kotak_mtm_and_positions()
             if open_positions:
                 cuts = enforce_per_trade_stops(open_positions, cfg)
                 if cuts:

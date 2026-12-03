@@ -41,6 +41,7 @@ from broker_kotak import (
 from option_pricing import _get_or_search_scrip, get_live_option_ltp, get_live_option_pair_ltp
 import requests
 from risk_guardian import (
+    _get_today_opening_balance,
     fetch_kotak_mtm_and_positions,
     get_guardian_config,
     get_max_allowed_lots,
@@ -1209,7 +1210,8 @@ class PanelHandler(BaseHTTPRequestHandler):
             rg_cfg = get_guardian_config()
             funds_cache = _BROKER_CACHE.get("funds") or {}
             avail_cap = float(funds_cache.get("available_equity_funds") or funds_cache.get("available_balance") or 0.0) if funds_cache.get("ok") else 0.0
-            max_allowed_lots, eff_cap, cap_per_lot = get_max_allowed_lots(avail_cap if avail_cap > 0 else None)
+            open_bal = _get_today_opening_balance()
+            max_allowed_lots, eff_cap, cap_per_lot = get_max_allowed_lots(open_bal or (avail_cap if avail_cap > 0 else None))
             open_pos_list = _BROKER_CACHE.get("positions") or []
             open_lots = sum(
                 round(abs(int(p.get("net_qty") or 0)) / max(1, int(p.get("lot_size") or (20 if "SENSEX" in str(p.get("symbol") or "").upper() else 65))), 2)
@@ -1751,11 +1753,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 return
             funds_cache = _BROKER_CACHE.get("funds") or {}
             avail_cap = float(funds_cache.get("available_equity_funds") or funds_cache.get("available_balance") or 0.0) if funds_cache.get("ok") else 0.0
+            open_bal = _get_today_opening_balance()
             risk_ok, risk_msg = validate_order_risk(
                 requested_lots=lots,
                 symbol=opt_sym,
                 open_positions=_BROKER_CACHE.get("positions") or [],
-                available_capital=avail_cap if avail_cap > 0 else None,
+                available_capital=open_bal or (avail_cap if avail_cap > 0 else None),
             )
             if not risk_ok:
                 self._send_json(403, {"ok": False, "error": risk_msg, "message": risk_msg})
