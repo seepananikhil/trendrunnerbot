@@ -704,7 +704,6 @@ class TrendRunnerPaperEngine:
                 return None
 
             # --- SETUP 1: Trend Runner ORB Breakout (T1 Priority) ---
-            # VIX Trap is restricted to Trade 2 (reverse-after-SL) so it never jumps in early on choppy non-TR days.
             if self.enable_trend_runner and ("09:30" <= t_str <= "13:00"):
                 if or_range >= 30.0:
                     bo_side = evaluate_bo_candle(
@@ -716,6 +715,15 @@ class TrendRunnerPaperEngine:
                     elif bo_side == "PUT":
                         sig = "SHORT"
                         stage_name = "STAGE1_TREND"
+
+            # --- SETUP 2: VIX Trap (if Trend Runner hasn't fired; max 1 setup/day when max_trades_per_day=1) ---
+            if sig is None and self.enable_vix_trap and ("09:30" <= t_str <= REENTRY_CUTOFF_TIME):
+                if (vix_chg >= 2.0) and self.has_tested_or_high and (c < o) and (c < vwap) and (c < or_high):
+                    sig = "SHORT"
+                    stage_name = "VIX_TRAP"
+                elif (vix_chg <= -2.0) and self.has_tested_or_low and (c > o) and (c > vwap) and (c > or_low):
+                    sig = "LONG"
+                    stage_name = "VIX_TRAP"
 
         elif trade_num == 2 and self.reentry:
             # --- SETUP 2: VIX Trap Reverse-After-TR-SL (only if Trade 1 stopped out) ---
