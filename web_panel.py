@@ -261,7 +261,8 @@ def _get_available_expiries(symbol: str, atm_strike: Optional[int] = None) -> li
     now_ist = datetime.now(IST)
     min_date = now_ist.date() + timedelta(days=1) if (now_ist.hour > 15 or (now_ist.hour == 15 and now_ist.minute >= 30)) else now_ist.date()
     expiries: set[datetime] = set()
-    client = get_kotak_client()
+    tok = kotak_token_status(auto_login=False)
+    client = get_kotak_client() if tok.get("valid") else None
     if client:
         try:
             exch_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
@@ -488,7 +489,7 @@ def _build_health_checks(tok: dict, locked: bool) -> list[dict]:
 _INDEX_QUOTE_CACHE: dict[str, object] = {"ts": 0.0, "data": {}}
 
 
-def _get_latest_market_quotes() -> dict:
+def _get_latest_market_quotes(allow_rest: bool = True) -> dict:
     out: dict[str, dict] = {}
     try:
         from kotak_ws import get_ws_index_quotes
@@ -505,50 +506,53 @@ def _get_latest_market_quotes() -> dict:
 
     now_ts = time.time()
     cached_data = _INDEX_QUOTE_CACHE.get("data") or {}
-    if isinstance(cached_data, dict) and cached_data and (now_ts - float(_INDEX_QUOTE_CACHE.get("ts") or 0.0) < 15.0):
+    cache_fresh = (not allow_rest) or (now_ts - float(_INDEX_QUOTE_CACHE.get("ts") or 0.0) < 15.0)
+    if isinstance(cached_data, dict) and cached_data and cache_fresh:
         for k, v in cached_data.items():
             if k not in out and isinstance(v, dict) and float(v.get("ltp") or 0.0) > 0:
                 out[k] = v
         if float((out.get("nifty") or {}).get("ltp") or 0.0) > 0 and float((out.get("sensex") or {}).get("ltp") or 0.0) > 0:
             return out
 
-    client = get_kotak_client()
-    if client:
-        try:
-            raw = client.quotes(instrument_tokens=[
-                {"instrument_token": "SENSEX", "exchange_segment": "bse_cm"},
-                {"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"},
-                {"instrument_token": "India VIX", "exchange_segment": "nse_cm"},
-            ])
-            items = raw if isinstance(raw, list) else (raw.get("data", []) if isinstance(raw, dict) else [])
-            rest_out: dict[str, dict] = {}
-            for item in items:
-                tok = str(item.get("exchange_token") or "").upper()
-                ltp = float(item.get("ltp") or (item.get("ohlc") or {}).get("close") or 0.0)
-                if ltp <= 0:
-                    continue
-                entry = {
-                    "ltp": round(ltp, 2),
-                    "change": round(float(item.get("change") or 0.0), 2),
-                    "per_change": round(float(item.get("per_change") or 0.0), 2),
-                    "time": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                }
-                if "SENSEX" in tok:
-                    rest_out["sensex"] = entry
-                elif "NIFTY" in tok:
-                    rest_out["nifty"] = entry
-                elif "VIX" in tok:
-                    rest_out["vix"] = entry
-            if rest_out:
-                _INDEX_QUOTE_CACHE["ts"] = now_ts
-                _INDEX_QUOTE_CACHE["data"] = rest_out
-                for k, v in rest_out.items():
-                    if k not in out:
-                        out[k] = v
-                if float((out.get("nifty") or {}).get("ltp") or 0.0) > 0 and float((out.get("sensex") or {}).get("ltp") or 0.0) > 0:
-                    return out
-        except Exception:
-            pass
+    if allow_rest:
+        tok = kotak_token_status(auto_login=False)
+        client = get_kotak_client() if tok.get("valid") else None
+        if client:
+            try:
+                raw = client.quotes(instrument_tokens=[
+                    {"instrument_token": "SENSEX", "exchange_segment": "bse_cm"},
+                    {"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"},
+                    {"instrument_token": "India VIX", "exchange_segment": "nse_cm"},
+                ])
+                items = raw if isinstance(raw, list) else (raw.get("data", []) if isinstance(raw, dict) else [])
+                rest_out: dict[str, dict] = {}
+                for item in items:
+                    tok_s = str(item.get("exchange_token") or "").upper()
+                    ltp = float(item.get("ltp") or (item.get("ohlc") or {}).get("close") or 0.0)
+                    if ltp <= 0:
+                        continue
+                    entry = {
+                        "ltp": round(ltp, 2),
+                        "change": round(float(item.get("change") or 0.0), 2),
+                        "per_change": round(float(item.get("per_change") or 0.0), 2),
+                        "time": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
+                    }
+                    if "SENSEX" in tok_s:
+                        rest_out["sensex"] = entry
+                    elif "NIFTY" in tok_s:
+                        rest_out["nifty"] = entry
+                    elif "VIX" in tok_s:
+                        rest_out["vix"] = entry
+                if rest_out:
+                    _INDEX_QUOTE_CACHE["ts"] = now_ts
+                    _INDEX_QUOTE_CACHE["data"] = rest_out
+                    for k, v in rest_out.items():
+                        if k not in out:
+                            out[k] = v
+                    if float((out.get("nifty") or {}).get("ltp") or 0.0) > 0 and float((out.get("sensex") or {}).get("ltp") or 0.0) > 0:
+                        return out
+            except Exception:
+                pass
 
     today_s = datetime.now(IST).strftime("%Y-%m-%d")
     quotes_file = ROOT / "data" / "live" / f"quotes_{today_s}.json"
@@ -1201,7 +1205,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             locked, lock_info = is_risk_locked()
             from risk_guardian import get_guardian_config
             rg_cfg = get_guardian_config()
-            quotes = _get_latest_market_quotes()
+            quotes = _get_latest_market_quotes(allow_rest=False)
             mtm_pnl = float(_BROKER_CACHE.get("mtm") or 0.0)
             today_s = datetime.now(IST).strftime("%Y-%m-%d")
             now_s = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
@@ -1291,7 +1295,7 @@ class PanelHandler(BaseHTTPRequestHandler):
         if parsed_path == "/api/manual-options":
             qs = parse_qs(urlparse(self.path).query)
             sym = str((qs.get("symbol") or ["SENSEX"])[0]).strip().upper()
-            q_now = _get_latest_market_quotes()
+            q_now = _get_latest_market_quotes(allow_rest=False)
             spot = float((q_now.get("sensex" if sym == "SENSEX" else "nifty", {}) or {}).get("ltp") or (83600.0 if sym == "SENSEX" else 25650.0))
             step = 100 if sym == "SENSEX" else 50
             atm = int(round(spot / step) * step)
@@ -1911,12 +1915,20 @@ def start_web_panel(
 
         last_pos_ts = 0.0
         last_funds_ts = 0.0
+        last_quotes_ts = 0.0
         realized_base = 0.0
         while not (stop_event and stop_event.is_set()):
             try:
                 tok = kotak_token_status(auto_login=False)
                 now_ts = time.time()
                 if tok.get("valid"):
+                    if (now_ts - last_quotes_ts) >= 10.0:
+                        q_bg = _get_latest_market_quotes(allow_rest=True)
+                        last_quotes_ts = now_ts
+                        for idx_sym, def_spot, step in (("NIFTY", 25650.0, 50), ("SENSEX", 83600.0, 100)):
+                            if idx_sym not in _EXPIRY_CACHE:
+                                sp = float((q_bg.get(idx_sym.lower(), {}) or {}).get("ltp") or def_spot)
+                                _get_available_expiries(idx_sym, atm_strike=int(round(sp / step) * step))
                     ws_st = get_ws_status()
                     order_dirty = pop_order_feed_dirty()
                     pos_interval = 10.0 if ws_st.get("order_ws") else 2.5
