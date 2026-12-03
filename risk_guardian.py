@@ -114,6 +114,62 @@ def clear_risk_lock() -> None:
 _LAST_KNOWN_LTPS: dict[str, float] = {}
 
 
+def _fifo_open_legs(client, target_syms: set[str]) -> dict[str, tuple[float, float]]:
+    """Compute (open_avg_price, realized_pnl) via FIFO from today's filled orders for re-entered symbols."""
+    out: dict[str, tuple[float, float]] = {}
+    if not target_syms:
+        return out
+    try:
+        rep = client.order_report()
+        rows = rep.get("data", []) if isinstance(rep, dict) else (rep if isinstance(rep, list) else [])
+        by_sym: dict[str, list[dict]] = {}
+        for o in rows:
+            if not isinstance(o, dict):
+                continue
+            sym = str(o.get("trdSym") or o.get("sym") or "").strip()
+            if sym not in target_syms:
+                continue
+            st = str(o.get("ordSt") or o.get("status") or "").lower()
+            if "complete" not in st and "traded" not in st:
+                continue
+            by_sym.setdefault(sym, []).append(o)
+
+        for sym, ords in by_sym.items():
+            ords.sort(key=lambda x: str(x.get("ordDtTm") or x.get("nOrdNo") or ""))
+            open_lots: list[list[float]] = []  # [signed_qty, price]
+            realized = 0.0
+            for o in ords:
+                tt = str(o.get("trnsTp") or "").strip().upper()
+                qty = int(o.get("fldQty") or o.get("qty") or 0)
+                prc = float(o.get("avgPrc") or 0.0)
+                if qty <= 0 or prc <= 0:
+                    continue
+                signed = qty if tt == "B" else -qty
+                rem = signed
+                while rem != 0 and open_lots and (open_lots[0][0] * rem < 0):
+                    lot = open_lots[0]
+                    mq = min(abs(rem), abs(int(lot[0])))
+                    if lot[0] > 0:
+                        realized += (prc - lot[1]) * mq
+                        lot[0] -= mq
+                        rem += mq
+                    else:
+                        realized += (lot[1] - prc) * mq
+                        lot[0] += mq
+                        rem -= mq
+                    if lot[0] == 0:
+                        open_lots.pop(0)
+                if rem != 0:
+                    open_lots.append([float(rem), prc])
+            tot_q = sum(abs(l[0]) for l in open_lots)
+            if tot_q > 0:
+                open_avg = round(sum(abs(l[0]) * l[1] for l in open_lots) / tot_q, 2)
+                out[sym] = (open_avg, round(realized, 2))
+    except Exception:
+        pass
+    return out
+
+
 def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
     """Fetch current day realized + unrealized MTM P&L and open positions from Kotak Neo."""
     client = get_kotak_client()
@@ -127,6 +183,19 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
         if not isinstance(rows, list):
             return 0.0, []
 
+        reentered_syms = {
+            str(pos.get("trdSym") or pos.get("sym") or "").strip()
+            for pos in rows
+            if (int(pos.get("flBuyQty") or 0) + int(pos.get("cfBuyQty") or 0)) > 0
+            and (int(pos.get("flSellQty") or 0) + int(pos.get("cfSellQty") or 0)) > 0
+            and (
+                (int(pos.get("flBuyQty") or 0) + int(pos.get("cfBuyQty") or 0))
+                != (int(pos.get("flSellQty") or 0) + int(pos.get("cfSellQty") or 0))
+            )
+        }
+        reentered_syms.discard("")
+        fifo_map = _fifo_open_legs(client, reentered_syms) if reentered_syms else {}
+
         tot_realized = 0.0
         tot_unrealized = 0.0
         open_positions = []
@@ -139,21 +208,27 @@ def fetch_kotak_mtm_and_positions() -> tuple[float, list[dict]]:
                 fl_sell_qty = int(pos.get("flSellQty") or 0) + int(pos.get("cfSellQty") or 0)
                 net_qty = fl_buy_qty - fl_sell_qty
                 mult = float(pos.get("multiplier") or 1.0)
+                sym_str = str(pos.get("trdSym") or pos.get("sym") or "").strip()
 
                 if net_qty == 0:
                     tot_realized += (sell_amt - buy_amt)
                     continue
 
-                buy_avg = round(buy_amt / (fl_buy_qty * mult), 2) if fl_buy_qty > 0 else 0.0
-                sell_avg = round(sell_amt / (fl_sell_qty * mult), 2) if fl_sell_qty > 0 else 0.0
-                if net_qty > 0 and fl_sell_qty > 0:
-                    tot_realized += round(sell_amt - (fl_sell_qty * buy_avg * mult), 2)
-                elif net_qty < 0 and fl_buy_qty > 0:
-                    tot_realized += round((fl_buy_qty * sell_avg * mult) - buy_amt, 2)
+                if sym_str in fifo_map:
+                    fifo_avg, fifo_realized = fifo_map[sym_str]
+                    buy_avg = fifo_avg if net_qty > 0 else 0.0
+                    sell_avg = fifo_avg if net_qty < 0 else 0.0
+                    tot_realized += fifo_realized
+                else:
+                    buy_avg = round(buy_amt / (fl_buy_qty * mult), 2) if fl_buy_qty > 0 else 0.0
+                    sell_avg = round(sell_amt / (fl_sell_qty * mult), 2) if fl_sell_qty > 0 else 0.0
+                    if net_qty > 0 and fl_sell_qty > 0:
+                        tot_realized += round(sell_amt - (fl_sell_qty * buy_avg * mult), 2)
+                    elif net_qty < 0 and fl_buy_qty > 0:
+                        tot_realized += round((fl_buy_qty * sell_avg * mult) - buy_amt, 2)
 
                 tok_id = str(pos.get("tok") or pos.get("instrumentToken") or "").strip()
                 ex_seg = str(pos.get("exSeg") or "nse_fo")
-                sym_str = str(pos.get("trdSym") or pos.get("sym") or "")
                 lot_sz = int(pos.get("lotSize") or (20 if "SENSEX" in sym_str.upper() else 65))
                 if tok_id:
                     tokens.append({"instrument_token": tok_id, "exchange_segment": ex_seg})
