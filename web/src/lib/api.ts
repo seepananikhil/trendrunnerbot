@@ -649,8 +649,15 @@ export function usePoll<T>(url: string | null, intervalMs = 0) {
       timer = setTimeout(poll, succeeded ? intervalMs : 3000)
     }
     void poll()
+    const onVisible = () => {
+      if (active && document.visibilityState === "visible") {
+        void reload()
+      }
+    }
+    document.addEventListener("visibilitychange", onVisible)
     return () => {
       active = false
+      document.removeEventListener("visibilitychange", onVisible)
       if (timer) clearTimeout(timer)
       requestId.current += 1
     }

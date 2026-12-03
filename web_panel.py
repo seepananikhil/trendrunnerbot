@@ -1700,23 +1700,24 @@ class PanelHandler(BaseHTTPRequestHandler):
         if self.path in ("/api/scalp/order", "/api/scalp-order", "/api/manual-order"):
             locked, _ = is_risk_locked()
             if locked:
-                self._send_json(200, {"ok": False, "message": "Trading halted: Risk Guardian lock active today."})
+                self._send_json(423, {"ok": False, "error": "Trading halted: Risk Guardian lock active today.", "message": "Trading halted: Risk Guardian lock active today."})
                 return
             tok = kotak_token_status(auto_login=False)
             if not tok.get("valid"):
-                self._send_json(200, {"ok": False, "message": "Kotak Neo session disconnected. Reconnect in Settings first."})
+                self._send_json(401, {"ok": False, "error": "Kotak Neo session disconnected. Reconnect in Settings first.", "message": "Kotak Neo session disconnected. Reconnect in Settings first."})
                 return
 
             idx = str(data.get("index_symbol", "SENSEX")).strip().upper()
             opt_type = str(data.get("option_type", "CE")).strip().upper()
             expiry = str(data.get("expiry") or "").strip() or None
+            req_sym = str(data.get("symbol") or "").strip()
             try:
                 strike = int(float(data.get("strike", 84500 if idx == "SENSEX" else 25950)))
                 lots = max(1, int(data.get("lots", 1)))
                 sl_pts = max(0.0, float(data.get("sl_pts") or 0.0))
-                tp_pts = max(0.0, float(data.get("tp_pts") or 0.0))
+                tp_pts = max(0.0, float(data.get("tp_pts") or data.get("target_pts") or 0.0))
             except Exception as exc:
-                self._send_json(400, {"ok": False, "message": f"Invalid order parameters: {exc}"})
+                self._send_json(400, {"ok": False, "error": f"Invalid order parameters: {exc}", "message": f"Invalid order parameters: {exc}"})
                 return
 
             product = str(data.get("product", "NRML")).strip().upper()
@@ -1726,14 +1727,13 @@ class PanelHandler(BaseHTTPRequestHandler):
 
             client = get_kotak_client()
             if not client:
-                self._send_json(200, {"ok": False, "message": "Kotak Neo client unavailable."})
+                self._send_json(503, {"ok": False, "error": "Kotak Neo client unavailable.", "message": "Kotak Neo client unavailable."})
                 return
             scrip = _get_or_search_scrip(client, idx, strike, opt_type, expiry_date=expiry)
-            if not scrip or not scrip.get("symbol"):
-                self._send_json(200, {"ok": False, "message": f"Contract not found for {idx} {strike} {opt_type}."})
+            opt_sym = str((scrip or {}).get("symbol") or req_sym or "").strip()
+            if not opt_sym:
+                self._send_json(400, {"ok": False, "error": f"Contract not found for {idx} {strike} {opt_type}.", "message": f"Contract not found for {idx} {strike} {opt_type}."})
                 return
-
-            opt_sym = scrip["symbol"]
             try:
                 oid, fill_px = place_kotak_order(
                     symbol=opt_sym,
@@ -1808,7 +1808,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 logger.error(f"[SCALP] REJECTED BUY {qty}x {opt_sym}: {exc}")
                 if is_configured():
                     notify_system("Manual Scalp Order Error", f"Contract: {opt_sym}\nQty: {qty}\nError: {exc}", level="ERROR")
-                self._send_json(200, {"ok": False, "message": f"REJECTED: {opt_sym} — {exc}"})
+                self._send_json(400, {"ok": False, "error": f"REJECTED: {opt_sym} — {exc}", "message": f"REJECTED: {opt_sym} — {exc}"})
             return
 
         if self.path in ("/api/scalp/update_tp_sl", "/api/update-tp-tl"):

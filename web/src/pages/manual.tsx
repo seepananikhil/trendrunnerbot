@@ -588,7 +588,7 @@ export function ManualTradingPage() {
 
     setActionBusy(true)
     try {
-      const res = await postJSON<{ ok: boolean; order_id?: string; fill_price?: number; symbol?: string; qty?: number }>(
+      const res = await postJSON<{ ok: boolean; error?: string; message?: string; order_id?: string; fill_price?: number; symbol?: string; qty?: number }>(
         "/api/manual-order",
         {
           action: "BUY",
@@ -605,6 +605,10 @@ export function ManualTradingPage() {
           confirm: "QUICK_TRADE",
         }
       )
+
+      if (!res?.ok) {
+        throw new Error(res?.message || res?.error || "Order rejected by broker")
+      }
 
       toast.success(`BOUGHT ${totalQty}x ${strike} ${optionType}`, {
         description: `Filled @ ₹${res.fill_price || targetPrice || 0} · SL: -${slPts}pt · TP: +${tpPts}pt`,
