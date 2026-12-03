@@ -51,9 +51,9 @@ def get_guardian_config() -> dict:
     per_trade_target_auto = os.getenv("PER_TRADE_TARGET_AUTO", "false").strip().lower() in ("1", "true", "yes", "on")
     try:
         raw_daily = os.getenv("MAX_DAILY_LOSS", "").strip()
-        limit = float(raw_daily if raw_daily != "" else "2500.0")
+        limit = float(raw_daily) if raw_daily != "" else 0.0
     except ValueError:
-        limit = 2500.0
+        limit = 0.0
     try:
         per_trade_loss_limit = float(os.getenv("PER_TRADE_LOSS_LIMIT", "1000.0") or 1000.0)
     except ValueError:
@@ -79,6 +79,14 @@ def get_guardian_config() -> dict:
         per_trade_target_pct = float(os.getenv("PER_TRADE_TARGET_PCT", "16.0") or 16.0)
     except ValueError:
         per_trade_target_pct = 16.0
+    if limit <= 0:
+        open_bal = _get_today_opening_balance()
+        try:
+            cap_env = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
+        except ValueError:
+            cap_env = 25000.0
+        eff_cap = open_bal if (open_bal is not None and open_bal > 0) else max(25000.0, cap_env)
+        limit = max(2000.0, round(eff_cap * 0.10, -2))
     return {
         "enabled": enabled,
         "auto_close": auto_close,
@@ -117,26 +125,20 @@ def validate_order_risk(
     open_positions: list[dict] | None = None,
     available_capital: float | None = None,
 ) -> tuple[bool, str]:
-    """Enforce hard daily lock, 25k/lot total open lot cap, and no-averaging-down rules."""
+    """Enforce hard daily lock and 25k/lot total open lot cap."""
     locked, _ = is_risk_locked()
     if locked:
         return False, "Trading halted: Risk Guardian daily loss lock is active today."
 
     max_lots, eff_cap, step = get_max_allowed_lots(available_capital)
     open_lots = 0.0
-    sym_u = str(symbol or "").strip().upper()
     for p in (open_positions or []):
         qty = abs(int(p.get("net_qty") or 0))
         if qty <= 0:
             continue
         p_sym = str(p.get("symbol") or "").strip().upper()
         lot_sz = int(p.get("lot_size") or (20 if "SENSEX" in p_sym else 65))
-        p_lots = round(float(qty) / float(max(1, lot_sz)), 2)
-        open_lots += p_lots
-        if sym_u and p_sym == sym_u:
-            unr = float(p.get("unrealized_pnl", p.get("pnl", 0.0)) or 0.0)
-            if unr < 0:
-                return False, f"Averaging down blocked: {symbol} is currently in loss (₹{unr:,.0f})."
+        open_lots += round(float(qty) / float(max(1, lot_sz)), 2)
 
     if (open_lots + requested_lots) > max_lots + 1e-6:
         return (

@@ -23,7 +23,7 @@ export function SettingsPage() {
     NIFTY_STRIKE_MODE: "otm100",
     TRADING_LOTS: "1",
     SIZING_MODE: "fixed",
-    MAX_DAILY_LOSS: "2500",
+    MAX_DAILY_LOSS: "0",
     PER_TRADE_AUTO_CUT: "false",
     PER_TRADE_LOSS_LIMIT: "1000",
     PER_TRADE_LOSS_PCT: "0",
