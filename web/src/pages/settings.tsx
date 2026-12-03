@@ -47,6 +47,7 @@ export function SettingsPage() {
   })
   const [savingCreds, setSavingCreds] = useState(false)
   const [confirmClientId, setConfirmClientId] = useState("")
+  const [detectedChats, setDetectedChats] = useState<Array<{ id: string; label: string; type?: string }>>([])
 
   const load = useCallback(async () => {
     try {
@@ -162,8 +163,13 @@ export function SettingsPage() {
       const d = await res.json()
       if (d.ok) {
         toast.success(d.message || "Done")
-        if (action === "detect_chat_id" && d.chat_id) {
-          setCreds((prev) => ({ ...prev, TELEGRAM_CHAT_ID: String(d.chat_id) }))
+        if (action === "detect_chat_id") {
+          if (Array.isArray(d.chats)) {
+            setDetectedChats(d.chats)
+          }
+          if (d.chat_id) {
+            setCreds((prev) => ({ ...prev, TELEGRAM_CHAT_ID: String(d.chat_id) }))
+          }
         }
       } else {
         toast.error(d.message || "Action failed")
@@ -438,6 +444,28 @@ export function SettingsPage() {
                   </button>
                 </div>
                 <Input placeholder="Keep current" value={creds.TELEGRAM_CHAT_ID} onChange={(e) => setCreds({ ...creds, TELEGRAM_CHAT_ID: e.target.value })} />
+                {detectedChats.length > 0 && (
+                  <div className="pt-1 space-y-1">
+                    <div className="text-[10px] font-semibold text-muted-foreground">Select detected chat:</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {detectedChats.map((ch) => (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => setCreds((c) => ({ ...c, TELEGRAM_CHAT_ID: ch.id }))}
+                          className={cn(
+                            "px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer transition-colors",
+                            creds.TELEGRAM_CHAT_ID === ch.id
+                              ? "bg-primary/15 border-primary text-primary font-bold"
+                              : "bg-muted/40 border-border hover:bg-muted text-foreground"
+                          )}
+                        >
+                          {ch.label} · {ch.id}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </CardContent>

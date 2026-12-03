@@ -1655,20 +1655,38 @@ class PanelHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"ok": False, "message": "Enter your Telegram Bot Token first."})
                     return
                 try:
-                    r = requests.get(f"https://api.telegram.org/bot{tok}/getUpdates", timeout=8)
+                    r = requests.get(f"https://api.telegram.org/bot{tok}/getUpdates", timeout=6)
                     j = r.json() if r.status_code == 200 else {}
                     results = j.get("result") or []
                     if not results:
-                        self._send_json(200, {"ok": False, "message": "No messages found. Send /start to your bot in Telegram, then click Detect again."})
+                        self._send_json(200, {"ok": False, "message": "No messages found. Send /start or any message to your bot in Telegram, then click Detect again."})
                         return
-                    latest = results[-1].get("message") or results[-1].get("edited_message") or {}
-                    chat = latest.get("chat") or {}
-                    cid = str(chat.get("id") or "").strip()
-                    uname = chat.get("username") or chat.get("first_name") or "User"
-                    if not cid:
+                    seen_ids: set[str] = set()
+                    chats: list[dict] = []
+                    for upd in reversed(results):
+                        msg_obj = upd.get("message") or upd.get("edited_message") or upd.get("channel_post") or upd.get("my_chat_member") or {}
+                        chat = msg_obj.get("chat") or {}
+                        cid = str(chat.get("id") or "").strip()
+                        if not cid or cid in seen_ids:
+                            continue
+                        seen_ids.add(cid)
+                        title = str(chat.get("title") or "").strip()
+                        first = str(chat.get("first_name") or "").strip()
+                        last = str(chat.get("last_name") or "").strip()
+                        uname = str(chat.get("username") or "").strip()
+                        ctype = str(chat.get("type") or "private")
+                        name_part = title or f"{first} {last}".strip() or (f"@{uname}" if uname else "Chat")
+                        label = f"{name_part} ({'@' + uname + ', ' if uname and not name_part.startswith('@') else ''}{ctype})"
+                        chats.append({"id": cid, "label": label, "type": ctype})
+                    if not chats:
                         self._send_json(200, {"ok": False, "message": "Could not read Chat ID. Send /start to your bot and try again."})
                         return
-                    self._send_json(200, {"ok": True, "chat_id": cid, "message": f"Detected Chat ID {cid} ({uname})!"})
+                    self._send_json(200, {
+                        "ok": True,
+                        "chat_id": chats[0]["id"],
+                        "chats": chats,
+                        "message": f"Found {len(chats)} chat(s): {chats[0]['label']}",
+                    })
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "message": f"Telegram lookup failed: {exc}"})
             elif action == "square_off":
