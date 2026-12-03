@@ -88,7 +88,7 @@ function isMarketHoursNow(): boolean {
 }
 
 export function ManualTradingPage() {
-  const { status } = useStatus()
+  const { status, reload: reloadStatus } = useStatus()
   const isKotakConnected = Boolean(status?.token?.valid)
 
   // Live market open status (IST 09:15 - 15:50 Mon-Fri)
@@ -102,12 +102,13 @@ export function ManualTradingPage() {
   const [indexSymbol, setIndexSymbol] = useState<"NIFTY" | "SENSEX">("NIFTY")
 
   // Fast live polling during market hours (2000ms), relaxed when market is closed (30s)
+  // Start immediately without waiting for /api/status so PnL loads on first paint
   const positionsPoll = usePoll<PositionsResponse>(
-    isKotakConnected ? "/api/positions" : null,
+    "/api/positions",
     isMarketOpen ? 2000 : 30000
   )
   const fundsPoll = usePoll<FundsStatus>(
-    isKotakConnected ? "/api/funds" : null,
+    "/api/funds",
     isMarketOpen ? 8000 : 60000
   )
 
@@ -757,7 +758,7 @@ export function ManualTradingPage() {
                 try {
                   fetchOptionsFor("NIFTY")
                   fetchOptionsFor("SENSEX")
-                  await Promise.allSettled([positionsPoll.reload(), fundsPoll.reload()])
+                  await Promise.allSettled([reloadStatus(), positionsPoll.reload(), fundsPoll.reload()])
                 } finally {
                   setIsRefreshing(false)
                 }

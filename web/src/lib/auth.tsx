@@ -26,7 +26,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authenticated, setAuthenticated] = useState<boolean>(() => {
     return Boolean(localStorage.getItem("algo_auth"))
   })
-  const [loading, setLoading] = useState<boolean>(true)
+  const [loading, setLoading] = useState<boolean>(() => {
+    return !Boolean(localStorage.getItem("algo_auth"))
+  })
 
   useEffect(() => {
     checkStatus()
