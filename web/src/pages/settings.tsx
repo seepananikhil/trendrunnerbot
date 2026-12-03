@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Activity, CheckCircle2, KeyRound, Save, ShieldAlert, Sliders, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
+import { getJSON } from "@/lib/api"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -49,16 +50,10 @@ export function SettingsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [sRes, stRes] = await Promise.all([fetch("/api/settings"), fetch("/api/state")])
-      if (sRes.ok) {
-        const d = await sRes.json()
-        if (d.env) setEnv((prev) => ({ ...prev, ...d.env }))
-        if (d.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
-      }
-      if (stRes.ok) {
-        const st = await stRes.json()
-        if (Array.isArray(st.checks)) setChecks(st.checks)
-      }
+      const d = await getJSON<{ ok?: boolean; env?: Record<string, string>; portfolio?: { trading_instruments?: string }; checks?: HealthCheck[] }>("/api/settings")
+      if (d?.env) setEnv((prev) => ({ ...prev, ...d.env }))
+      if (d?.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
+      if (Array.isArray(d?.checks)) setChecks(d.checks)
     } catch {
       toast.error("Failed to load engine settings")
     }

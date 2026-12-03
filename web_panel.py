@@ -1159,7 +1159,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "paused": STOP_FILE.exists(),
                 "env": env_safe,
                 "portfolio": json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {},
-                "quotes": _get_latest_market_quotes(),
+                "quotes": _get_latest_market_quotes(allow_rest=False),
                 "trades": merged_trades,
                 "api_orders": merged_orders,
                 "telemetry": _TELEMETRY_REF,
@@ -1284,7 +1284,14 @@ class PanelHandler(BaseHTTPRequestHandler):
         if parsed_path == "/api/settings":
             env_safe = {k: os.getenv(k, "") for k in _ENV_SAFE_KEYS}
             port_cfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {}
-            self._send_json(200, {"ok": True, "env": env_safe, "portfolio": port_cfg})
+            tok_st = kotak_token_status(auto_login=False)
+            r_locked, _ = is_risk_locked()
+            self._send_json(200, {
+                "ok": True,
+                "env": env_safe,
+                "portfolio": port_cfg,
+                "checks": _build_health_checks(tok_st, r_locked),
+            })
             return
 
         if parsed_path == "/api/positions":
