@@ -45,6 +45,7 @@ from risk_guardian import (
     fetch_kotak_mtm_and_positions,
     get_guardian_config,
     get_max_allowed_lots,
+    is_market_hours,
     is_risk_locked,
     square_off_all_kotak_positions,
     validate_order_risk,
@@ -1226,6 +1227,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(200, {
                 "today": today_s,
                 "now": now_s,
+                "market_open_day": is_market_hours(),
                 "mode": str(os.getenv("TRADING_MODE", "paper")).upper(),
                 "killed": STOP_FILE.exists(),
                 "daily_loss_limit": rg_cfg["daily_loss_limit"],
@@ -1976,7 +1978,11 @@ def start_web_panel(
                 tok = kotak_token_status(auto_login=False)
                 now_ts = time.time()
                 if tok.get("valid"):
-                    if (now_ts - last_quotes_ts) >= 10.0:
+                    mkt_open = is_market_hours()
+                    need_initial = float(_BROKER_CACHE.get("ts") or 0.0) == 0.0
+                    quotes_interval = 10.0 if mkt_open else 300.0
+                    funds_interval = 15.0 if mkt_open else 300.0
+                    if need_initial or (now_ts - last_quotes_ts) >= quotes_interval:
                         q_bg = _get_latest_market_quotes(allow_rest=True)
                         last_quotes_ts = now_ts
                         for idx_sym, def_spot, step in (("NIFTY", 25650.0, 50), ("SENSEX", 83600.0, 100)):
@@ -1985,8 +1991,8 @@ def start_web_panel(
                                 _get_available_expiries(idx_sym, atm_strike=int(round(sp / step) * step))
                     ws_st = get_ws_status()
                     order_dirty = pop_order_feed_dirty()
-                    pos_interval = 3.5 if ws_st.get("order_ws") else 2.0
-                    if order_dirty or (now_ts - last_pos_ts) >= pos_interval:
+                    pos_interval = (3.5 if ws_st.get("order_ws") else 2.0) if mkt_open else 300.0
+                    if need_initial or order_dirty or (now_ts - last_pos_ts) >= pos_interval:
                         mtm_pnl, open_pos = fetch_kotak_mtm_and_positions()
                         unreal_sum = sum(float(p.get("unrealized_pnl") or 0.0) for p in open_pos)
                         realized_base = round(mtm_pnl - unreal_sum, 2)
@@ -2024,7 +2030,7 @@ def start_web_panel(
                             tot_unreal += float(p.get("unrealized_pnl") or 0.0)
                         _BROKER_CACHE["mtm"] = round(realized_base + tot_unreal, 2)
                         _BROKER_CACHE["ts"] = now_ts
-                    if order_dirty or (now_ts - last_funds_ts) >= 15.0:
+                    if need_initial or order_dirty or (now_ts - last_funds_ts) >= funds_interval:
                         f_res = available_kotak_funds()
                         _BROKER_CACHE["funds"] = f_res
                         last_funds_ts = now_ts
