@@ -478,28 +478,28 @@ _INDEX_QUOTE_CACHE: dict[str, object] = {"ts": 0.0, "data": {}}
 
 
 def _get_latest_market_quotes() -> dict:
+    out: dict[str, dict] = {}
     try:
         from kotak_ws import get_ws_index_quotes
         ws_q = get_ws_index_quotes()
-        if ws_q and ("nifty" in ws_q or "sensex" in ws_q):
-            return ws_q
+        if isinstance(ws_q, dict):
+            for k, v in ws_q.items():
+                if isinstance(v, dict) and float(v.get("ltp") or 0.0) > 0:
+                    out[k] = v
     except Exception:
         pass
 
-    today_s = datetime.now(IST).strftime("%Y-%m-%d")
-    quotes_file = ROOT / "data" / "live" / f"quotes_{today_s}.json"
-    if quotes_file.exists():
-        try:
-            data = json.loads(quotes_file.read_text(encoding="utf-8"))
-            if data:
-                return data
-        except Exception:
-            pass
+    if float((out.get("nifty") or {}).get("ltp") or 0.0) > 0 and float((out.get("sensex") or {}).get("ltp") or 0.0) > 0:
+        return out
 
     now_ts = time.time()
     cached_data = _INDEX_QUOTE_CACHE.get("data") or {}
-    if cached_data and (now_ts - float(_INDEX_QUOTE_CACHE.get("ts") or 0.0) < 15.0):
-        return cached_data
+    if isinstance(cached_data, dict) and cached_data and (now_ts - float(_INDEX_QUOTE_CACHE.get("ts") or 0.0) < 15.0):
+        for k, v in cached_data.items():
+            if k not in out and isinstance(v, dict) and float(v.get("ltp") or 0.0) > 0:
+                out[k] = v
+        if float((out.get("nifty") or {}).get("ltp") or 0.0) > 0 and float((out.get("sensex") or {}).get("ltp") or 0.0) > 0:
+            return out
 
     client = get_kotak_client()
     if client:
@@ -510,7 +510,7 @@ def _get_latest_market_quotes() -> dict:
                 {"instrument_token": "India VIX", "exchange_segment": "nse_cm"},
             ])
             items = raw if isinstance(raw, list) else (raw.get("data", []) if isinstance(raw, dict) else [])
-            out: dict[str, dict] = {}
+            rest_out: dict[str, dict] = {}
             for item in items:
                 tok = str(item.get("exchange_token") or "").upper()
                 ltp = float(item.get("ltp") or (item.get("ohlc") or {}).get("close") or 0.0)
@@ -523,25 +523,47 @@ def _get_latest_market_quotes() -> dict:
                     "time": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
                 }
                 if "SENSEX" in tok:
-                    out["sensex"] = entry
+                    rest_out["sensex"] = entry
                 elif "NIFTY" in tok:
-                    out["nifty"] = entry
+                    rest_out["nifty"] = entry
                 elif "VIX" in tok:
-                    out["vix"] = entry
-            if out:
+                    rest_out["vix"] = entry
+            if rest_out:
                 _INDEX_QUOTE_CACHE["ts"] = now_ts
-                _INDEX_QUOTE_CACHE["data"] = out
-                return out
+                _INDEX_QUOTE_CACHE["data"] = rest_out
+                for k, v in rest_out.items():
+                    if k not in out:
+                        out[k] = v
+                if float((out.get("nifty") or {}).get("ltp") or 0.0) > 0 and float((out.get("sensex") or {}).get("ltp") or 0.0) > 0:
+                    return out
+        except Exception:
+            pass
+
+    today_s = datetime.now(IST).strftime("%Y-%m-%d")
+    quotes_file = ROOT / "data" / "live" / f"quotes_{today_s}.json"
+    if quotes_file.exists():
+        try:
+            data = json.loads(quotes_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for k, v in data.items():
+                    if k not in out and isinstance(v, dict) and float(v.get("ltp") or 0.0) > 0:
+                        out[k] = v
+                if out:
+                    return out
         except Exception:
             pass
 
     pattern = list((ROOT / "data" / "live").glob("quotes_*.json"))
     if pattern:
         try:
-            return json.loads(sorted(pattern)[-1].read_text(encoding="utf-8"))
+            data = json.loads(sorted(pattern)[-1].read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for k, v in data.items():
+                    if k not in out and isinstance(v, dict) and float(v.get("ltp") or 0.0) > 0:
+                        out[k] = v
         except Exception:
             pass
-    return {}
+    return out
 
 
 def _read_today_api_orders() -> list[dict]:
@@ -1182,8 +1204,18 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "kotak_mtm": round(mtm_pnl, 2),
                 "token": {"valid": bool(tok.get("valid")), "ucc": tok.get("ucc"), **tok},
                 "kotak": {"connected": bool(tok.get("valid")), "ucc": tok.get("ucc"), **tok},
-                "last_tick": {"ltp": quotes.get("nifty", {}).get("ltp"), "time": hhmm_s},
-                "sensex_last_tick": {"ltp": quotes.get("sensex", {}).get("ltp"), "time": hhmm_s},
+                "last_tick": {
+                    "ltp": quotes.get("nifty", {}).get("ltp"),
+                    "change": quotes.get("nifty", {}).get("change"),
+                    "per_change": quotes.get("nifty", {}).get("per_change"),
+                    "time": hhmm_s,
+                },
+                "sensex_last_tick": {
+                    "ltp": quotes.get("sensex", {}).get("ltp"),
+                    "change": quotes.get("sensex", {}).get("change"),
+                    "per_change": quotes.get("sensex", {}).get("per_change"),
+                    "time": hhmm_s,
+                },
                 "quotes": quotes,
                 "risk_guardian": {
                     "status": "LOCKED" if locked else "ACTIVE",

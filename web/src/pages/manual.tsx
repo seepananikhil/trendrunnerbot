@@ -113,20 +113,20 @@ export function ManualTradingPage() {
 
   // Track both NIFTY and SENSEX spot prices live (isolated per symbol to prevent cross-symbol flickers)
   const [spotMap, setSpotMap] = useState<Record<"NIFTY" | "SENSEX", number>>({
-    NIFTY: 25227.95,
-    SENSEX: 82031.81,
+    NIFTY: 0,
+    SENSEX: 0,
   })
 
   // Real-time spot and day change from status ticks (polled every 1500ms) or cached spotMap
   const niftyTick = status?.last_tick
   const sensexTick = status?.sensex_last_tick
 
-  const niftySpot = niftyTick?.ltp || spotMap.NIFTY || 25227.95
-  const niftyChange = niftyTick?.change ?? (niftyTick?.prev_close ? niftySpot - niftyTick.prev_close : null)
+  const niftySpot = niftyTick?.ltp || spotMap.NIFTY || 0
+  const niftyChange = niftyTick?.change ?? (niftyTick?.prev_close && niftySpot > 0 ? niftySpot - niftyTick.prev_close : null)
   const niftyPerChange = niftyTick?.per_change ?? (niftyTick?.prev_close && niftyChange != null ? (niftyChange / niftyTick.prev_close) * 100 : null)
 
-  const sensexSpot = sensexTick?.ltp || spotMap.SENSEX || 82031.81
-  const sensexChange = sensexTick?.change ?? (sensexTick?.prev_close ? sensexSpot - sensexTick.prev_close : null)
+  const sensexSpot = sensexTick?.ltp || spotMap.SENSEX || 0
+  const sensexChange = sensexTick?.change ?? (sensexTick?.prev_close && sensexSpot > 0 ? sensexSpot - sensexTick.prev_close : null)
   const sensexPerChange = sensexTick?.per_change ?? (sensexTick?.prev_close && sensexChange != null ? (sensexChange / sensexTick.prev_close) * 100 : null)
 
   useEffect(() => {
@@ -1284,7 +1284,7 @@ export function ManualTradingPage() {
                   <div className="flex items-center gap-1.5">
                     <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                     <span className="text-base sm:text-lg font-black font-mono text-foreground tracking-tight">
-                      {Number(niftySpot).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+                      {niftySpot > 0 ? Number(niftySpot).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1 mt-0.5 font-mono text-[11px] font-bold">
@@ -1329,7 +1329,7 @@ export function ManualTradingPage() {
                   <div className="flex items-center gap-1.5">
                     <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                     <span className="text-base sm:text-lg font-black font-mono text-foreground tracking-tight">
-                      {Number(sensexSpot).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+                      {sensexSpot > 0 ? Number(sensexSpot).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1 mt-0.5 font-mono text-[11px] font-bold">
