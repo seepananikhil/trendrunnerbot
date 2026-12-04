@@ -355,13 +355,35 @@ def place_kotak_order(
             or "401" in s
         )
 
-    try:
-        resp = _submit(client, product)
-    except Exception as exc:
-        if _is_unauth(exc):
-            resp = {"stat": "Not_Ok", "errMsg": str(exc), "stCode": 100008}
-        else:
-            raise
+    def _is_conn_err(val: Any) -> bool:
+        s = str(val).lower()
+        return any(k in s for k in ("eof", "ssl", "connection", "reset", "broken pipe", "remotedisconnected", "timed out", "protocol"))
+
+    resp: Any = None
+    for conn_try in range(3):
+        try:
+            resp = _submit(client, product)
+        except Exception as exc:
+            if _is_unauth(exc):
+                resp = {"stat": "Not_Ok", "errMsg": str(exc), "stCode": 100008}
+            elif _is_conn_err(exc) and conn_try < 2:
+                logger.warning(f"Kotak Neo transient SSL/connection error on {symbol} (attempt {conn_try + 1}); reconnecting...")
+                time.sleep(0.25)
+                reconnect_kotak_client()
+                client = get_kotak_client()
+                if client is not None:
+                    continue
+                raise
+            else:
+                raise
+        if isinstance(resp, dict) and (resp.get("stat") == "Not_Ok" or resp.get("error")) and _is_conn_err(resp) and conn_try < 2:
+            logger.warning(f"Kotak Neo returned transient SSL/connection error on {symbol} (attempt {conn_try + 1}); reconnecting...")
+            time.sleep(0.25)
+            reconnect_kotak_client()
+            client = get_kotak_client()
+            if client is not None:
+                continue
+        break
 
     reauthed_ok = False
     if _is_unauth(resp):
