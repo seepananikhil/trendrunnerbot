@@ -265,6 +265,7 @@ export function SettingsPage() {
                 <option value="otm300">OTM +300 (Locked Weekly)</option>
                 <option value="otm200">OTM +200</option>
                 <option value="atm">ATM</option>
+                <option value="itm200">ITM -200 (Recommended Weekly)</option>
                 <option value="itm300">ITM -300</option>
               </select>
             </div>

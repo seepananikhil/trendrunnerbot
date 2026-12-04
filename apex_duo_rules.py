@@ -33,8 +33,8 @@ SENSEX_EMA_ARM_PTS: float = 150.0
 
 CALL_CUTOFF_TIME: str = "10:45"
 REENTRY_CUTOFF_TIME: str = "13:30"
-VIX_CALL_TH: float = 1.8
-VIX_PUT_TH: float = 0.0
+VIX_CALL_TH: float = 2.5
+VIX_PUT_TH: float = 2.5
 DUAL_ACTIVATION_WINDOW_SECS: int = 3600
 
 
@@ -86,9 +86,7 @@ def evaluate_bo_candle(
     vwap_short_ok = True if vwap is None else (c < vwap)
     call_time_ok = (t_str <= CALL_CUTOFF_TIME) if trade_num == 1 else True
 
-    valid_call_vix = (body_ratio >= BODY_CONVICTION_TH and vix_chg <= 0.0) or (
-        body_ratio >= BODY_STANDARD_TH and vix_chg <= -VIX_CALL_TH
-    )
+    valid_call_vix = body_ratio >= BODY_STANDARD_TH and vix_chg <= -VIX_CALL_TH
     valid_put_vix = body_ratio >= BODY_STANDARD_TH and vix_chg >= VIX_PUT_TH
 
     if (c > level_high) and (c > o) and vwap_long_ok and long_wick_ok and valid_call_vix and call_time_ok:
