@@ -35,6 +35,8 @@ CALL_CUTOFF_TIME: str = "10:45"
 REENTRY_CUTOFF_TIME: str = "13:30"
 VIX_CALL_TH: float = 1.8
 VIX_PUT_TH: float = 0.0
+VIX_CRUSH_MIN_LEVEL: float = 15.0
+VIX_CRUSH_SMA_DAYS: int = 20
 DUAL_ACTIVATION_WINDOW_SECS: int = 3600
 
 
@@ -102,6 +104,11 @@ def check_initial_sl(side: str, h: float, l: float, initial_sl: float) -> bool:
     """Return True if 1m High/Low breached the protective initial stop loss."""
     is_long = side.upper() in ("LONG", "CALL", "CE")
     return (l <= initial_sl) if is_long else (h >= initial_sl)
+
+
+def is_vix_crush_regime(vix_level: float, vix_sma20: float) -> bool:
+    """Return True when India VIX is elevated (>15.0) and falling below its 20-day SMA (post-spike VIX crush)."""
+    return vix_level > VIX_CRUSH_MIN_LEVEL and vix_sma20 > 0.0 and vix_level < vix_sma20
 
 
 def is_ema20_armed(symbol: str, max_fav: float) -> bool:

@@ -49,6 +49,7 @@ from apex_duo_rules import (
     get_vix_trap_sl_dist,
     is_high_conviction_sizing,
     compute_auto_scaled_lots,
+    is_vix_crush_regime,
     REENTRY_CUTOFF_TIME,
 )
 
@@ -77,6 +78,52 @@ SIGNALS_LOG_CSV = PERF_DIR / "trend_runner_signals.csv"
 LIVE_SIGNALS_CSV = LIVE_DIR / "trend_runner_live_signals.csv"
 
 LOT_SIZE = 25  # Nifty standard lot size
+
+
+_VIX_DAILY_CACHE: Dict[str, tuple[float, float]] = {}
+
+
+def get_vix_level_and_sma20(date_str: str) -> tuple[float, float]:
+    """Return (vix_level, prior_20d_sma) for date_str using live quotes cache or daily VIX CSVs."""
+    if date_str in _VIX_DAILY_CACHE:
+        return _VIX_DAILY_CACHE[date_str]
+
+    vix_lvl = 0.0
+    vix_sma20 = 0.0
+
+    # Check today's live quotes cache for current VIX level
+    quotes_file = LIVE_DIR / f"quotes_{date_str}.json"
+    if quotes_file.exists():
+        try:
+            qdata = json.loads(quotes_file.read_text(encoding="utf-8"))
+            vnode = qdata.get("vix") or {}
+            vix_lvl = float(vnode.get("ltp") or vnode.get("last_price") or vnode.get("close") or 0.0)
+        except Exception:
+            pass
+
+    for fname in ("india_vix_daily.csv", "india_vix_10y.csv"):
+        vix_csv = CAPTURED_DIR / fname
+        if vix_csv.exists():
+            try:
+                vdf = pd.read_csv(vix_csv)
+                vdf["date_str"] = vdf["date"].astype(str)
+                vdf = vdf.sort_values("date_str")
+                prior = vdf[vdf["date_str"] < date_str]
+                if len(prior) >= 20:
+                    vix_sma20 = float(prior["close"].tail(20).mean())
+                if vix_lvl <= 0.0:
+                    today_sub = vdf[vdf["date_str"] == date_str]
+                    if not today_sub.empty:
+                        vix_lvl = float(today_sub.iloc[-1]["close"])
+                if vix_sma20 > 0.0:
+                    break
+            except Exception:
+                pass
+
+    res = (vix_lvl, vix_sma20)
+    if vix_lvl > 0.0 and vix_sma20 > 0.0:
+        _VIX_DAILY_CACHE[date_str] = res
+    return res
 
 
 def _lookup_vix_csv(date_str: str) -> Optional[float]:
@@ -692,6 +739,18 @@ class TrendRunnerPaperEngine:
         # 2. ENTRY SIGNAL EVALUATION
         # ----------------------------------------------------
         if self.trades_today >= self.max_trades_per_day:
+            return None
+
+        # VIX-Crush Guard: sit silent when India VIX > 15.0 and falling below its 20-day SMA
+        vix_lvl = float(kwargs.get("vix_level") or 0.0)
+        vix_sma20 = float(kwargs.get("vix_sma20") or 0.0)
+        if vix_lvl <= 0.0 or vix_sma20 <= 0.0:
+            c_lvl, c_sma = get_vix_level_and_sma20(day_str)
+            if vix_lvl <= 0.0:
+                vix_lvl = c_lvl
+            if vix_sma20 <= 0.0:
+                vix_sma20 = c_sma
+        if is_vix_crush_regime(vix_lvl, vix_sma20):
             return None
 
         trade_num = self.trades_today + 1
