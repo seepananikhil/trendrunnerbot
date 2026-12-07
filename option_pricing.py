@@ -172,7 +172,43 @@ def get_live_option_pair_ltp(
     now_ts = time.time()
     ce_key = f"{symbol_name}_{strike}_CE_{expiry_date or 'nearest'}"
     pe_key = f"{symbol_name}_{strike}_PE_{expiry_date or 'nearest'}"
+
+    try:
+        from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
+    except Exception:
+        get_ws_scrip_ltp = None  # type: ignore[assignment]
+        request_ws_scrip = None  # type: ignore[assignment]
+
     if not bypass_cache:
+        s_ce = _SCRIP_CACHE.get(ce_key)
+        s_pe = _SCRIP_CACHE.get(pe_key)
+        if s_ce and s_pe and get_ws_scrip_ltp is not None:
+            w_ce = get_ws_scrip_ltp(s_ce["token"], s_ce.get("exchange_segment", "nse_fo"))
+            w_pe = get_ws_scrip_ltp(s_pe["token"], s_pe.get("exchange_segment", "nse_fo"))
+            if w_ce and w_pe and float(w_ce.get("ltp") or 0.0) > 0 and float(w_pe.get("ltp") or 0.0) > 0:
+                ts_ws = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                return (
+                    {
+                        "symbol": s_ce["symbol"],
+                        "token": s_ce["token"],
+                        "expiry": s_ce["expiry"],
+                        "exchange_segment": s_ce.get("exchange_segment", "nse_fo"),
+                        "ltp": float(w_ce["ltp"]),
+                        "bid": float(w_ce["ltp"]),
+                        "ask": float(w_ce["ltp"]),
+                        "timestamp": w_ce.get("time") or ts_ws,
+                    },
+                    {
+                        "symbol": s_pe["symbol"],
+                        "token": s_pe["token"],
+                        "expiry": s_pe["expiry"],
+                        "exchange_segment": s_pe.get("exchange_segment", "nse_fo"),
+                        "ltp": float(w_pe["ltp"]),
+                        "bid": float(w_pe["ltp"]),
+                        "ask": float(w_pe["ltp"]),
+                        "timestamp": w_pe.get("time") or ts_ws,
+                    },
+                )
         c_ce = _QUOTE_CACHE.get(ce_key)
         c_pe = _QUOTE_CACHE.get(pe_key)
         if c_ce and c_pe and (now_ts - c_ce[0] < _QUOTE_TTL_SEC) and (now_ts - c_pe[0] < _QUOTE_TTL_SEC):

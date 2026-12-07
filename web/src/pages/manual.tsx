@@ -105,7 +105,7 @@ export function ManualTradingPage() {
   // Start immediately without waiting for /api/status so PnL loads on first paint
   const positionsPoll = usePoll<PositionsResponse>(
     "/api/positions",
-    isMarketOpen ? 2000 : 30000
+    isMarketOpen ? 1000 : 30000
   )
   const fundsPoll = usePoll<FundsStatus>(
     "/api/funds",
@@ -485,7 +485,7 @@ export function ManualTradingPage() {
         if (!cancelled) {
           setQuoteLoading(false)
           if (isMarketOpen) {
-            timer = setTimeout(() => void loadQuotes(), 2500)
+            timer = setTimeout(() => void loadQuotes(), 800)
           }
         }
       }

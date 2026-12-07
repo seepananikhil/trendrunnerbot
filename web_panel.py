@@ -1415,7 +1415,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             q_key = (sym, strike, expiry or "")
             q_now = time.time()
             q_cached = _MANUAL_QUOTE_CACHE.get(q_key)
-            if q_cached and (q_now - q_cached[0]) < 2.0:
+            if q_cached and (q_now - q_cached[0]) < 0.4:
                 self._send_json(200, q_cached[1])
                 return
             ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False, allow_reconnect=False)
