@@ -237,9 +237,9 @@ export function SettingsPage() {
                 onChange={(e) => setInstruments(e.target.value)}
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
               >
-                <option value="BOTH">NIFTY + SENSEX (Apex Duo)</option>
-                <option value="SENSEX">SENSEX Only</option>
-                <option value="NIFTY">NIFTY Only</option>
+                <option value="BOTH">NIFTY + SENSEX (Trade Both)</option>
+                <option value="SENSEX">SENSEX Only (Dual Activation On)</option>
+                <option value="NIFTY">NIFTY Only (Dual Activation On)</option>
               </select>
             </div>
             <div className="space-y-1.5">
@@ -252,6 +252,7 @@ export function SettingsPage() {
                 <option value="otm100">OTM +100 (Locked Weekly)</option>
                 <option value="otm150">OTM +150</option>
                 <option value="atm">ATM</option>
+                <option value="itm100">ITM -100 (OTM -100)</option>
                 <option value="itm150">ITM -150</option>
               </select>
             </div>

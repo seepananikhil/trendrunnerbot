@@ -174,13 +174,13 @@ def check_dual_activation_gate(sym: str, sig: str, t_str: str) -> bool:
         other_sym = "SENSEX" if sym.upper() == "NIFTY" else "NIFTY"
         other_key = other_sym.lower()
 
-        if inst in ("BOTH", "PARALLEL_FIRST_TRIGGERED") and cross_mode in ("FIRST_TRIGGERED", "DUAL_ACTIVATION_FIRST_TRIGGERED"):
+        if inst in ("BOTH", "PARALLEL_FIRST_TRIGGERED", "SENSEX", "NIFTY", "SENSEX_ONLY", "NIFTY_ONLY") and cross_mode in ("FIRST_TRIGGERED", "DUAL_ACTIVATION_FIRST_TRIGGERED"):
             other_eng = LIVE_ENGINES.get(other_key)
             if other_eng and other_eng.active_position is not None:
                 logger.info(f"[{t_str}] [{sym} RACE GATE] {other_sym} already in trade; {sym} blocked.")
                 return False
 
-        if require_dual and inst in ("BOTH", "PARALLEL_FIRST_TRIGGERED"):
+        if require_dual and inst in ("BOTH", "PARALLEL_FIRST_TRIGGERED", "SENSEX", "NIFTY", "SENSEX_ONLY", "NIFTY_ONLY"):
             armed = DUAL_CONFLUENCE_STATE["armed"]
             for k in list(armed.keys()):
                 try:
@@ -269,9 +269,22 @@ def _is_realtime_bar(bar_hhmm: str, max_age_mins: int = 3) -> bool:
         return False
 
 
+def _is_execution_allowed_for_symbol(symbol: str) -> bool:
+    inst = str(load_portfolio_config().get("trading_instruments", "BOTH")).strip().upper()
+    sym = symbol.strip().upper()
+    if inst in ("SENSEX", "SENSEX_ONLY"):
+        return sym == "SENSEX"
+    if inst in ("NIFTY", "NIFTY_ONLY"):
+        return sym == "NIFTY"
+    return True
+
+
 def make_entry_handler(symbol: str, lot_size: int):
     def _on_entry(pos: dict) -> None:
         if not is_live_mode():
+            return
+        if not _is_execution_allowed_for_symbol(symbol):
+            logger.info(f"[{symbol}] Dual-confluence shadow leg only (live execution restricted to selected index).")
             return
         if not _is_realtime_bar(str(pos.get("entry_time", ""))):
             logger.info(f"[{symbol}] Skipping live entry on historical replay bar ({pos.get('entry_time')}).")
@@ -337,6 +350,8 @@ def make_entry_handler(symbol: str, lot_size: int):
 def make_exit_handler(symbol: str, lot_size: int):
     def _on_exit(pos: dict, trade_result: dict) -> None:
         if not is_live_mode():
+            return
+        if not _is_execution_allowed_for_symbol(symbol):
             return
         if not _is_realtime_bar(str(trade_result.get("exit_time", ""))):
             logger.info(f"[{symbol}] Skipping live exit on historical replay bar ({trade_result.get('exit_time')}).")
@@ -416,8 +431,9 @@ def strategy_runner_loop(symbol: str) -> None:
                 continue
 
             port_cfg = load_portfolio_config()
-            active_inst = port_cfg.get("trading_instruments", "BOTH")
-            if (sym_upper == "NIFTY" and active_inst == "SENSEX_ONLY") or (sym_upper == "SENSEX" and active_inst == "NIFTY_ONLY"):
+            active_inst = str(port_cfg.get("trading_instruments", "BOTH")).strip().upper()
+            require_dual = bool(port_cfg.get("require_dual_activation", True))
+            if not require_dual and ((sym_upper == "NIFTY" and active_inst in ("SENSEX", "SENSEX_ONLY")) or (sym_upper == "SENSEX" and active_inst in ("NIFTY", "NIFTY_ONLY"))):
                 time.sleep(5)
                 continue
 
