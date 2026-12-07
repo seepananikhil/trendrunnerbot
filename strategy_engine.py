@@ -42,6 +42,7 @@ import pandas as pd
 
 from apex_duo_rules import (
     evaluate_bo_candle,
+    evaluate_slow_vix_put_candle,
     check_initial_sl,
     is_ema20_armed,
     check_ema20_cross,
@@ -289,7 +290,7 @@ class TrendRunnerPaperEngine:
         reentry_req_color: bool = False,
         body_conviction_th: float = 0.80,
         body_standard_th: float = 0.70,
-        reentry_cooloff_bars: int = 20,
+        reentry_cooloff_bars: int = 30,
         call_cutoff_time: str = "10:45",
         allow_call_reentry: bool = True,
         entry_gate_fn: Optional[Callable[[str, str, str], bool]] = None,
@@ -427,6 +428,7 @@ class TrendRunnerPaperEngine:
         self.dyn_or_high: float = 0.0
         self.dyn_or_low: float = 999999.0
         self.bars_since_last_exit: int = 999
+        self.slow_vix_put_done: bool = False
         self.has_tested_or_high: bool = False
         self.has_tested_or_low: bool = False
 
@@ -492,6 +494,7 @@ class TrendRunnerPaperEngine:
             self.last_day_processed = day_str
             self.current_5m_bar = None
             self.ema20_5m = None
+            self.slow_vix_put_done = False
 
         try:
             minute = int(t_str.split(":")[1])
@@ -764,41 +767,49 @@ class TrendRunnerPaperEngine:
                 vix_lvl = c_lvl
             if vix_sma20 <= 0.0:
                 vix_sma20 = c_sma
-        if is_vix_crush_regime(vix_lvl, vix_sma20):
-            return None
+        in_vix_crush = is_vix_crush_regime(vix_lvl, vix_sma20)
 
         trade_num = self.trades_today + 1
         sig = None
         stage_name = "MORNING_TREND"
 
         if trade_num == 1:
-            # Midday Chop Blackout: No new entries between 11:00 AM and 11:59 AM
-            if "11:00" <= t_str < "12:00":
-                return None
+            # Midday Chop Blackout (11:00–11:59) and VIX-Crush Guard apply to standard T1/VIX-Trap setups
+            if (not in_vix_crush) and not ("11:00" <= t_str < "12:00"):
+                # --- SETUP 1: Trend Runner ORB Breakout (T1 Priority) ---
+                if self.enable_trend_runner and ("09:30" <= t_str <= "13:00"):
+                    if or_range >= 30.0:
+                        bo_side = evaluate_bo_candle(
+                            self.symbol, o, h, l, c, vix_chg, t_str, self.dyn_or_high, self.dyn_or_low, vwap=vwap, trade_num=1
+                        )
+                        if bo_side == "CALL":
+                            sig = "LONG"
+                            stage_name = "STAGE1_TREND"
+                        elif bo_side == "PUT":
+                            sig = "SHORT"
+                            stage_name = "STAGE1_TREND"
 
-            # --- SETUP 1: Trend Runner ORB Breakout (T1 Priority) ---
-            if self.enable_trend_runner and ("09:30" <= t_str <= "13:00"):
-                if or_range >= 30.0:
-                    bo_side = evaluate_bo_candle(
-                        self.symbol, o, h, l, c, vix_chg, t_str, self.dyn_or_high, self.dyn_or_low, vwap=vwap, trade_num=1
-                    )
-                    if bo_side == "CALL":
-                        sig = "LONG"
-                        stage_name = "STAGE1_TREND"
-                    elif bo_side == "PUT":
+                # --- SETUP 2: VIX Trap (if Trend Runner hasn't fired; max 1 setup/day when max_trades_per_day=1) ---
+                if sig is None and self.enable_vix_trap and ("09:30" <= t_str <= REENTRY_CUTOFF_TIME):
+                    if (vix_chg >= 2.0) and self.has_tested_or_high and (c < o) and (c < vwap) and (c < or_high):
                         sig = "SHORT"
-                        stage_name = "STAGE1_TREND"
+                        stage_name = "VIX_TRAP"
+                    elif (vix_chg <= -2.0) and self.has_tested_or_low and (c > o) and (c > vwap) and (c > or_low):
+                        sig = "LONG"
+                        stage_name = "VIX_TRAP"
 
-            # --- SETUP 2: VIX Trap (if Trend Runner hasn't fired; max 1 setup/day when max_trades_per_day=1) ---
-            if sig is None and self.enable_vix_trap and ("09:30" <= t_str <= REENTRY_CUTOFF_TIME):
-                if (vix_chg >= 2.0) and self.has_tested_or_high and (c < o) and (c < vwap) and (c < or_high):
+            # --- SETUP 3: Slow-VIX PUT (10:15–12:30, allowed even during 11:00–11:59 & VIX-Crush days) ---
+            if sig is None and self.enable_trend_runner and (not self.slow_vix_put_done):
+                sv_side = evaluate_slow_vix_put_candle(
+                    self.symbol, o, h, l, c, vix_chg, t_str, self.dyn_or_low, vwap, self.last_1m_ema200
+                )
+                if sv_side == "PUT":
                     sig = "SHORT"
-                    stage_name = "VIX_TRAP"
-                elif (vix_chg <= -2.0) and self.has_tested_or_low and (c > o) and (c > vwap) and (c > or_low):
-                    sig = "LONG"
-                    stage_name = "VIX_TRAP"
+                    stage_name = "SLOW_VIX_PUT"
 
         elif trade_num == 2 and self.reentry:
+            if in_vix_crush:
+                return None
             # --- SETUP 2: VIX Trap Reverse-After-TR-SL (only if Trade 1 stopped out) ---
             if self.enable_vix_trap and self.last_trade_pnl < 0 and ("09:30" <= t_str <= REENTRY_CUTOFF_TIME):
                 if (vix_chg >= 2.0) and self.has_tested_or_high and (c < o) and (c < vwap) and (c < or_high):
@@ -965,6 +976,8 @@ class TrendRunnerPaperEngine:
                     primary_entry_px=opt_entry_px,
                 ),
             }
+            if stage_name == "SLOW_VIX_PUT":
+                self.slow_vix_put_done = True
 
             if self.on_entry_fn:
                 try:

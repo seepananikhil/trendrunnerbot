@@ -21,14 +21,14 @@
   "nifty_settings": {
     "initial_sl_pts": 55.0,
     "call_cutoff_time": "10:45",
-    "reentry_cooloff_bars": 20,
+    "reentry_cooloff_bars": 30,
     "vix_th": 1.8,
     "vix_call_th": 1.8
   },
   "sensex_settings": {
     "initial_sl_pts": 220.0,
     "call_cutoff_time": "10:45",
-    "reentry_cooloff_bars": 20,
+    "reentry_cooloff_bars": 30,
     "vix_th": 1.8,
     "vix_call_th": 1.8
   }
