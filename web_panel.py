@@ -637,6 +637,21 @@ def _read_today_trades() -> list[dict]:
                     if k in seen:
                         continue
                     seen.add(k)
+                    exit_t = str(r.get("exit") or r.get("exit_time") or "").strip()
+                    entry_t = str(r.get("entry") or r.get("entry_time") or "").strip()
+                    r["entry"] = entry_t
+                    r["exit"] = exit_t
+                    r["is_open"] = False if exit_t else True
+                    r["spot_at_entry"] = r.get("spot_at_entry") or r.get("entry_price") or 0
+                    r["nifty_in"] = r.get("nifty_in") or r.get("entry_price") or 0
+                    r["nifty_out"] = r.get("nifty_out") or r.get("exit_price") or 0
+                    r["buy_price"] = r.get("buy_price") or r.get("option_entry_price") or r.get("entry_price") or 0
+                    r["sell_price"] = r.get("sell_price") or r.get("option_exit_price") or r.get("exit_price") or 0
+                    r["pnl_rs"] = r.get("pnl_rs") or r.get("pnl_rupees") or 0
+                    r["net_rs"] = r.get("net_rs") or r.get("pnl_rupees") or 0
+                    r["nifty_points"] = r.get("nifty_points") or r.get("pnl_points") or 0
+                    r["mode"] = r.get("mode") or ("PAPER" if "paper" in trades_csv.name.lower() else "LIVE")
+                    r["trigger_label"] = r.get("trigger_label") or r.get("stage") or "Trend Runner"
                     rows.append(r)
         except Exception:
             pass
