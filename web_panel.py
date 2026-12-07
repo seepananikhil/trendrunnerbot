@@ -618,6 +618,47 @@ def _read_recent_logs(limit: int = 60) -> list[str]:
         return []
 
 
+def _format_open_broker_trades() -> list[dict]:
+    """Format open Kotak Neo positions from _BROKER_CACHE for /api/trades & /live."""
+    today_s = datetime.now(IST).strftime("%Y-%m-%d")
+    out: list[dict] = []
+    for p in (_BROKER_CACHE.get("positions") or []):
+        net_qty = int(p.get("net_qty") or 0)
+        if net_qty == 0:
+            continue
+        sym = str(p.get("symbol") or "").strip()
+        if not sym:
+            continue
+        avg_px = float(p.get("buy_avg") or p.get("average_price") or 0.0) if net_qty > 0 else float(p.get("sell_avg") or p.get("average_price") or 0.0)
+        ltp_px = float(p.get("ltp") or p.get("last_price") or avg_px or 0.0)
+        unr = float(p.get("unrealized_pnl") if p.get("unrealized_pnl") is not None else (p.get("pnl") or 0.0))
+        pts = round((ltp_px - avg_px) if net_qty > 0 else (avg_px - ltp_px), 2) if avg_px > 0 and ltp_px > 0 else 0.0
+        mon = _SCALP_MONITORS.get(sym) or {}
+        out.append({
+            "date": today_s,
+            "symbol": sym,
+            "option": sym,
+            "option_symbol": sym,
+            "side": "BUY" if net_qty > 0 else "SELL",
+            "mode": "LIVE",
+            "strategy": "kotak_live",
+            "trigger_label": "Kotak Live",
+            "is_open": True,
+            "entry": mon.get("entry_time") or datetime.now(IST).strftime("%H:%M"),
+            "exit": "",
+            "exit_reason": "open",
+            "qty": abs(net_qty),
+            "buy_price": round(avg_px, 2),
+            "sell_price": round(ltp_px, 2),
+            "option_pnl_rs": round(unr, 2),
+            "pnl_rs": round(unr, 2),
+            "pnl_points": pts,
+            "tp_pts": mon.get("tp_pts", 0),
+            "tl_pts": mon.get("tl_pts", 0),
+        })
+    return out
+
+
 def _read_today_trades() -> list[dict]:
     candidates = [
         (ROOT / "data" / "performance" / "trend_runner_paper_trades.csv", "NIFTY"),
@@ -1382,9 +1423,10 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if parsed_path == "/api/trades":
+            open_b = _format_open_broker_trades()
             b_trades = list(_BROKER_CACHE.get("broker_trades") or [])
             c_trades = _read_today_trades()
-            self._send_json(200, b_trades + c_trades)
+            self._send_json(200, open_b + b_trades + c_trades)
             return
 
         if parsed_path == "/api/settings":
