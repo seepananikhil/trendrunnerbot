@@ -258,7 +258,7 @@ def _scalp_sl_tp_watcher_loop(stop_event: Optional[threading.Event] = None) -> N
 _EXPIRY_CACHE: dict[str, tuple[float, list[str]]] = {}
 
 
-def _get_available_expiries(symbol: str, atm_strike: Optional[int] = None) -> list[str]:
+def _get_available_expiries(symbol: str, atm_strike: Optional[int] = None, allow_rest: bool = True) -> list[str]:
     sym = symbol.strip().upper()
     now_ts = time.time()
     cached = _EXPIRY_CACHE.get(sym)
@@ -268,8 +268,8 @@ def _get_available_expiries(symbol: str, atm_strike: Optional[int] = None) -> li
     now_ist = datetime.now(IST)
     min_date = now_ist.date() + timedelta(days=1) if (now_ist.hour > 15 or (now_ist.hour == 15 and now_ist.minute >= 30)) else now_ist.date()
     expiries: set[datetime] = set()
-    tok = kotak_token_status(auto_login=False)
-    client = get_kotak_client() if tok.get("valid") else None
+    tok = kotak_token_status(auto_login=False) if allow_rest else {"valid": False}
+    client = get_kotak_client() if (allow_rest and tok.get("valid")) else None
     if client:
         try:
             exch_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
@@ -313,6 +313,15 @@ def _get_available_expiries(symbol: str, atm_strike: Optional[int] = None) -> li
 
 _DAY_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _MANUAL_QUOTE_CACHE: dict[tuple[str, int, str], tuple[float, dict]] = {}
+_QUOTE_HTTP_POOL = None
+
+
+def _get_quote_http_pool():
+    global _QUOTE_HTTP_POOL
+    if _QUOTE_HTTP_POOL is None:
+        import concurrent.futures
+        _QUOTE_HTTP_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="quote_http")
+    return _QUOTE_HTTP_POOL
 
 
 def _read_day_candles(symbol: str, date_str: str) -> dict:
@@ -1473,7 +1482,9 @@ class PanelHandler(BaseHTTPRequestHandler):
             atm = int(round(spot / step) * step)
             strikes = [atm + i * step for i in range(-15, 16)]
             lot_sz = 20 if sym == "SENSEX" else 65
-            exps = [{"expiry": e, "lot_size": lot_sz, "strikes": strikes} for e in _get_available_expiries(sym, atm_strike=atm)]
+            exps = [{"expiry": e, "lot_size": lot_sz, "strikes": strikes} for e in _get_available_expiries(sym, atm_strike=atm, allow_rest=False)]
+            if sym not in _EXPIRY_CACHE:
+                threading.Thread(target=_get_available_expiries, args=(sym, atm, True), daemon=True).start()
             self._send_json(200, {"ok": True, "symbol": sym, "spot": spot, "atm": atm, "expiries": exps})
             return
 
@@ -1491,7 +1502,14 @@ class PanelHandler(BaseHTTPRequestHandler):
             if q_cached and (q_now - q_cached[0]) < 0.4:
                 self._send_json(200, q_cached[1])
                 return
-            ce_q, pe_q = get_live_option_pair_ltp(sym, strike, expiry_date=expiry, bypass_cache=False, allow_reconnect=False)
+            ce_q, pe_q = None, None
+            try:
+                fut = _get_quote_http_pool().submit(get_live_option_pair_ltp, sym, strike, expiry, False, False)
+                ce_q, pe_q = fut.result(timeout=2.5)
+            except Exception:
+                if q_cached:
+                    self._send_json(200, q_cached[1])
+                    return
             payload = {
                 "ok": bool(ce_q or pe_q),
                 "symbol": sym,
@@ -2112,6 +2130,7 @@ def start_web_panel(
 
     port = int(os.getenv("WEB_PANEL_PORT", "8080") or 8080)
     ThreadingHTTPServer.allow_reuse_address = True
+    ThreadingHTTPServer.request_queue_size = 64
     server = ThreadingHTTPServer(("0.0.0.0", port), PanelHandler)
     server.daemon_threads = True
     server.timeout = 1.0

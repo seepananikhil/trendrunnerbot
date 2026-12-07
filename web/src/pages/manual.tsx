@@ -440,7 +440,7 @@ export function ManualTradingPage() {
       activeController?.abort()
       const controller = new AbortController()
       activeController = controller
-      const abortTimer = setTimeout(() => controller.abort(), 8000)
+      const abortTimer = setTimeout(() => controller.abort(), 3500)
       try {
         const expParam = currentExpiry ? `&expiry=${encodeURIComponent(currentExpiry)}` : ""
         const res = await fetch(`/api/manual-quote?symbol=${indexSymbol}&strike=${strike}&pair=1${expParam}`, {
@@ -485,7 +485,7 @@ export function ManualTradingPage() {
         if (!cancelled) {
           setQuoteLoading(false)
           if (isMarketOpen) {
-            timer = setTimeout(() => void loadQuotes(), 800)
+            timer = setTimeout(() => void loadQuotes(), 1200)
           }
         }
       }
