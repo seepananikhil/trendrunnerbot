@@ -805,14 +805,25 @@ def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[lis
                         "date": datetime.now(IST).strftime("%Y-%m-%d"),
                         "symbol": sym,
                         "option": sym,
+                        "option_symbol": sym,
                         "side": side_lbl,
+                        "mode": "LIVE",
+                        "strategy": "kotak_live",
+                        "trigger_label": "Kotak Live",
+                        "is_open": False,
+                        "entry": b["time"],
+                        "exit": tm,
                         "entry_time": b["time"],
                         "exit_time": tm,
                         "entry_price": round(b["price"], 2),
                         "exit_price": round(prc, 2),
+                        "buy_price": round(b["price"], 2),
+                        "sell_price": round(prc, 2),
                         "qty": mq,
                         "pnl_points": pts,
                         "pnl_rupees": pnl_rs,
+                        "pnl_rs": pnl_rs,
+                        "net_rs": pnl_rs,
                         "exit_reason": "KOTAK_LIVE",
                     })
                     b["qty"] -= mq
@@ -1368,7 +1379,9 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if parsed_path == "/api/trades":
-            self._send_json(200, _read_today_trades())
+            b_trades = list(_BROKER_CACHE.get("broker_trades") or [])
+            c_trades = _read_today_trades()
+            self._send_json(200, b_trades + c_trades)
             return
 
         if parsed_path == "/api/settings":
