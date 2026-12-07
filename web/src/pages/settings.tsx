@@ -348,24 +348,24 @@ export function SettingsPage() {
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Per-Lot SL (₹) [₹600–900]</Label>
+                  <Label>Per-Lot SL (₹, 0 = Off)</Label>
                   <Input
                     type="number"
                     min={0}
                     step={50}
                     disabled={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false"}
-                    value={env.PER_TRADE_LOSS_LIMIT || "750"}
+                    value={env.PER_TRADE_LOSS_LIMIT ?? "750"}
                     onChange={(e) => setEnv({ ...env, PER_TRADE_LOSS_LIMIT: e.target.value })}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Per-Lot SL (%) [-8 to -10%]</Label>
+                  <Label>Per-Lot SL (%, 0 = Off)</Label>
                   <Input
                     type="number"
                     min={0}
                     step={1}
                     disabled={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false"}
-                    value={env.PER_TRADE_LOSS_PCT || "10"}
+                    value={env.PER_TRADE_LOSS_PCT ?? "0"}
                     onChange={(e) => setEnv({ ...env, PER_TRADE_LOSS_PCT: e.target.value })}
                   />
                 </div>
@@ -432,22 +432,22 @@ export function SettingsPage() {
               {String(env.PER_TRADE_TARGET_AUTO || "false").toLowerCase() === "true" ? (
                 <>
                   <div className="space-y-1.5">
-                    <Label>Per-Lot Target (₹) [₹1200–1500]</Label>
+                    <Label>Per-Lot Target (₹, 0 = Off)</Label>
                     <Input
                       type="number"
                       min={0}
                       step={50}
-                      value={env.PER_TRADE_TARGET_LIMIT || "1350"}
+                      value={env.PER_TRADE_TARGET_LIMIT ?? "1350"}
                       onChange={(e) => setEnv({ ...env, PER_TRADE_TARGET_LIMIT: e.target.value })}
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Per-Lot Target (%) [15–18%]</Label>
+                    <Label>Per-Lot Target (%, 0 = Off)</Label>
                     <Input
                       type="number"
                       min={0}
                       step={1}
-                      value={env.PER_TRADE_TARGET_PCT || "16"}
+                      value={env.PER_TRADE_TARGET_PCT ?? "16"}
                       onChange={(e) => setEnv({ ...env, PER_TRADE_TARGET_PCT: e.target.value })}
                     />
                   </div>

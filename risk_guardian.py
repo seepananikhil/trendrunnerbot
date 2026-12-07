@@ -430,10 +430,10 @@ def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]
     book_tp = cfg.get("per_trade_target_auto", False)
     if not cut_sl and not book_tp:
         return []
-    base_loss_rs = float(cfg.get("per_trade_loss_limit", 750.0) or 750.0)
-    max_loss_pct = float(cfg.get("per_trade_loss_pct", 10.0) or 10.0)
-    base_tp_rs = float(cfg.get("per_trade_target_limit", 1350.0) or 1350.0)
-    max_tp_pct = float(cfg.get("per_trade_target_pct", 16.0) or 16.0)
+    base_loss_rs = float(cfg.get("per_trade_loss_limit", 750.0) if cfg.get("per_trade_loss_limit") is not None else 750.0)
+    max_loss_pct = float(cfg.get("per_trade_loss_pct", 0.0) if cfg.get("per_trade_loss_pct") is not None else 0.0)
+    base_tp_rs = float(cfg.get("per_trade_target_limit", 1350.0) if cfg.get("per_trade_target_limit") is not None else 1350.0)
+    max_tp_pct = float(cfg.get("per_trade_target_pct", 16.0) if cfg.get("per_trade_target_pct") is not None else 16.0)
     now = time.time()
     cuts: list[dict] = []
 
