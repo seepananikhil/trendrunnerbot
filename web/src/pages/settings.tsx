@@ -372,26 +372,14 @@ export function SettingsPage() {
               </div>
 
               <div className="border-t border-border/50 pt-4 space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label>Lot Cap Auto-Trim</Label>
-                    <select
-                      value={String(env.LOT_CAP_ENABLED || "true").toLowerCase() === "false" ? "false" : "true"}
-                      onChange={(e) => setEnv({ ...env, LOT_CAP_ENABLED: e.target.value })}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
-                    >
-                      <option value="true">Auto-Trim Excess Lots (On)</option>
-                      <option value="false">Disabled (Off)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Capital Per 1 Lot (₹)</Label>
+                    <Label>Capital Per 1 Lot (₹, 0 = Off)</Label>
                     <Input
                       type="number"
-                      min={1000}
+                      min={0}
                       step={1000}
-                      disabled={String(env.LOT_CAP_ENABLED || "true").toLowerCase() === "false"}
-                      value={env.CAPITAL_PER_LOT || "25000"}
+                      value={env.CAPITAL_PER_LOT ?? "25000"}
                       onChange={(e) => setEnv({ ...env, CAPITAL_PER_LOT: e.target.value })}
                     />
                   </div>
@@ -401,18 +389,25 @@ export function SettingsPage() {
                       type="number"
                       min={0}
                       step={1}
-                      disabled={String(env.LOT_CAP_ENABLED || "true").toLowerCase() === "false"}
-                      value={env.MAX_LOTS_CAP || "0"}
+                      value={env.MAX_LOTS_CAP ?? "0"}
                       onChange={(e) => setEnv({ ...env, MAX_LOTS_CAP: e.target.value })}
                     />
                   </div>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Allows <strong>1 lot per ₹{Number(env.CAPITAL_PER_LOT || 25000).toLocaleString("en-IN")}</strong> capital (min 1 lot).
-                  {Number(env.MAX_LOTS_CAP || 0) > 0
-                    ? ` Capped at ${env.MAX_LOTS_CAP} lot(s) max.`
-                    : " Example: ₹15k–₹49k = 1 lot max, ₹50k = 2 lots max."}
-                  {" "}Any extra open lots are squared off automatically.
+                  {Number(env.CAPITAL_PER_LOT ?? 25000) <= 0 && Number(env.MAX_LOTS_CAP ?? 0) <= 0
+                    ? "Lot Cap Auto-Trim is Off (0) — no excess lots will be squared off."
+                    : (
+                      <>
+                        {Number(env.CAPITAL_PER_LOT ?? 25000) > 0
+                          ? <>Allows <strong>1 lot per ₹{Number(env.CAPITAL_PER_LOT ?? 25000).toLocaleString("en-IN")}</strong> capital (min 1 lot).</>
+                          : <>Hard lot cap active.</>}
+                        {Number(env.MAX_LOTS_CAP ?? 0) > 0
+                          ? ` Capped at ${env.MAX_LOTS_CAP} lot(s) max.`
+                          : " Example: ₹15k–₹49k = 1 lot max, ₹50k = 2 lots max."}
+                        {" "}Excess open lots are squared off automatically. Set both to <strong>0</strong> to disable.
+                      </>
+                    )}
                 </p>
               </div>
             </CardContent>

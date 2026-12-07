@@ -65,7 +65,8 @@ def get_guardian_config() -> dict:
     except ValueError:
         per_trade_loss_pct = 0.0
     try:
-        capital_per_lot = max(1000.0, float(os.getenv("CAPITAL_PER_LOT", "25000.0") or 25000.0))
+        raw_cpl = os.getenv("CAPITAL_PER_LOT", "").strip()
+        capital_per_lot = max(0.0, float(raw_cpl if raw_cpl != "" else "25000.0"))
     except ValueError:
         capital_per_lot = 25000.0
     try:
@@ -105,17 +106,19 @@ def get_guardian_config() -> dict:
 
 
 def get_max_allowed_lots(capital: float | None = None) -> tuple[int, float, float]:
-    """Return (max_lots, effective_capital, capital_per_lot) using 1 lot per ₹25,000 rule."""
+    """Return (max_lots, effective_capital, capital_per_lot) using 1 lot per ₹25,000 rule (0 = disabled)."""
     cfg = get_guardian_config()
-    step = float(cfg.get("capital_per_lot") or 25000.0)
+    step = float(cfg.get("capital_per_lot") or 0.0)
+    hard_cap = int(cfg.get("max_lots_cap") or 0)
     cap_env = 0.0
     try:
         cap_env = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
     except ValueError:
         cap_env = 25000.0
     eff_cap = float(capital) if (capital is not None and capital > 0) else max(25000.0, cap_env)
-    max_lots = max(1, int(eff_cap // step))
-    hard_cap = int(cfg.get("max_lots_cap") or 0)
+    if step <= 0.0 and hard_cap <= 0:
+        return 0, round(eff_cap, 2), 0.0
+    max_lots = max(1, int(eff_cap // step)) if step > 0.0 else hard_cap
     if hard_cap > 0:
         max_lots = min(max_lots, hard_cap)
     return max_lots, round(eff_cap, 2), step
@@ -133,6 +136,8 @@ def validate_order_risk(
         return False, "Trading halted: Risk Guardian daily loss lock is active today."
 
     max_lots, eff_cap, step = get_max_allowed_lots(available_capital)
+    if max_lots <= 0:
+        return True, "OK"
     open_lots = 0.0
     for p in (open_positions or []):
         qty = abs(int(p.get("net_qty") or 0))
@@ -509,6 +514,8 @@ def enforce_lot_cap(open_positions: list[dict], cfg: dict, capital: float | None
         return []
     eff_in = capital if (capital is not None and capital > 0) else _get_today_opening_balance()
     max_lots, eff_cap, step = get_max_allowed_lots(eff_in)
+    if max_lots <= 0:
+        return []
     parsed: list[tuple[dict, str, int, int, float]] = []
     total_lots = 0.0
     for p in open_positions:
