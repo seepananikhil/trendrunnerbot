@@ -634,7 +634,14 @@ export function LivePage() {
   // Polling feeds: All strategy and broker positions (strictly for today)
   const liveTradesPoll = usePoll<OptionTrade[]>(today ? `/api/trades?date=${today}` : "/api/trades", 2500)
 
-  const [tradeModeFilter, setTradeModeFilter] = useState<"LIVE" | "PAPER">("LIVE")
+  const [tradeModeFilter, setTradeModeFilter] = useState<"LIVE" | "PAPER">("PAPER")
+  const modeFilterInit = useRef(false)
+  useEffect(() => {
+    if (!modeFilterInit.current && status?.mode) {
+      modeFilterInit.current = true
+      setTradeModeFilter(String(status.mode).toUpperCase() === "LIVE" ? "LIVE" : "PAPER")
+    }
+  }, [status?.mode])
 
   const lastKnownTradesRef = useRef<OptionTrade[]>([])
   const tradesList = useMemo(() => {
