@@ -48,9 +48,37 @@ interface PerfResp extends SeriesStats {
   paper?: SeriesStats
 }
 
+interface PaperVariantSummary {
+  variant: string
+  trades: number
+  wins: number
+  total_pnl_rs: number
+  total_pts: number
+}
+
+interface PaperVariantRow {
+  date?: string
+  symbol?: string
+  side?: string
+  entry_time?: string
+  exit_time?: string
+  exit_reason?: string
+  variant?: string
+  option_symbol?: string
+  entry_price?: string | number
+  exit_price?: string | number
+  pnl_points?: string | number
+  pnl_rupees?: string | number
+}
+
 interface StateResp {
   mtm_pnl?: number
+  env?: { TRADING_MODE?: string }
   trades?: TradeRow[]
+  paper_comparison?: {
+    summary?: PaperVariantSummary[]
+    rows?: PaperVariantRow[]
+  }
   api_orders?: Array<{
     time?: string
     symbol?: string
@@ -67,7 +95,8 @@ export function PaperPage() {
   const [state, setState] = useState<StateResp | null>(null)
   const [perf, setPerf] = useState<PerfResp | null>(null)
   const [loading, setLoading] = useState(true)
-  const [modeTab, setModeTab] = useState<"real" | "paper">("real")
+  const [modeTab, setModeTab] = useState<"real" | "paper">("paper")
+  const modeInitialized = useRef(false)
   const capChartRef = useRef<HTMLDivElement | null>(null)
   const payoffChartRef = useRef<HTMLDivElement | null>(null)
 
@@ -79,6 +108,11 @@ export function PaperPage() {
       ])
       setState(stData)
       setPerf(pfData)
+      if (!modeInitialized.current) {
+        modeInitialized.current = true
+        const isLive = String(stData?.env?.TRADING_MODE ?? "paper").toLowerCase() === "live"
+        setModeTab(isLive ? "real" : "paper")
+      }
     } catch {
       toast.error("Failed to fetch performance data")
     } finally {
@@ -323,6 +357,78 @@ export function PaperPage() {
                 })}
               </tbody>
             </table>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* 4-WAY PAPER COMPARISON (ATM / OTM -300 / OTM +300 / FUT) */}
+      <Card>
+        <CardHeader className="py-2.5 px-4 border-b border-border/60">
+          <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center justify-between gap-2">
+            <span>Live Paper 4-Way Comparison (ATM · OTM -300 · OTM +300 · FUT)</span>
+            <span className="text-[10px] font-mono text-muted-foreground">
+              Mode: {(state?.env?.TRADING_MODE ?? "paper").toUpperCase()}
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-3 space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {(state?.paper_comparison?.summary ?? [
+              { variant: "ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+              { variant: "OTM -300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+              { variant: "OTM +300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+              { variant: "FUT", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+            ]).map((item) => {
+              const wr = item.trades > 0 ? Math.round((item.wins / item.trades) * 100) : 0
+              return (
+                <div key={item.variant} className="rounded-lg border border-border/60 bg-muted/20 p-2.5 font-mono">
+                  <div className="text-[11px] font-bold text-muted-foreground">{item.variant}</div>
+                  <div className={cn("text-base font-black", item.total_pnl_rs >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                    {item.total_pnl_rs >= 0 ? "+" : "-"}₹{Math.abs(Math.round(item.total_pnl_rs)).toLocaleString("en-IN")}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {item.trades}T · {wr}% WR · {item.total_pts >= 0 ? "+" : ""}{item.total_pts.toFixed(1)} pts
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {(state?.paper_comparison?.rows?.length ?? 0) > 0 && (
+            <div className="overflow-x-auto max-h-[220px]">
+              <table className="w-full text-[11px] font-mono">
+                <thead className="bg-muted/40 text-muted-foreground border-b border-border/50">
+                  <tr>
+                    <th className="text-left px-2 py-1.5">Date / Time</th>
+                    <th className="text-left px-2 py-1.5">Index</th>
+                    <th className="text-left px-2 py-1.5">Variant</th>
+                    <th className="text-left px-2 py-1.5">Contract</th>
+                    <th className="text-right px-2 py-1.5">Entry → Exit</th>
+                    <th className="text-right px-2 py-1.5">Pts</th>
+                    <th className="text-right px-2 py-1.5">P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(state?.paper_comparison?.rows ?? []).slice().reverse().slice(0, 24).map((r, idx) => {
+                    const pnl = Number(r.pnl_rupees ?? 0)
+                    const hasPnl = String(r.pnl_rupees ?? "").trim() !== ""
+                    return (
+                      <tr key={idx} className="border-b border-border/30">
+                        <td className="px-2 py-1 text-muted-foreground">{r.date} {r.entry_time}→{r.exit_time}</td>
+                        <td className="px-2 py-1 font-bold">{r.symbol} {r.side}</td>
+                        <td className="px-2 py-1 font-bold text-sky-400">{r.variant}</td>
+                        <td className="px-2 py-1">{r.option_symbol}</td>
+                        <td className="px-2 py-1 text-right">{r.entry_price || "—"} → {r.exit_price || "—"}</td>
+                        <td className="px-2 py-1 text-right">{r.pnl_points !== "" && r.pnl_points !== undefined ? Number(r.pnl_points).toFixed(1) : "—"}</td>
+                        <td className={cn("px-2 py-1 text-right font-bold", !hasPnl ? "text-muted-foreground" : pnl >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                          {!hasPnl ? "N/A" : `${pnl >= 0 ? "+" : "-"}₹${Math.abs(Math.round(pnl)).toLocaleString("en-IN")}`}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </CardContent>
       </Card>

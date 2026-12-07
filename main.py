@@ -489,6 +489,7 @@ def strategy_runner_loop(symbol: str) -> None:
                     on_entry_fn=make_entry_handler(sym_upper, lot_size),
                     on_exit_fn=make_exit_handler(sym_upper, lot_size),
                     live_trading=is_live_mode(),
+                    track_paper_variants=(not is_live_mode()),
                 )
                 engine.current_day_str = cur_day
                 engine.account_capital = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)

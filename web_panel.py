@@ -617,22 +617,77 @@ def _read_recent_logs(limit: int = 60) -> list[str]:
 
 def _read_today_trades() -> list[dict]:
     candidates = [
-        ROOT / "data" / "performance" / "trend_runner_trades.csv",
-        ROOT / "paper" / "performance" / "trend_runner_trades.csv",
+        (ROOT / "data" / "performance" / "trend_runner_paper_trades.csv", "NIFTY"),
+        (ROOT / "data" / "performance" / "trend_runner_sensex_paper_trades.csv", "SENSEX"),
+        (ROOT / "data" / "performance" / "trend_runner_trades.csv", ""),
+        (ROOT / "paper" / "performance" / "trend_runner_trades.csv", ""),
     ]
     today_s = datetime.now(IST).strftime("%Y-%m-%d")
     rows = []
-    for trades_csv in candidates:
+    seen: set[tuple] = set()
+    for trades_csv, default_sym in candidates:
         if not trades_csv.exists():
             continue
         try:
             with trades_csv.open("r", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
+                    if default_sym and not r.get("symbol"):
+                        r["symbol"] = default_sym
+                    k = (r.get("date"), r.get("symbol"), r.get("entry_time"), r.get("side"), r.get("option"))
+                    if k in seen:
+                        continue
+                    seen.add(k)
                     rows.append(r)
         except Exception:
             pass
     today_rows = [r for r in rows if str(r.get("date", "")).strip() == today_s]
     return today_rows[-30:] if today_rows else rows[-20:]
+
+
+def _read_paper_comparison() -> dict:
+    """Read 4-way paper strike comparison (ATM, OTM -300, OTM +300, FUT) and compute totals."""
+    candidates = [
+        ROOT / "data" / "performance" / "paper_strike_comparison.csv",
+        ROOT / "data" / "live" / "paper_strike_comparison.csv",
+    ]
+    rows: list[dict] = []
+    seen: set[tuple] = set()
+    for p in candidates:
+        if not p.exists():
+            continue
+        try:
+            with p.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    k = (r.get("date"), r.get("symbol"), r.get("entry_time"), r.get("side"), r.get("variant"))
+                    if k in seen:
+                        continue
+                    seen.add(k)
+                    rows.append(r)
+        except Exception:
+            pass
+
+    summary: dict[str, dict] = {
+        v: {"variant": v, "trades": 0, "wins": 0, "total_pnl_rs": 0.0, "total_pts": 0.0}
+        for v in ("ATM", "OTM -300", "OTM +300", "FUT")
+    }
+    for r in rows:
+        v = str(r.get("variant") or "").strip()
+        if v not in summary:
+            continue
+        try:
+            pnl_rs = float(r.get("pnl_rupees") or 0.0) if str(r.get("pnl_rupees") or "").strip() != "" else None
+            pnl_pts = float(r.get("pnl_points") or 0.0) if str(r.get("pnl_points") or "").strip() != "" else None
+        except Exception:
+            pnl_rs, pnl_pts = None, None
+        if pnl_rs is not None:
+            summary[v]["trades"] += 1
+            if pnl_rs > 0:
+                summary[v]["wins"] += 1
+            summary[v]["total_pnl_rs"] = round(summary[v]["total_pnl_rs"] + pnl_rs, 2)
+        if pnl_pts is not None:
+            summary[v]["total_pts"] = round(summary[v]["total_pts"] + pnl_pts, 2)
+
+    return {"rows": rows[-80:], "summary": list(summary.values())}
 
 
 def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -831,7 +886,14 @@ def _read_calendar_performance(month_str: str) -> dict:
         return daily_map
 
     real_daily = _collect_daily_csv(ROOT / "data" / "performance" / "trend_runner_trades.csv")
-    paper_daily = _collect_daily_csv(ROOT / "paper" / "performance" / "trend_runner_trades.csv")
+    paper_daily: dict[str, float] = {}
+    for p_csv in (
+        ROOT / "data" / "performance" / "trend_runner_paper_trades.csv",
+        ROOT / "data" / "performance" / "trend_runner_sensex_paper_trades.csv",
+        ROOT / "paper" / "performance" / "trend_runner_trades.csv",
+    ):
+        for d_k, v_k in _collect_daily_csv(p_csv).items():
+            paper_daily[d_k] = round(paper_daily.get(d_k, 0.0) + v_k, 2)
 
     acct_rows: dict[str, dict[str, float]] = {}
     acct_csv = ROOT / "data" / "performance" / "daily_account_pnl.csv"
@@ -1125,7 +1187,8 @@ class PanelHandler(BaseHTTPRequestHandler):
             b_trades = list(_BROKER_CACHE.get("broker_trades") or [])
             csv_trades = _read_today_trades()
             csv_orders = _read_today_api_orders()
-            merged_trades = b_trades if b_trades else csv_trades
+            is_paper_mode = str(os.getenv("TRADING_MODE", "paper")).strip().lower() != "live"
+            merged_trades = csv_trades if is_paper_mode else (b_trades if b_trades else csv_trades)
             if b_orders:
                 rejected_sim = [o for o in csv_orders if "REJECTED_SIM" in str(o.get("status", ""))]
                 merged_orders = b_orders + rejected_sim
@@ -1162,6 +1225,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "portfolio": json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {},
                 "quotes": _get_latest_market_quotes(allow_rest=False),
                 "trades": merged_trades,
+                "paper_comparison": _read_paper_comparison(),
                 "api_orders": merged_orders,
                 "telemetry": _TELEMETRY_REF,
                 "dual_gate": {"armed": _DUAL_REF.get("armed", {}), "confirmed": _DUAL_REF.get("confirmed")},
