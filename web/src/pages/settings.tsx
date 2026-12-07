@@ -394,6 +394,69 @@ export function SettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          <Card className="border-amber-500/25">
+            <CardHeader className="py-3 px-4 border-b border-amber-500/15 bg-amber-500/5">
+              <CardTitle className="text-sm font-bold text-amber-500">Lot Cap &amp; Risk Guardian</CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div className="space-y-1.5">
+                <Label>Risk Guardian Master</Label>
+                <select
+                  value={String(env.RISK_GUARDIAN_ENABLED || "true").toLowerCase() === "false" ? "false" : "true"}
+                  onChange={(e) => setEnv({ ...env, RISK_GUARDIAN_ENABLED: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="true">Enabled (Active)</option>
+                  <option value="false">Disabled (Off)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Daily Loss Auto-Close</Label>
+                <select
+                  value={String(env.RISK_GUARDIAN_AUTO_CLOSE || "true").toLowerCase() === "false" ? "false" : "true"}
+                  onChange={(e) => setEnv({ ...env, RISK_GUARDIAN_AUTO_CLOSE: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="true">Auto Square-Off (On)</option>
+                  <option value="false">Alert Only (Off)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Lot Cap Auto-Trim</Label>
+                <select
+                  value={String(env.LOT_CAP_ENABLED || "true").toLowerCase() === "false" ? "false" : "true"}
+                  onChange={(e) => setEnv({ ...env, LOT_CAP_ENABLED: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="true">Auto-Trim Excess Lots (On)</option>
+                  <option value="false">Disabled (Off)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Capital Per Lot (₹)</Label>
+                <Input
+                  type="number"
+                  min={1000}
+                  step={1000}
+                  disabled={String(env.LOT_CAP_ENABLED || "true").toLowerCase() === "false"}
+                  value={env.CAPITAL_PER_LOT || "25000"}
+                  onChange={(e) => setEnv({ ...env, CAPITAL_PER_LOT: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Max Lots Hard Cap (0 = Auto)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  disabled={String(env.LOT_CAP_ENABLED || "true").toLowerCase() === "false"}
+                  value={env.MAX_LOTS_CAP || "0"}
+                  onChange={(e) => setEnv({ ...env, MAX_LOTS_CAP: e.target.value })}
+                />
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 

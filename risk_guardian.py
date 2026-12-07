@@ -47,6 +47,7 @@ def is_market_hours() -> bool:
 def get_guardian_config() -> dict:
     enabled = os.getenv("RISK_GUARDIAN_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
     auto_close = os.getenv("RISK_GUARDIAN_AUTO_CLOSE", "true").strip().lower() in ("1", "true", "yes", "on")
+    lot_cap_enabled = os.getenv("LOT_CAP_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
     per_trade_auto_cut = os.getenv("PER_TRADE_AUTO_CUT", "false").strip().lower() in ("1", "true", "yes", "on")
     per_trade_target_auto = os.getenv("PER_TRADE_TARGET_AUTO", "false").strip().lower() in ("1", "true", "yes", "on")
     try:
@@ -90,6 +91,7 @@ def get_guardian_config() -> dict:
     return {
         "enabled": enabled,
         "auto_close": auto_close,
+        "lot_cap_enabled": lot_cap_enabled,
         "daily_loss_limit": abs(limit),
         "per_trade_auto_cut": per_trade_auto_cut,
         "per_trade_loss_limit": abs(per_trade_loss_limit),
@@ -503,7 +505,7 @@ _LOT_CAP_COOLDOWN: dict[str, float] = {}
 
 def enforce_lot_cap(open_positions: list[dict], cfg: dict, capital: float | None = None) -> list[dict]:
     """Square off excess lots if total open lots exceed max_allowed_lots (even if placed via broker app)."""
-    if not cfg.get("auto_close", True) or not open_positions:
+    if not cfg.get("lot_cap_enabled", True) or not cfg.get("auto_close", True) or not open_positions:
         return []
     eff_in = capital if (capital is not None and capital > 0) else _get_today_opening_balance()
     max_lots, eff_cap, step = get_max_allowed_lots(eff_in)
