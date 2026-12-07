@@ -1057,6 +1057,10 @@ class TrendRunnerPaperEngine:
                     writer.writeheader()
                 writer.writerow(row_dict)
 
+    def _paper_variant_specs(self) -> tuple[tuple[str, int], ...]:
+        offset = 300 if self.symbol == "SENSEX" else 100
+        return (("ATM", 0), (f"OTM -{offset}", -offset), (f"OTM +{offset}", offset))
+
     def _calc_variant_strike(self, spot_px: float, sig: str, otm_offset: int) -> int:
         step_val = 100.0 if self.symbol == "SENSEX" else 50.0
         raw = (spot_px + otm_offset) if sig == "LONG" else (spot_px - otm_offset)
@@ -1086,7 +1090,7 @@ class TrendRunnerPaperEngine:
         if not self.track_paper_variants:
             return {}
         variants: dict = {}
-        for label, otm_offset in (("ATM", 0), ("OTM -300", -300), ("OTM +300", 300)):
+        for label, otm_offset in self._paper_variant_specs():
             strike = self._calc_variant_strike(entry_px, sig, otm_offset)
             if strike == primary_strike and primary_entry_px > 0.0:
                 sym, px = primary_symbol, float(primary_entry_px)
@@ -1126,7 +1130,7 @@ class TrendRunnerPaperEngine:
             return []
         qty = total_lots * self.lot_size
         results: list[dict] = []
-        for label in ("ATM", "OTM -300", "OTM +300"):
+        for label, _ in self._paper_variant_specs():
             info = snap.get(label) or {}
             strike = int(info.get("strike") or 0)
             opt_type = info.get("opt_type") or pos.get("opt_type", "CE")

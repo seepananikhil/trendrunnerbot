@@ -645,7 +645,7 @@ def _read_today_trades() -> list[dict]:
 
 
 def _read_paper_comparison() -> dict:
-    """Read 4-way paper strike comparison (ATM, OTM -300, OTM +300, FUT) and compute totals."""
+    """Read 4-way paper strike comparison per index (NIFTY +-100, SENSEX +-300) and compute totals."""
     candidates = [
         ROOT / "data" / "performance" / "paper_strike_comparison.csv",
         ROOT / "data" / "live" / "paper_strike_comparison.csv",
@@ -666,13 +666,18 @@ def _read_paper_comparison() -> dict:
         except Exception:
             pass
 
-    summary: dict[str, dict] = {
-        v: {"variant": v, "trades": 0, "wins": 0, "total_pnl_rs": 0.0, "total_pts": 0.0}
-        for v in ("ATM", "OTM -300", "OTM +300", "FUT")
+    def _empty_bucket(labels: tuple[str, ...]) -> dict[str, dict]:
+        return {v: {"variant": v, "trades": 0, "wins": 0, "total_pnl_rs": 0.0, "total_pts": 0.0} for v in labels}
+
+    by_index: dict[str, dict[str, dict]] = {
+        "NIFTY": _empty_bucket(("ATM", "OTM -100", "OTM +100", "FUT")),
+        "SENSEX": _empty_bucket(("ATM", "OTM -300", "OTM +300", "FUT")),
     }
     for r in rows:
+        sym = str(r.get("symbol") or "").strip().upper()
         v = str(r.get("variant") or "").strip()
-        if v not in summary:
+        bucket = by_index.get(sym)
+        if not bucket or v not in bucket:
             continue
         try:
             pnl_rs = float(r.get("pnl_rupees") or 0.0) if str(r.get("pnl_rupees") or "").strip() != "" else None
@@ -680,14 +685,18 @@ def _read_paper_comparison() -> dict:
         except Exception:
             pnl_rs, pnl_pts = None, None
         if pnl_rs is not None:
-            summary[v]["trades"] += 1
+            bucket[v]["trades"] += 1
             if pnl_rs > 0:
-                summary[v]["wins"] += 1
-            summary[v]["total_pnl_rs"] = round(summary[v]["total_pnl_rs"] + pnl_rs, 2)
+                bucket[v]["wins"] += 1
+            bucket[v]["total_pnl_rs"] = round(bucket[v]["total_pnl_rs"] + pnl_rs, 2)
         if pnl_pts is not None:
-            summary[v]["total_pts"] = round(summary[v]["total_pts"] + pnl_pts, 2)
+            bucket[v]["total_pts"] = round(bucket[v]["total_pts"] + pnl_pts, 2)
 
-    return {"rows": rows[-80:], "summary": list(summary.values())}
+    return {
+        "rows": rows[-80:],
+        "nifty": list(by_index["NIFTY"].values()),
+        "sensex": list(by_index["SENSEX"].values()),
+    }
 
 
 def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[list[dict], list[dict]]:

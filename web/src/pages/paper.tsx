@@ -76,7 +76,8 @@ interface StateResp {
   env?: { TRADING_MODE?: string }
   trades?: TradeRow[]
   paper_comparison?: {
-    summary?: PaperVariantSummary[]
+    nifty?: PaperVariantSummary[]
+    sensex?: PaperVariantSummary[]
     rows?: PaperVariantRow[]
   }
   api_orders?: Array<{
@@ -361,38 +362,57 @@ export function PaperPage() {
         </CardContent>
       </Card>
 
-      {/* 4-WAY PAPER COMPARISON (ATM / OTM -300 / OTM +300 / FUT) */}
+      {/* 4-WAY PAPER COMPARISON (NIFTY +-100 & SENSEX +-300) */}
       <Card>
         <CardHeader className="py-2.5 px-4 border-b border-border/60">
           <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center justify-between gap-2">
-            <span>Live Paper 4-Way Comparison (ATM · OTM -300 · OTM +300 · FUT)</span>
+            <span>Live Paper 4-Way Comparison (NIFTY ±100 · SENSEX ±300)</span>
             <span className="text-[10px] font-mono text-muted-foreground">
               Mode: {(state?.env?.TRADING_MODE ?? "paper").toUpperCase()}
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="p-3 space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {(state?.paper_comparison?.summary ?? [
-              { variant: "ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
-              { variant: "OTM -300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
-              { variant: "OTM +300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
-              { variant: "FUT", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
-            ]).map((item) => {
-              const wr = item.trades > 0 ? Math.round((item.wins / item.trades) * 100) : 0
-              return (
-                <div key={item.variant} className="rounded-lg border border-border/60 bg-muted/20 p-2.5 font-mono">
-                  <div className="text-[11px] font-bold text-muted-foreground">{item.variant}</div>
-                  <div className={cn("text-base font-black", item.total_pnl_rs >= 0 ? "text-emerald-500" : "text-rose-500")}>
-                    {item.total_pnl_rs >= 0 ? "+" : "-"}₹{Math.abs(Math.round(item.total_pnl_rs)).toLocaleString("en-IN")}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {item.trades}T · {wr}% WR · {item.total_pts >= 0 ? "+" : ""}{item.total_pts.toFixed(1)} pts
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+          {[
+            {
+              title: "NIFTY (ATM · OTM -100 · OTM +100 · FUT)",
+              items: state?.paper_comparison?.nifty ?? [
+                { variant: "ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "OTM -100", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "OTM +100", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "FUT", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+              ],
+            },
+            {
+              title: "SENSEX (ATM · OTM -300 · OTM +300 · FUT)",
+              items: state?.paper_comparison?.sensex ?? [
+                { variant: "ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "OTM -300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "OTM +300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "FUT", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+              ],
+            },
+          ].map((grp) => (
+            <div key={grp.title} className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{grp.title}</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {grp.items.map((item) => {
+                  const wr = item.trades > 0 ? Math.round((item.wins / item.trades) * 100) : 0
+                  return (
+                    <div key={item.variant} className="rounded-lg border border-border/60 bg-muted/20 p-2.5 font-mono">
+                      <div className="text-[11px] font-bold text-muted-foreground">{item.variant}</div>
+                      <div className={cn("text-base font-black", item.total_pnl_rs >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                        {item.total_pnl_rs >= 0 ? "+" : "-"}₹{Math.abs(Math.round(item.total_pnl_rs)).toLocaleString("en-IN")}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {item.trades}T · {wr}% WR · {item.total_pts >= 0 ? "+" : ""}{item.total_pts.toFixed(1)} pts
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
 
           {(state?.paper_comparison?.rows?.length ?? 0) > 0 && (
             <div className="overflow-x-auto max-h-[220px]">
