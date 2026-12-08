@@ -375,18 +375,20 @@ export function PaperPage() {
         <CardContent className="p-3 space-y-3">
           {[
             {
-              title: "NIFTY (ATM · OTM -100 · OTM +100 · FUT)",
+              title: "NIFTY (ATM · MONTH ATM · OTM -100 · OTM +100 · FUT)",
               items: state?.paper_comparison?.nifty ?? [
                 { variant: "ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "MONTH ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
                 { variant: "OTM -100", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
                 { variant: "OTM +100", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
                 { variant: "FUT", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
               ],
             },
             {
-              title: "SENSEX (ATM · OTM -300 · OTM +300 · FUT)",
+              title: "SENSEX (ATM · MONTH ATM · OTM -300 · OTM +300 · FUT)",
               items: state?.paper_comparison?.sensex ?? [
                 { variant: "ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
+                { variant: "MONTH ATM", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
                 { variant: "OTM -300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
                 { variant: "OTM +300", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
                 { variant: "FUT", trades: 0, wins: 0, total_pnl_rs: 0, total_pts: 0 },
@@ -395,7 +397,7 @@ export function PaperPage() {
           ].map((grp) => (
             <div key={grp.title} className="space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{grp.title}</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 {grp.items.map((item) => {
                   const wr = item.trades > 0 ? Math.round((item.wins / item.trades) * 100) : 0
                   return (

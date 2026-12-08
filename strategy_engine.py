@@ -1070,19 +1070,24 @@ class TrendRunnerPaperEngine:
                     writer.writeheader()
                 writer.writerow(row_dict)
 
-    def _paper_variant_specs(self) -> tuple[tuple[str, int], ...]:
+    def _paper_variant_specs(self) -> tuple[tuple[str, int, Optional[str]], ...]:
         offset = 300 if self.symbol == "SENSEX" else 100
-        return (("ATM", 0), (f"OTM -{offset}", -offset), (f"OTM +{offset}", offset))
+        return (
+            ("ATM", 0, None),
+            ("MONTH ATM", 0, "MONTHLY"),
+            (f"OTM -{offset}", -offset, None),
+            (f"OTM +{offset}", offset, None),
+        )
 
     def _calc_variant_strike(self, spot_px: float, sig: str, otm_offset: int) -> int:
         step_val = 100.0 if self.symbol == "SENSEX" else 50.0
         raw = (spot_px + otm_offset) if sig == "LONG" else (spot_px - otm_offset)
         return int(round(raw / step_val) * step_val)
 
-    def _fetch_variant_quote(self, strike: int, opt_type: str, is_exit: bool = False) -> tuple[str, float]:
+    def _fetch_variant_quote(self, strike: int, opt_type: str, is_exit: bool = False, expiry_mode: Optional[str] = None) -> tuple[str, float]:
         try:
             from option_pricing import get_live_option_ltp
-            q = get_live_option_ltp(self.symbol, strike, opt_type)
+            q = get_live_option_ltp(self.symbol, strike, opt_type, expiry_mode=expiry_mode)
             if q and q.get("ltp"):
                 px_key = "bid" if is_exit else "ask"
                 px = float(q.get(px_key) or q.get("ltp") or 0.0)
@@ -1103,12 +1108,12 @@ class TrendRunnerPaperEngine:
         if not self.track_paper_variants:
             return {}
         variants: dict = {}
-        for label, otm_offset in self._paper_variant_specs():
+        for label, otm_offset, v_exp_mode in self._paper_variant_specs():
             strike = self._calc_variant_strike(entry_px, sig, otm_offset)
-            if strike == primary_strike and primary_entry_px > 0.0:
+            if v_exp_mode is None and strike == primary_strike and primary_entry_px > 0.0:
                 sym, px = primary_symbol, float(primary_entry_px)
             else:
-                sym, px = self._fetch_variant_quote(strike, opt_type, is_exit=False)
+                sym, px = self._fetch_variant_quote(strike, opt_type, is_exit=False, expiry_mode=v_exp_mode)
                 if not sym:
                     sym = f"{self.symbol} {strike} {opt_type} ({label})"
             variants[label] = {
@@ -1143,7 +1148,7 @@ class TrendRunnerPaperEngine:
             return []
         qty = total_lots * self.lot_size
         results: list[dict] = []
-        for label, _ in self._paper_variant_specs():
+        for label, _, v_exp_mode in self._paper_variant_specs():
             info = snap.get(label) or {}
             strike = int(info.get("strike") or 0)
             opt_type = info.get("opt_type") or pos.get("opt_type", "CE")
@@ -1151,10 +1156,10 @@ class TrendRunnerPaperEngine:
             out_px = None
             sym = info.get("option_symbol") or ""
             if strike > 0:
-                if strike == primary_strike and primary_exit_px and primary_exit_px > 0:
+                if v_exp_mode is None and strike == primary_strike and primary_exit_px and primary_exit_px > 0:
                     out_px = float(primary_exit_px)
                 else:
-                    q_sym, q_px = self._fetch_variant_quote(strike, opt_type, is_exit=True)
+                    q_sym, q_px = self._fetch_variant_quote(strike, opt_type, is_exit=True, expiry_mode=v_exp_mode)
                     if q_px > 0:
                         out_px = q_px
                     if q_sym and (not sym or "(" in sym):

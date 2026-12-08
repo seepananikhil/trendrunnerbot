@@ -29,11 +29,11 @@ def clear_scrip_cache() -> None:
     _QUOTE_CACHE.clear()
 
 
-def _expiry_cache_tag(expiry_date: Optional[str]) -> str:
+def _expiry_cache_tag(expiry_date: Optional[str], expiry_mode: Optional[str] = None) -> str:
     """Build cache tag incorporating EXPIRY_MODE and ROLLOVER_DTE when expiry_date is omitted."""
     if expiry_date:
         return expiry_date
-    mode = os.getenv("EXPIRY_MODE", "WEEKLY").strip().upper() or "WEEKLY"
+    mode = (expiry_mode or os.getenv("EXPIRY_MODE", "WEEKLY")).strip().upper() or "WEEKLY"
     if mode == "MONTHLY":
         try:
             dte = int(float(os.getenv("ROLLOVER_DTE", "2") or 2))
@@ -88,9 +88,10 @@ def _get_or_search_scrip(
     strike: int,
     opt_type: str,
     expiry_date: Optional[str] = None,
+    expiry_mode: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     opt_type = opt_type.upper()
-    tag = _expiry_cache_tag(expiry_date)
+    tag = _expiry_cache_tag(expiry_date, expiry_mode=expiry_mode)
     cache_key = f"{symbol_name}_{strike}_{opt_type}_{tag}"
     scrip_info = _SCRIP_CACHE.get(cache_key)
     if scrip_info:
@@ -121,7 +122,9 @@ def _get_or_search_scrip(
                     pass
             if valid:
                 valid.sort(key=lambda x: x[0])
-                target_exp, target_item = select_target_expiry(valid, now.date(), expiry_date=expiry_date)
+                target_exp, target_item = select_target_expiry(
+                    valid, now.date(), expiry_date=expiry_date, expiry_mode=expiry_mode
+                )
                 target_info = {
                     "token": str(target_item.get("pSymbol")),
                     "symbol": str(target_item.get("pTrdSymbol")),
@@ -149,10 +152,11 @@ def get_live_option_ltp(
     opt_type: str = "CE",
     expiry_date: Optional[str] = None,
     bypass_cache: bool = False,
+    expiry_mode: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Fetch real-time market quote for weekly or monthly option contract."""
     opt_type = opt_type.upper()
-    cache_key = f"{symbol_name}_{strike}_{opt_type}_{_expiry_cache_tag(expiry_date)}"
+    cache_key = f"{symbol_name}_{strike}_{opt_type}_{_expiry_cache_tag(expiry_date, expiry_mode=expiry_mode)}"
 
     now_ts = time.time()
     cached = _QUOTE_CACHE.get(cache_key)
@@ -163,7 +167,7 @@ def get_live_option_ltp(
     if not client:
         return None
 
-    scrip_info = _get_or_search_scrip(client, symbol_name, strike, opt_type, expiry_date)
+    scrip_info = _get_or_search_scrip(client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode)
     if not scrip_info:
         return None
 

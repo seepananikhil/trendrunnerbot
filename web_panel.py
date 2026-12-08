@@ -740,8 +740,8 @@ def _read_paper_comparison() -> dict:
         return {v: {"variant": v, "trades": 0, "wins": 0, "total_pnl_rs": 0.0, "total_pts": 0.0} for v in labels}
 
     by_index: dict[str, dict[str, dict]] = {
-        "NIFTY": _empty_bucket(("ATM", "OTM -100", "OTM +100", "FUT")),
-        "SENSEX": _empty_bucket(("ATM", "OTM -300", "OTM +300", "FUT")),
+        "NIFTY": _empty_bucket(("ATM", "MONTH ATM", "OTM -100", "OTM +100", "FUT")),
+        "SENSEX": _empty_bucket(("ATM", "MONTH ATM", "OTM -300", "OTM +300", "FUT")),
     }
     for r in rows:
         sym = str(r.get("symbol") or "").strip().upper()
