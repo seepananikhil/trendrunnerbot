@@ -213,6 +213,15 @@ def check_dual_activation_gate(sym: str, sig: str, t_str: str) -> bool:
                 armed.clear()
                 return False
 
+            conf = DUAL_CONFLUENCE_STATE.get("confirmed")
+            if conf and cross_mode == "CONCURRENT" and conf.get("side") == sig and sym.upper() in (conf.get("first_symbol"), conf.get("confirming_symbol")):
+                try:
+                    c_diff = abs((datetime.strptime(t_str, "%H:%M") - datetime.strptime(conf["time"], "%H:%M")).total_seconds()) / 60.0
+                    if c_diff <= window_mins:
+                        return True
+                except Exception:
+                    pass
+
             if sym not in armed or armed[sym].get("side") != sig:
                 armed[sym] = {"side": sig, "time": t_str}
                 logger.info(f"[{t_str}] [{sym} DUAL GATE ARMED] {sig} armed; awaiting {other_sym} within {window_mins}m.")

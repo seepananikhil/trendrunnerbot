@@ -1025,6 +1025,8 @@ class TrendRunnerPaperEngine:
                     option_symbol=pos.get("option_symbol"),
                     option_entry_price=pos.get("option_entry_price"),
                     vix_chg=vix,
+                    mode="LIVE" if self.live_trading else "PAPER",
+                    entry_time=pos.get("entry_time"),
                 )
             except Exception:
                 pass
