@@ -265,8 +265,21 @@ def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_5m: float, ema20
         if not other_engine:
             return True
 
-        other_c = getattr(other_engine, "last_1m_close", None)
-        other_ema = getattr(other_engine, "last_1m_ema200", None)
+        bar_map = getattr(other_engine, "bar_1m_ema_map", None)
+        other_c = None
+        other_ema = None
+        if isinstance(bar_map, dict):
+            # Wait briefly during replay if the sister thread hasn't reached t_str yet
+            if t_str not in bar_map:
+                deadline = time.time() + 1.5
+                while t_str not in bar_map and time.time() < deadline:
+                    time.sleep(0.05)
+            pair = bar_map.get(t_str)
+            if pair is not None:
+                other_c, other_ema = pair
+        if other_c is None or other_ema is None:
+            other_c = getattr(other_engine, "last_1m_close", None)
+            other_ema = getattr(other_engine, "last_1m_ema200", None)
         if other_c is None or other_ema is None:
             other_c = getattr(other_engine, "last_completed_5m_close", None)
             other_ema = getattr(other_engine, "last_completed_5m_ema20", None)

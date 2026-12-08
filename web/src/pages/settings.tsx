@@ -284,12 +284,12 @@ export function SettingsPage() {
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label>Monthly Rollover (DTE ≤)</Label>
+              <Label>Expiry Rollover (DTE ≤)</Label>
               <Input
                 type="number"
                 min={0}
                 max={7}
-                value={env.ROLLOVER_DTE ?? "2"}
+                value={env.ROLLOVER_DTE ?? "0"}
                 onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
               />
             </div>

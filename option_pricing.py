@@ -36,13 +36,13 @@ def _expiry_cache_tag(expiry_date: Optional[str], expiry_mode: Optional[str] = N
     if expiry_date:
         return expiry_date
     mode = (expiry_mode or os.getenv("EXPIRY_MODE", "WEEKLY")).strip().upper() or "WEEKLY"
-    if mode == "MONTHLY":
-        try:
-            dte = int(float(os.getenv("ROLLOVER_DTE", "2") or 2))
-        except Exception:
-            dte = 2
-        return f"monthly_r{max(0, dte)}"
-    return "nearest"
+    default_dte = "2" if mode == "MONTHLY" else "0"
+    try:
+        dte = int(float(os.getenv("ROLLOVER_DTE", default_dte) or default_dte))
+    except Exception:
+        dte = int(default_dte)
+    prefix = "monthly" if mode == "MONTHLY" else "weekly"
+    return f"{prefix}_r{max(0, dte)}"
 
 
 def select_target_expiry(
@@ -60,15 +60,16 @@ def select_target_expiry(
         return valid[0]
 
     mode = (expiry_mode or os.getenv("EXPIRY_MODE", "WEEKLY")).strip().upper() or "WEEKLY"
-    if mode == "MONTHLY":
-        if rollover_dte is None:
-            try:
-                dte_cut = max(0, int(float(os.getenv("ROLLOVER_DTE", "2") or 2)))
-            except Exception:
-                dte_cut = 2
-        else:
-            dte_cut = max(0, int(rollover_dte))
+    default_dte = "2" if mode == "MONTHLY" else "0"
+    if rollover_dte is None:
+        try:
+            dte_cut = max(0, int(float(os.getenv("ROLLOVER_DTE", default_dte) or default_dte)))
+        except Exception:
+            dte_cut = int(default_dte)
+    else:
+        dte_cut = max(0, int(rollover_dte))
 
+    if mode == "MONTHLY":
         by_month: Dict[Tuple[int, int], Tuple[datetime, Dict[str, Any]]] = {}
         for exp_dt, item in valid:
             ym = (exp_dt.year, exp_dt.month)
@@ -81,6 +82,8 @@ def select_target_expiry(
                 return monthly[1]
             return monthly[0]
 
+    if len(valid) > 1 and (valid[0][0].date() - now_date).days <= dte_cut:
+        return valid[1]
     return valid[0]
 
 

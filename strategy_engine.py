@@ -314,6 +314,7 @@ class TrendRunnerPaperEngine:
         self.last_completed_5m_ema20: Optional[float] = None
         self.last_1m_close: Optional[float] = None
         self.last_1m_ema200: Optional[float] = None
+        self.bar_1m_ema_map: Dict[str, Tuple[float, float]] = {}
         self.sl_points = sl_points
         self.reentry_sl_points = reentry_sl_points
         self.reentry_be_trigger = reentry_be_trigger
@@ -520,6 +521,9 @@ class TrendRunnerPaperEngine:
             self.ema200_1m = (float(c) * alpha_200) + (self.ema200_1m * (1.0 - alpha_200))
         self.last_1m_close = float(c)
         self.last_1m_ema200 = float(self.ema200_1m)
+        if t_str == "09:15":
+            self.bar_1m_ema_map = {}
+        self.bar_1m_ema_map[t_str] = (float(c), float(self.ema200_1m))
 
         is_5m_close = (minute % 5 == 4) or (t_str in ("15:15", "15:29"))
         if is_5m_close and self.current_5m_bar is not None:
