@@ -13,6 +13,7 @@ Headless orchestrator for a dedicated single-user VM with a whitelisted static I
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 import logging
@@ -568,15 +569,19 @@ def strategy_runner_loop(symbol: str) -> None:
             t1m = str(latest_bar.get("time_str", "--:--"))
             spot_px = float(latest_bar.get("close") or 0.0)
             ema20_val = float(getattr(engine, "ema20_5m", None) or 0.0)
+            pos_snap = copy.deepcopy(engine.active_position) if engine.active_position else None
             BOT_TELEMETRY[sym_lower] = {
-                "status": "IN_POSITION" if engine.active_position else ("SCANNING" if t1m >= "09:30" else "BUILDING_OR"),
+                "status": "IN_POSITION" if pos_snap else ("SCANNING" if t1m >= "09:30" else "BUILDING_OR"),
                 "spot": round(spot_px, 2),
                 "or_high": round(float(or_high or 0.0), 2),
                 "or_low": round(float(or_low or 0.0), 2),
+                "or_range": round(float(or_high or 0.0) - float(or_low or 0.0), 2),
                 "ema20": round(ema20_val, 2),
                 "vix_chg": round(float(vix_curr or 0.0), 2),
                 "bar_time": t1m,
                 "trades_today": engine.trades_today,
+                "in_position": bool(pos_snap),
+                "active_position": pos_snap,
             }
             if t1m != last_logged_bar:
                 last_logged_bar = t1m
