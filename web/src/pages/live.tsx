@@ -1218,6 +1218,47 @@ export function LivePage() {
 
 
         </div>
+
+        {(strategyTelemetry.data?.state?.sensex?.in_position || strategyTelemetry.data?.state?.nifty?.in_position) && (
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-emerald-500/12 border border-emerald-500/40 shadow-xs">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-500 mr-1">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+              </span>
+              IN POSITION
+            </span>
+            {(["sensex", "nifty"] as const).map((idxKey) => {
+              const st = strategyTelemetry.data?.state?.[idxKey]
+              const pos = st?.active_position
+              if (!st?.in_position || !pos) return null
+              const spot = st.spot || pos.entry_price
+              const pts = pos.side === "LONG" ? (spot - pos.entry_price) : (pos.entry_price - spot)
+              const lotQty = idxKey === "sensex" ? 20 : 65
+              const estRs = pts * 0.5 * (pos.base_lots || 1) * lotQty
+              const isProfit = pts >= 0
+              return (
+                <button
+                  key={idxKey}
+                  type="button"
+                  onClick={() => { setActiveChart(idxKey.toUpperCase() as "SENSEX" | "NIFTY"); setScalpSpot(idxKey.toUpperCase() as "SENSEX" | "NIFTY") }}
+                  className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-background/80 border border-border/70 text-xs hover:bg-muted/60 transition-colors cursor-pointer"
+                >
+                  <span className="font-bold text-foreground">{pos.option || idxKey.toUpperCase()}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">@{Number(pos.entry_price).toFixed(1)}</span>
+                  <span className={`font-mono font-bold ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
+                    {isProfit ? "+" : ""}{pts.toFixed(1)} pt ({isProfit ? "+" : "-"}₹{Math.abs(Math.round(estRs)).toLocaleString("en-IN")})
+                  </span>
+                  {pos.current_sl != null && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-mono font-semibold">
+                      SL {Number(pos.current_sl).toFixed(1)}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </header>
 
       {/* 1.5 FLOATING QUICK SCALP WIDGET (LARGER, COMFORTABLE WITH TP, TS & HIGH-VISIBILITY LOTS) */}

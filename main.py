@@ -496,7 +496,7 @@ def strategy_runner_loop(symbol: str) -> None:
                     vix_th=float(inst_cfg.get("vix_th", 1.8)),
                     vix_call_th=float(inst_cfg.get("vix_call_th", 1.8)),
                     reentry=bool(port_cfg.get("reentry", False)),
-                    notify_telegram=is_live_mode(),
+                    notify_telegram=True,
                     fetch_live_quotes=True,
                     enable_trend_runner=enable_trend,
                     enable_vix_trap=enable_trap,
