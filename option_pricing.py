@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import concurrent.futures
 import logging
+import os
 import time
 from datetime import datetime
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from broker_kotak import get_kotak_client, reconnect_kotak_client
 
@@ -28,6 +29,59 @@ def clear_scrip_cache() -> None:
     _QUOTE_CACHE.clear()
 
 
+def _expiry_cache_tag(expiry_date: Optional[str]) -> str:
+    """Build cache tag incorporating EXPIRY_MODE and ROLLOVER_DTE when expiry_date is omitted."""
+    if expiry_date:
+        return expiry_date
+    mode = os.getenv("EXPIRY_MODE", "WEEKLY").strip().upper() or "WEEKLY"
+    if mode == "MONTHLY":
+        try:
+            dte = int(float(os.getenv("ROLLOVER_DTE", "2") or 2))
+        except Exception:
+            dte = 2
+        return f"monthly_r{max(0, dte)}"
+    return "nearest"
+
+
+def select_target_expiry(
+    valid: List[Tuple[datetime, Dict[str, Any]]],
+    now_date: Any,
+    expiry_date: Optional[str] = None,
+    expiry_mode: Optional[str] = None,
+    rollover_dte: Optional[int] = None,
+) -> Tuple[datetime, Dict[str, Any]]:
+    """Select target expiry from sorted (exp_dt, item) contracts (supports WEEKLY or MONTHLY + DTE rollover)."""
+    if expiry_date:
+        for exp_dt, item in valid:
+            if exp_dt.strftime("%Y-%m-%d") == expiry_date:
+                return exp_dt, item
+        return valid[0]
+
+    mode = (expiry_mode or os.getenv("EXPIRY_MODE", "WEEKLY")).strip().upper() or "WEEKLY"
+    if mode == "MONTHLY":
+        if rollover_dte is None:
+            try:
+                dte_cut = max(0, int(float(os.getenv("ROLLOVER_DTE", "2") or 2)))
+            except Exception:
+                dte_cut = 2
+        else:
+            dte_cut = max(0, int(rollover_dte))
+
+        by_month: Dict[Tuple[int, int], Tuple[datetime, Dict[str, Any]]] = {}
+        for exp_dt, item in valid:
+            ym = (exp_dt.year, exp_dt.month)
+            if ym not in by_month or exp_dt > by_month[ym][0]:
+                by_month[ym] = (exp_dt, item)
+        monthly = sorted(by_month.values(), key=lambda x: x[0])
+        if monthly:
+            nearest_dt = monthly[0][0].date()
+            if (nearest_dt - now_date).days <= dte_cut and len(monthly) > 1:
+                return monthly[1]
+            return monthly[0]
+
+    return valid[0]
+
+
 def _get_or_search_scrip(
     client: Any,
     symbol_name: str,
@@ -36,7 +90,8 @@ def _get_or_search_scrip(
     expiry_date: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     opt_type = opt_type.upper()
-    cache_key = f"{symbol_name}_{strike}_{opt_type}_{expiry_date or 'nearest'}"
+    tag = _expiry_cache_tag(expiry_date)
+    cache_key = f"{symbol_name}_{strike}_{opt_type}_{tag}"
     scrip_info = _SCRIP_CACHE.get(cache_key)
     if scrip_info:
         return scrip_info
@@ -51,7 +106,7 @@ def _get_or_search_scrip(
         )
         if isinstance(res, list):
             now = datetime.now()
-            valid = []
+            valid: List[Tuple[datetime, Dict[str, Any]]] = []
             for item in res:
                 if str(item.get("pSymbolName", "")).upper() != symbol_name.upper():
                     continue
@@ -61,22 +116,19 @@ def _get_or_search_scrip(
                 try:
                     exp_dt = datetime.strptime(exp_str, "%d%b%Y")
                     if exp_dt.date() >= now.date():
-                        if expiry_date and exp_dt.strftime("%Y-%m-%d") == expiry_date:
-                            valid.insert(0, (exp_dt, item))
-                        else:
-                            valid.append((exp_dt, item))
+                        valid.append((exp_dt, item))
                 except Exception:
                     pass
             if valid:
                 valid.sort(key=lambda x: x[0])
-                nearest_exp, nearest_item = valid[0]
-                nearest_info = {
-                    "token": str(nearest_item.get("pSymbol")),
-                    "symbol": str(nearest_item.get("pTrdSymbol")),
-                    "expiry": nearest_exp.strftime("%Y-%m-%d"),
+                target_exp, target_item = select_target_expiry(valid, now.date(), expiry_date=expiry_date)
+                target_info = {
+                    "token": str(target_item.get("pSymbol")),
+                    "symbol": str(target_item.get("pTrdSymbol")),
+                    "expiry": target_exp.strftime("%Y-%m-%d"),
                     "exchange_segment": exch_seg,
                 }
-                _SCRIP_CACHE[f"{symbol_name}_{strike}_{opt_type}_nearest"] = nearest_info
+                _SCRIP_CACHE[cache_key] = target_info
                 for exp_dt, item in valid:
                     exp_iso = exp_dt.strftime("%Y-%m-%d")
                     _SCRIP_CACHE[f"{symbol_name}_{strike}_{opt_type}_{exp_iso}"] = {
@@ -85,7 +137,7 @@ def _get_or_search_scrip(
                         "expiry": exp_iso,
                         "exchange_segment": exch_seg,
                     }
-                return _SCRIP_CACHE.get(cache_key) or nearest_info
+                return target_info
     except Exception as exc:
         logger.warning(f"Error searching scrip for {cache_key}: {exc}")
     return None
@@ -98,9 +150,9 @@ def get_live_option_ltp(
     expiry_date: Optional[str] = None,
     bypass_cache: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Fetch real-time market quote for nearest or specified weekly option contract."""
+    """Fetch real-time market quote for weekly or monthly option contract."""
     opt_type = opt_type.upper()
-    cache_key = f"{symbol_name}_{strike}_{opt_type}_{expiry_date or 'nearest'}"
+    cache_key = f"{symbol_name}_{strike}_{opt_type}_{_expiry_cache_tag(expiry_date)}"
 
     now_ts = time.time()
     cached = _QUOTE_CACHE.get(cache_key)
@@ -170,8 +222,9 @@ def get_live_option_pair_ltp(
         return None, None
 
     now_ts = time.time()
-    ce_key = f"{symbol_name}_{strike}_CE_{expiry_date or 'nearest'}"
-    pe_key = f"{symbol_name}_{strike}_PE_{expiry_date or 'nearest'}"
+    tag = _expiry_cache_tag(expiry_date)
+    ce_key = f"{symbol_name}_{strike}_CE_{tag}"
+    pe_key = f"{symbol_name}_{strike}_PE_{tag}"
 
     try:
         from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
@@ -250,7 +303,7 @@ def get_live_option_pair_ltp(
                     "ask": ltp_ws,
                     "timestamp": ws_tick.get("time") or ts_str,
                 }
-                _QUOTE_CACHE[f"{symbol_name}_{strike}_{opt_t}_{expiry_date or 'nearest'}"] = (now_ts, res_obj)
+                _QUOTE_CACHE[f"{symbol_name}_{strike}_{opt_t}_{tag}"] = (now_ts, res_obj)
                 if opt_t == "CE":
                     ce_res = res_obj
                 else:
@@ -284,7 +337,7 @@ def get_live_option_pair_ltp(
                             "ask": ltp,
                             "timestamp": ts_str,
                         }
-                        _QUOTE_CACHE[f"{symbol_name}_{strike}_{opt_t}_{expiry_date or 'nearest'}"] = (now_ts, res_obj)
+                        _QUOTE_CACHE[f"{symbol_name}_{strike}_{opt_t}_{tag}"] = (now_ts, res_obj)
                         if opt_t == "CE":
                             ce_res = res_obj
                         else:

@@ -81,6 +81,8 @@ _ENV_SAFE_KEYS = (
     "STRIKE_MODE",
     "SENSEX_STRIKE_MODE",
     "NIFTY_STRIKE_MODE",
+    "EXPIRY_MODE",
+    "ROLLOVER_DTE",
     "SIZING_MODE",
     "CAPITAL_PER_LOT",
     "MAX_LOTS_CAP",
@@ -1673,6 +1675,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                         _ENGINES_REF["sensex"].strike_mode = clean_updates["SENSEX_STRIKE_MODE"].strip().lower()
                     if "NIFTY_STRIKE_MODE" in clean_updates and "nifty" in _ENGINES_REF:
                         _ENGINES_REF["nifty"].strike_mode = clean_updates["NIFTY_STRIKE_MODE"].strip().lower()
+                    if "EXPIRY_MODE" in clean_updates or "ROLLOVER_DTE" in clean_updates:
+                        try:
+                            from option_pricing import clear_scrip_cache
+                            clear_scrip_cache()
+                        except Exception:
+                            pass
                     if "SIZING_MODE" in clean_updates:
                         for eng in _ENGINES_REF.values():
                             eng.sizing_mode = clean_updates["SIZING_MODE"].strip().lower()

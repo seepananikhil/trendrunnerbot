@@ -22,6 +22,8 @@ export function SettingsPage() {
     TRADING_MODE: "paper",
     SENSEX_STRIKE_MODE: "otm300",
     NIFTY_STRIKE_MODE: "otm100",
+    EXPIRY_MODE: "WEEKLY",
+    ROLLOVER_DTE: "2",
     TRADING_LOTS: "1",
     SIZING_MODE: "fixed",
     MAX_DAILY_LOSS: "0",
@@ -269,6 +271,27 @@ export function SettingsPage() {
                 <option value="itm200">ITM -200 (Recommended Weekly)</option>
                 <option value="itm300">ITM -300</option>
               </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Expiry Mode</Label>
+              <select
+                value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
+                onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="WEEKLY">Weekly (Nearest Expiry)</option>
+                <option value="MONTHLY">Monthly (Auto-Rollover)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Monthly Rollover (DTE ≤)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={7}
+                value={env.ROLLOVER_DTE ?? "2"}
+                onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
+              />
             </div>
             <div className="space-y-1.5">
               <Label>Sizing Mode</Label>
