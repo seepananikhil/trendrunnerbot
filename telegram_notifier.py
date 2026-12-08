@@ -224,7 +224,7 @@ def notify_trade_entry(
     if "MANUAL" in (stage or "").upper():
         footer = f"🛡️ <i>Trailing SL / Target active · Order #{_escape_html(order_id)}</i>" if order_id else "🛡️ <i>Manual Scalp Live Execution</i>"
     else:
-        footer = "🛡️ <i>Trailing 5m 20-EMA active (No ratchets · Clean exit on signal)</i>"
+        footer = "🛡️ <i>Trailing 1m 200-EMA active (No ratchets · Clean exit on signal)</i>"
 
     exp_line = ""
     if option_expiry or expiry_mode:
@@ -275,7 +275,11 @@ def notify_trade_exit(
     clean_opt = _clean_option_name(option_str)
     if clean_opt and symbol.upper() not in clean_opt.upper():
         clean_opt = f"{symbol} {clean_opt}"
-    clean_reason = exit_reason.replace("_", " ").title()
+    reason_up = str(exit_reason or "").strip().upper()
+    if reason_up in ("EMA20_CROSS", "EMA200_CROSS"):
+        clean_reason = "200-EMA Cross"
+    else:
+        clean_reason = exit_reason.replace("_", " ").title()
     strat_name = _format_strategy_name(strategy)
     opt_pts_str = f" ({option_pnl_pts:+.2f} pts)" if option_pnl_pts is not None and option_pnl_pts != 0 else ""
 
