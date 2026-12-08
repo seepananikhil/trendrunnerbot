@@ -649,12 +649,30 @@ class TrendRunnerPaperEngine:
 
                 if strike > 0:
                     try:
-                        from option_pricing import get_live_option_ltp
-                        q = get_live_option_ltp(self.symbol, strike, opt_type)
-                        if q and q.get("ltp"):
-                            opt_exit_px = float(q.get("bid") or q.get("ltp") or 0.0)
-                            if not opt_symbol:
-                                opt_symbol = q.get("symbol", "")
+                        is_replay_exit = False
+                        try:
+                            bar_day = str(day_str or self.current_day_str or "").strip()
+                            if bar_day and ":" in t_str:
+                                bar_dt = datetime.strptime(f"{bar_day} {t_str}", "%Y-%m-%d %H:%M")
+                                now_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).replace(tzinfo=None)
+                                if (now_ist - bar_dt).total_seconds() > 150:
+                                    is_replay_exit = True
+                        except Exception:
+                            pass
+                        if is_replay_exit:
+                            from option_pricing import get_historical_option_price
+                            h_sym, h_px = get_historical_option_price(self.symbol, strike, opt_type, str(day_str or self.current_day_str), t_str)
+                            if h_px > 0:
+                                opt_exit_px = h_px
+                            if h_sym and (not opt_symbol or "(" in opt_symbol):
+                                opt_symbol = h_sym
+                        else:
+                            from option_pricing import get_live_option_ltp
+                            q = get_live_option_ltp(self.symbol, strike, opt_type)
+                            if q and q.get("ltp"):
+                                opt_exit_px = float(q.get("bid") or q.get("ltp") or 0.0)
+                                if not opt_symbol:
+                                    opt_symbol = q.get("symbol", "")
                     except Exception as exc:
                         print(f"  [Warning] Live option exit quote fetch failed: {exc}")
 
@@ -677,6 +695,7 @@ class TrendRunnerPaperEngine:
                     total_lots=total_lots,
                     primary_strike=strike,
                     primary_exit_px=opt_exit_px,
+                    exit_time=t_str,
                 )
 
                 diff_rs = round(futures_pnl_rs - (opt_pnl_rs if opt_pnl_rs is not None else futures_pnl_rs), 2)
@@ -951,15 +970,21 @@ class TrendRunnerPaperEngine:
             opt_symbol = opt_str
             opt_entry_px = 0.0
             opt_expiry = ""
-            # 1. Fetch live market option quote directly from broker feed
+            # 1. Fetch live market option quote (or historical 1m close on replay)
             try:
-                from option_pricing import get_live_option_ltp
+                from option_pricing import get_live_option_ltp, get_historical_option_price
                 q = get_live_option_ltp(self.symbol, strike, opt_type)
                 if q and q.get("ltp"):
                     opt_symbol = q.get("symbol") or opt_str
                     opt_expiry = str(q.get("expiry") or "")
                     if not is_replay_bar:
                         opt_entry_px = float(q.get("ask") or q.get("ltp") or 0.0)
+                if is_replay_bar and opt_entry_px <= 0.0:
+                    h_sym, h_px = get_historical_option_price(self.symbol, strike, opt_type, str(day_str or self.current_day_str), t_str)
+                    if h_px > 0:
+                        opt_entry_px = h_px
+                    if h_sym and (not opt_symbol or "(" in opt_symbol):
+                        opt_symbol = h_sym
             except Exception as exc:
                 print(f"  [Warning] Live option quote fetch failed: {exc}")
 
@@ -1003,6 +1028,8 @@ class TrendRunnerPaperEngine:
                     primary_symbol=opt_symbol,
                     primary_entry_px=opt_entry_px,
                     is_replay=is_replay_bar,
+                    bar_day=str(day_str or self.current_day_str),
+                    bar_time=t_str,
                 ),
             }
             if stage_name == "SLOW_VIX_PUT":
@@ -1138,6 +1165,8 @@ class TrendRunnerPaperEngine:
         primary_symbol: str,
         primary_entry_px: float,
         is_replay: bool = False,
+        bar_day: str = "",
+        bar_time: str = "",
     ) -> dict:
         if not self.track_paper_variants:
             return {}
@@ -1145,7 +1174,18 @@ class TrendRunnerPaperEngine:
         for label, otm_offset, v_exp_mode in self._paper_variant_specs():
             strike = self._calc_variant_strike(entry_px, sig, otm_offset)
             if is_replay:
-                sym, px = f"{self.symbol} {strike} {opt_type} ({label})", 0.0
+                if v_exp_mode is None and strike == primary_strike and primary_entry_px > 0.0:
+                    sym, px = primary_symbol, float(primary_entry_px)
+                elif bar_day and bar_time:
+                    try:
+                        from option_pricing import get_historical_option_price
+                        sym, px = get_historical_option_price(self.symbol, strike, opt_type, bar_day, bar_time, expiry_mode=v_exp_mode)
+                        if not sym:
+                            sym = f"{self.symbol} {strike} {opt_type} ({label})"
+                    except Exception:
+                        sym, px = f"{self.symbol} {strike} {opt_type} ({label})", 0.0
+                else:
+                    sym, px = f"{self.symbol} {strike} {opt_type} ({label})", 0.0
             elif v_exp_mode is None and strike == primary_strike and primary_entry_px > 0.0:
                 sym, px = primary_symbol, float(primary_entry_px)
             else:
@@ -1178,6 +1218,7 @@ class TrendRunnerPaperEngine:
         total_lots: int,
         primary_strike: int,
         primary_exit_px: Optional[float],
+        exit_time: str = "",
     ) -> list[dict]:
         snap = pos.get("paper_variants") or {}
         if not self.track_paper_variants or not snap:
@@ -1192,15 +1233,28 @@ class TrendRunnerPaperEngine:
             in_px = info.get("entry_price")
             out_px = None
             sym = info.get("option_symbol") or ""
-            if strike > 0 and (not is_replay_pos) and in_px and float(in_px) > 0:
-                if v_exp_mode is None and strike == primary_strike and primary_exit_px and primary_exit_px > 0:
-                    out_px = float(primary_exit_px)
-                else:
-                    q_sym, q_px = self._fetch_variant_quote(strike, opt_type, is_exit=True, expiry_mode=v_exp_mode)
-                    if q_px > 0:
-                        out_px = q_px
-                    if q_sym and (not sym or "(" in sym):
-                        sym = q_sym
+            if strike > 0:
+                if is_replay_pos and exit_time:
+                    try:
+                        from option_pricing import get_historical_option_price
+                        q_sym, q_px = get_historical_option_price(
+                            self.symbol, strike, opt_type, str(self.current_day_str), str(exit_time), expiry_mode=v_exp_mode
+                        )
+                        if q_px > 0:
+                            out_px = q_px
+                        if q_sym and (not sym or "(" in sym):
+                            sym = q_sym
+                    except Exception:
+                        pass
+                elif (not is_replay_pos) and in_px and float(in_px) > 0:
+                        if v_exp_mode is None and strike == primary_strike and primary_exit_px and primary_exit_px > 0:
+                            out_px = float(primary_exit_px)
+                        else:
+                            q_sym, q_px = self._fetch_variant_quote(strike, opt_type, is_exit=True, expiry_mode=v_exp_mode)
+                            if q_px > 0:
+                                out_px = q_px
+                            if q_sym and (not sym or "(" in sym):
+                                sym = q_sym
             if in_px and out_px and in_px > 0 and out_px > 0:
                 v_pts = round(out_px - float(in_px), 2)
                 v_rs = round(v_pts * qty, 2)

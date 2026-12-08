@@ -10,7 +10,7 @@ import concurrent.futures
 import logging
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from broker_kotak import get_kotak_client, reconnect_kotak_client
@@ -19,6 +19,7 @@ logger = logging.getLogger("option_pricing")
 
 _SCRIP_CACHE: Dict[str, Dict[str, Any]] = {}
 _QUOTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_HIST_OPT_CACHE: Dict[str, Tuple[str, Dict[str, float]]] = {}
 _QUOTE_TTL_SEC: float = 2.5
 _SCRIP_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="scrip_lookup")
 
@@ -27,6 +28,7 @@ def clear_scrip_cache() -> None:
     """Clear daily scrip token cache (e.g., on midnight rollover)."""
     _SCRIP_CACHE.clear()
     _QUOTE_CACHE.clear()
+    _HIST_OPT_CACHE.clear()
 
 
 def _expiry_cache_tag(expiry_date: Optional[str], expiry_mode: Optional[str] = None) -> str:
@@ -144,6 +146,130 @@ def _get_or_search_scrip(
     except Exception as exc:
         logger.warning(f"Error searching scrip for {cache_key}: {exc}")
     return None
+
+
+def _nearest_hist_px(bars: Dict[str, float], hhmm: str, max_mins: int = 5) -> float:
+    if hhmm in bars:
+        return float(bars[hhmm])
+    if not bars or ":" not in hhmm:
+        return 0.0
+    try:
+        th, tm = map(int, hhmm.split(":"))
+        t_min = th * 60 + tm
+        best_px = 0.0
+        best_diff = max_mins + 1
+        for k, px in bars.items():
+            kh, km = map(int, k.split(":"))
+            d = abs((kh * 60 + km) - t_min)
+            if d < best_diff:
+                best_diff = d
+                best_px = float(px)
+        return best_px
+    except Exception:
+        return 0.0
+
+
+def get_historical_option_price(
+    symbol_name: str,
+    strike: int,
+    opt_type: str,
+    day: str,
+    hhmm: str,
+    expiry_mode: Optional[str] = None,
+) -> Tuple[str, float]:
+    """Fetch historical 1m option close for replay entries/exits via Kotak or Dhan."""
+    sym_u = symbol_name.strip().upper()
+    opt_u = "CALL" if opt_type.upper() in ("CE", "CALL") else "PUT"
+    opt_cepe = "CE" if opt_u == "CALL" else "PE"
+    tag = _expiry_cache_tag(None, expiry_mode=expiry_mode)
+    hkey = f"{sym_u}_{strike}_{opt_cepe}_{day}_{tag}"
+
+    cached = _HIST_OPT_CACHE.get(hkey)
+    if cached is not None:
+        return cached[0], _nearest_hist_px(cached[1], hhmm)
+
+    sym_lbl = f"{sym_u} {strike} {opt_cepe}"
+    bars: Dict[str, float] = {}
+
+    # 1. Try Kotak Neo historical_data if scrip resolves
+    try:
+        client = get_kotak_client()
+        if client:
+            s_info = _get_or_search_scrip(client, sym_u, strike, opt_cepe, expiry_mode=expiry_mode)
+            if s_info and s_info.get("token"):
+                sym_lbl = s_info.get("symbol") or sym_lbl
+                seg = s_info.get("exchange_segment", "bse_fo" if sym_u == "SENSEX" else "nse_fo")
+                res = client.historical_data(
+                    neosymbol=f"{seg}|{s_info['token']}",
+                    interval="1min",
+                    from_date=day,
+                    to_date=day,
+                )
+                raw = res.get("data", {}).get("candles", []) if isinstance(res, dict) else []
+                for r in raw:
+                    if len(r) >= 5:
+                        ts = str(r[0])[:19].replace("T", " ")
+                        if ts[:10] == day:
+                            bars[ts[11:16]] = float(r[4])
+    except Exception:
+        pass
+
+    # 2. Fallback to Dhan rollingoption if DHAN_ACCESS_TOKEN is configured
+    if not bars:
+        dhan_tok = os.getenv("DHAN_ACCESS_TOKEN", "").strip()
+        if dhan_tok:
+            try:
+                import requests
+                ist = timezone(timedelta(hours=5, minutes=30))
+                is_sx = sym_u == "SENSEX"
+                mode_u = (expiry_mode or os.getenv("EXPIRY_MODE", "WEEKLY")).strip().upper() or "WEEKLY"
+                exp_flag = "MONTH" if mode_u == "MONTHLY" else "WEEK"
+                step = 100 if is_sx else 50
+                headers = {"Content-Type": "application/json", "access-token": dhan_tok}
+
+                def _fetch_dhan_lbl(lbl: str, ec: int = 1) -> Dict[str, Tuple[float, float]]:
+                    payload = {
+                        "exchangeSegment": "BSE_FNO" if is_sx else "NSE_FNO",
+                        "interval": "1",
+                        "securityId": "51" if is_sx else "13",
+                        "instrument": "OPTIDX",
+                        "expiryFlag": exp_flag,
+                        "expiryCode": ec,
+                        "strike": lbl,
+                        "drvOptionType": opt_u,
+                        "requiredData": ["open", "high", "low", "close", "strike"],
+                        "fromDate": day,
+                        "toDate": day,
+                    }
+                    resp = requests.post("https://api.dhan.co/v2/charts/rollingoption", json=payload, headers=headers, timeout=12)
+                    if resp.status_code != 200:
+                        return {}
+                    node = (resp.json() or {}).get("data", {}).get("ce" if opt_u == "CALL" else "pe") or {}
+                    return {
+                        datetime.fromtimestamp(ts, tz=ist).strftime("%H:%M"): (float(c), float(st))
+                        for ts, c, st in zip(node.get("timestamp") or [], node.get("close") or [], node.get("strike") or [])
+                    }
+
+                atm_map = _fetch_dhan_lbl("ATM", 1)
+                if atm_map:
+                    # Collect all bars matching exact strike across ATM / ATM±steps
+                    for t_k, (c_v, st_v) in atm_map.items():
+                        if int(round(st_v)) == int(strike):
+                            bars[t_k] = c_v
+                    # Also check offset relative to entry hhmm ATM strike
+                    ref = atm_map.get(hhmm) or next(iter(atm_map.values()))
+                    diff_s = int(round((float(strike) - float(ref[1])) / step))
+                    for adj in (diff_s, diff_s - 1, diff_s + 1):
+                        if adj != 0 and abs(adj) <= 10:
+                            sub_map = _fetch_dhan_lbl(f"ATM{adj:+d}", 1)
+                            for t_k, (c_v, st_v) in sub_map.items():
+                                if int(round(st_v)) == int(strike) and t_k not in bars:
+                                    bars[t_k] = c_v
+            except Exception:
+                pass
+
+    _HIST_OPT_CACHE[hkey] = (sym_lbl, bars)
+    return sym_lbl, _nearest_hist_px(bars, hhmm)
 
 
 def get_live_option_ltp(
