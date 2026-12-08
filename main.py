@@ -230,6 +230,30 @@ def check_dual_activation_gate(sym: str, sig: str, t_str: str) -> bool:
         return True
 
 
+def get_pending_dual_entry(sym: str, t_str: str) -> Optional[str]:
+    """Allow the first-armed index to enter immediately once the partner confirms Dual Confluence."""
+    with _STATE_LOCK:
+        conf = DUAL_CONFLUENCE_STATE.get("confirmed")
+        if not conf:
+            return None
+        port_cfg = load_portfolio_config()
+        cross_mode = port_cfg.get("cross_instrument_concurrency", "FIRST_TRIGGERED")
+        if cross_mode != "CONCURRENT":
+            return None
+        if sym.upper() != str(conf.get("first_symbol") or "").upper():
+            return None
+        window_mins = int(port_cfg.get("dual_activation_window_mins", 60))
+        try:
+            dt_now = datetime.strptime(t_str, "%H:%M")
+            dt_conf = datetime.strptime(conf["time"], "%H:%M")
+            diff_m = (dt_now - dt_conf).total_seconds() / 60.0
+            if 0.0 <= diff_m <= window_mins:
+                return str(conf.get("side") or "")
+        except Exception:
+            pass
+        return None
+
+
 def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_5m: float, ema20_5m: float) -> bool:
     """Require sister index to also cross 5m 20-EMA before confirming EMA20 exit."""
     try:
@@ -564,6 +588,7 @@ def strategy_runner_loop(symbol: str) -> None:
                     enable_vix_trap=enable_trap,
                     entry_gate_fn=check_dual_activation_gate,
                     exit_gate_fn=check_dual_ema_cross_exit,
+                    dual_follow_fn=get_pending_dual_entry,
                     on_entry_fn=make_entry_handler(sym_upper, lot_size),
                     on_exit_fn=make_exit_handler(sym_upper, lot_size),
                     live_trading=is_live_mode(),

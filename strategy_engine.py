@@ -295,6 +295,7 @@ class TrendRunnerPaperEngine:
         allow_call_reentry: bool = True,
         entry_gate_fn: Optional[Callable[[str, str, str], bool]] = None,
         exit_gate_fn: Optional[Callable[[str, str, str, float, float], bool]] = None,
+        dual_follow_fn: Optional[Callable[[str, str], Optional[str]]] = None,
         on_entry_fn: Optional[Callable[[dict], None]] = None,
         on_exit_fn: Optional[Callable[[dict, dict], None]] = None,
         live_trading: bool = False,
@@ -303,6 +304,7 @@ class TrendRunnerPaperEngine:
     ) -> None:
         self.entry_gate_fn = entry_gate_fn
         self.exit_gate_fn = exit_gate_fn
+        self.dual_follow_fn = dual_follow_fn
         self.on_entry_fn = on_entry_fn
         self.on_exit_fn = on_exit_fn
         self.live_trading = live_trading
@@ -806,6 +808,16 @@ class TrendRunnerPaperEngine:
                 if sv_side == "PUT":
                     sig = "SHORT"
                     stage_name = "SLOW_VIX_PUT"
+
+            # --- SETUP 4: Simultaneous Dual-Confluence Follow (enter when partner confirms our armed setup) ---
+            if sig is None and self.dual_follow_fn is not None and (not in_vix_crush) and not ("11:00" <= t_str < "12:00"):
+                try:
+                    follow_sig = self.dual_follow_fn(self.symbol, t_str)
+                    if follow_sig in ("LONG", "SHORT"):
+                        sig = follow_sig
+                        stage_name = "STAGE1_TREND"
+                except Exception:
+                    pass
 
         elif trade_num == 2 and self.reentry:
             if in_vix_crush:
