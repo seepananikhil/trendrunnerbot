@@ -247,7 +247,7 @@ export function PaperPage() {
             const pts = pos.side === "LONG" ? (spot - pos.entry_price) : (pos.entry_price - spot)
             const lotQty = idxKey === "sensex" ? 20 : 65
             const hasRealOpt = pos.option_pnl_rs != null && pos.option_ltp != null
-            const pnlRs = hasRealOpt ? Number(pos.option_pnl_rs) : pts * 0.5 * (pos.base_lots || 1) * lotQty
+            const pnlRs = hasRealOpt ? Number(pos.option_pnl_rs) : pts * 0.65 * (pos.base_lots || 1) * lotQty
             const isProfit = pnlRs >= 0
             return (
               <div
