@@ -1002,6 +1002,7 @@ class TrendRunnerPaperEngine:
                     primary_strike=strike,
                     primary_symbol=opt_symbol,
                     primary_entry_px=opt_entry_px,
+                    is_replay=is_replay_bar,
                 ),
             }
             if stage_name == "SLOW_VIX_PUT":
@@ -1136,13 +1137,16 @@ class TrendRunnerPaperEngine:
         primary_strike: int,
         primary_symbol: str,
         primary_entry_px: float,
+        is_replay: bool = False,
     ) -> dict:
         if not self.track_paper_variants:
             return {}
         variants: dict = {}
         for label, otm_offset, v_exp_mode in self._paper_variant_specs():
             strike = self._calc_variant_strike(entry_px, sig, otm_offset)
-            if v_exp_mode is None and strike == primary_strike and primary_entry_px > 0.0:
+            if is_replay:
+                sym, px = f"{self.symbol} {strike} {opt_type} ({label})", 0.0
+            elif v_exp_mode is None and strike == primary_strike and primary_entry_px > 0.0:
                 sym, px = primary_symbol, float(primary_entry_px)
             else:
                 sym, px = self._fetch_variant_quote(strike, opt_type, is_exit=False, expiry_mode=v_exp_mode)
@@ -1180,6 +1184,7 @@ class TrendRunnerPaperEngine:
             return []
         qty = total_lots * self.lot_size
         results: list[dict] = []
+        is_replay_pos = bool(pos.get("is_replay_entry"))
         for label, _, v_exp_mode in self._paper_variant_specs():
             info = snap.get(label) or {}
             strike = int(info.get("strike") or 0)
@@ -1187,7 +1192,7 @@ class TrendRunnerPaperEngine:
             in_px = info.get("entry_price")
             out_px = None
             sym = info.get("option_symbol") or ""
-            if strike > 0:
+            if strike > 0 and (not is_replay_pos) and in_px and float(in_px) > 0:
                 if v_exp_mode is None and strike == primary_strike and primary_exit_px and primary_exit_px > 0:
                     out_px = float(primary_exit_px)
                 else:
@@ -1333,16 +1338,24 @@ class TrendRunnerPaperEngine:
             sess_dir.mkdir(parents=True, exist_ok=True)
             fpaths.append(sess_dir / f"trend_runner_trades_{res.get('date')}.csv")
 
-        for fpath in fpaths:
+        wrote_new_primary = False
+        for idx_f, fpath in enumerate(fpaths):
             exists = fpath.exists() and (fpath.stat().st_size > 0)
             if exists:
                 try:
                     existing = pd.read_csv(fpath)
-                    match = existing[
-                        (existing["date"] == res["date"])
-                        & (existing["entry_time"] == res["entry_time"])
-                        & (existing["side"] == res["side"])
-                    ]
+                    if "symbol" in existing.columns and "trade_num" in existing.columns:
+                        match = existing[
+                            (existing["date"].astype(str) == str(res["date"]))
+                            & (existing["symbol"].astype(str) == str(res["symbol"]))
+                            & (existing["trade_num"].astype(str) == str(res["trade_num"]))
+                        ]
+                    else:
+                        match = existing[
+                            (existing["date"].astype(str) == str(res["date"]))
+                            & (existing["entry_time"].astype(str) == str(res["entry_time"]))
+                            & (existing["side"].astype(str) == str(res["side"]))
+                        ]
                     if not match.empty:
                         continue  # Already logged
                 except Exception:
@@ -1355,9 +1368,12 @@ class TrendRunnerPaperEngine:
                 if write_header:
                     writer.writeheader()
                 writer.writerow(row_dict)
+            if idx_f == 0:
+                wrote_new_primary = True
 
-        # Automatically sync finalized trade to master backtests
-        self._log_paper_variants(res)
+        # Automatically sync finalized trade to master backtests (only if not duplicate)
+        if wrote_new_primary:
+            self._log_paper_variants(res)
         try:
             import subprocess, sys
             sync_script = ROOT / "scripts" / "sync_eod_trades_to_backtest.py"
