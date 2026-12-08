@@ -925,6 +925,17 @@ class TrendRunnerPaperEngine:
             if scale_reason:
                 logger.info(f"[{self.symbol}] {scale_reason}")
 
+            is_replay_bar = False
+            try:
+                bar_day = str(day_str or self.current_day_str or "").strip()
+                if bar_day and ":" in t_str:
+                    bar_dt = datetime.strptime(f"{bar_day} {t_str}", "%Y-%m-%d %H:%M")
+                    now_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).replace(tzinfo=None)
+                    if (now_ist - bar_dt).total_seconds() > 150:
+                        is_replay_bar = True
+            except Exception:
+                pass
+
             opt_symbol = opt_str
             opt_entry_px = 0.0
             opt_expiry = ""
@@ -934,8 +945,9 @@ class TrendRunnerPaperEngine:
                 q = get_live_option_ltp(self.symbol, strike, opt_type)
                 if q and q.get("ltp"):
                     opt_symbol = q.get("symbol") or opt_str
-                    opt_entry_px = float(q.get("ask") or q.get("ltp") or 0.0)
                     opt_expiry = str(q.get("expiry") or "")
+                    if not is_replay_bar:
+                        opt_entry_px = float(q.get("ask") or q.get("ltp") or 0.0)
             except Exception as exc:
                 print(f"  [Warning] Live option quote fetch failed: {exc}")
 
@@ -958,6 +970,7 @@ class TrendRunnerPaperEngine:
                 "option_symbol": opt_symbol,
                 "option_expiry": opt_expiry,
                 "option_entry_price": opt_entry_px,
+                "is_replay_entry": is_replay_bar,
                 "entry_time": t_str,
                 "entry_price": entry_px,
                 "sl_pts": effective_sl_pts,

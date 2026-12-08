@@ -591,7 +591,7 @@ def strategy_runner_loop(symbol: str) -> None:
                         ltp = float((q or {}).get("ltp") or 0.0)
                         if ltp > 0:
                             pos_snap["option_ltp"] = round(ltp, 2)
-                            if opt_in > 0:
+                            if opt_in > 0 and not pos_snap.get("is_replay_entry"):
                                 opt_pts = round(ltp - opt_in, 2)
                                 pos_snap["option_pnl_pts"] = opt_pts
                                 pos_snap["option_pnl_rs"] = round(opt_pts * lots * lot_size, 2)

@@ -1862,40 +1862,6 @@ export function LivePage() {
                         </div>
                       )
                     })()}
-
-                    {/* Integrated In-Trade Pill directly on chart header */}
-                    {strategyTelemetry.data?.state?.nifty?.in_position && strategyTelemetry.data.state.nifty.active_position && (() => {
-                      const pos = strategyTelemetry.data.state.nifty.active_position as any
-                      const spot = strategyTelemetry.data.state.nifty.spot || pos.entry_price
-                      const pts = pos.side === "LONG" ? (spot - pos.entry_price) : (pos.entry_price - spot)
-                      const estRs = pos.option_pnl_rs != null ? Number(pos.option_pnl_rs) : pts * 0.65 * (pos.base_lots || 1) * 65
-                      const isProfit = estRs >= 0
-                      return (
-                        <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-xs shadow-xs shrink-0 animate-in fade-in">
-                          <span className="relative flex h-2 w-2 shrink-0">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                          </span>
-                          <span className="font-extrabold text-[10px] text-emerald-500 uppercase tracking-wider">
-                            IN TRADE:
-                          </span>
-                          <span className="font-bold text-foreground text-[11px]">
-                            {pos.option || "NIFTY CE"}
-                          </span>
-                          <span className="font-mono text-muted-foreground text-[10px]">
-                            @ {Number(pos.entry_price).toFixed(1)}
-                          </span>
-                          <span className={`font-mono font-bold text-[11px] ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
-                            {isProfit ? "+" : ""}{pts.toFixed(1)} pt ({isProfit ? "+" : ""}₹{Math.round(estRs).toLocaleString("en-IN")})
-                          </span>
-                          {pos.current_sl != null && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-500 font-mono font-semibold border border-amber-500/30">
-                              SL: {Number(pos.current_sl).toFixed(1)}
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })()}
                   </div>
 
                   {/* Right: Side Panel Toggle Button */}
@@ -1960,39 +1926,7 @@ export function LivePage() {
                       )
                     })()}
 
-                    {/* Integrated In-Trade Pill directly on chart header */}
-                    {strategyTelemetry.data?.state?.sensex?.in_position && strategyTelemetry.data.state.sensex.active_position && (() => {
-                      const pos = strategyTelemetry.data.state.sensex.active_position as any
-                      const spot = strategyTelemetry.data.state.sensex.spot || pos.entry_price
-                      const pts = pos.side === "LONG" ? (spot - pos.entry_price) : (pos.entry_price - spot)
-                      const estRs = pos.option_pnl_rs != null ? Number(pos.option_pnl_rs) : pts * 0.65 * (pos.base_lots || 1) * 20
-                      const isProfit = estRs >= 0
-                      return (
-                        <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-xs shadow-xs shrink-0 animate-in fade-in">
-                          <span className="relative flex h-2 w-2 shrink-0">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                          </span>
-                          <span className="font-extrabold text-[10px] text-emerald-500 uppercase tracking-wider">
-                            IN TRADE:
-                          </span>
-                          <span className="font-bold text-foreground text-[11px]">
-                            {pos.option || "SENSEX 82400 CE"}
-                          </span>
-                          <span className="font-mono text-muted-foreground text-[10px]">
-                            @ {Number(pos.entry_price).toFixed(1)}
-                          </span>
-                          <span className={`font-mono font-bold text-[11px] ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
-                            {isProfit ? "+" : ""}{pts.toFixed(1)} pt ({isProfit ? "+" : ""}₹{Math.round(estRs).toLocaleString("en-IN")})
-                          </span>
-                          {pos.current_sl != null && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-500 font-mono font-semibold border border-amber-500/30">
-                              SL: {Number(pos.current_sl).toFixed(1)}
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })()}
+                    {/* Integrated In-Trade Pill removed — active position shown in /paper only */}
                   </div>
 
                   {/* Right: Side Panel Toggle Button */}
