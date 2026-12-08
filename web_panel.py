@@ -327,6 +327,35 @@ def _get_quote_http_pool():
     return _QUOTE_HTTP_POOL
 
 
+_DAY_SEED_EMA_CACHE: dict[tuple[str, str], Optional[float]] = {}
+
+
+def _get_prior_ema200_seed(fn: str, day: str, max_days: int = 5) -> Optional[float]:
+    key = (fn, day)
+    if key in _DAY_SEED_EMA_CACHE:
+        return _DAY_SEED_EMA_CACHE[key]
+    ema: Optional[float] = None
+    try:
+        live_dir = ROOT / "data" / "live"
+        prior = sorted(p for p in live_dir.glob(f"{fn}_*.csv") if p.stem.split("_")[-1] < day)[-max_days:]
+        k = 2.0 / 201.0
+        for fp in prior:
+            try:
+                with fp.open("r", encoding="utf-8") as f:
+                    for row in csv.DictReader(f):
+                        val = row.get("close") or row.get("Close")
+                        if val is not None and str(val).strip() != "":
+                            px = float(val)
+                            ema = px if ema is None else (px * k + ema * (1.0 - k))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    if ema is not None:
+        _DAY_SEED_EMA_CACHE[key] = ema
+    return ema
+
+
 def _read_day_candles(symbol: str, date_str: str) -> dict:
     """Return 1m OHLC candles for NIFTY/SENSEX from data/live CSV matching live.tsx / candle-chart.tsx."""
     sym = symbol.strip().upper()
@@ -343,7 +372,7 @@ def _read_day_candles(symbol: str, date_str: str) -> dict:
     if p.exists():
         try:
             with p.open("r", encoding="utf-8") as f:
-                ema = None
+                ema = _get_prior_ema200_seed(fn, day)
                 k = 2.0 / (200.0 + 1.0)
                 for row in csv.DictReader(f):
                     t_raw = str(row.get("timestamp") or row.get("Timestamp") or "").strip()
