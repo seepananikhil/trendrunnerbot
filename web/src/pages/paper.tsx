@@ -271,9 +271,14 @@ export function PaperPage() {
           ) : (
             list.map((t, i) => {
               const pnl = tradePnlRs(t)
-              const pts = Number(t.pnl_points ?? 0)
-              const pxIn = Number(t.option_entry_price || t.entry_price || 0)
-              const pxOut = Number(t.option_exit_price || t.exit_price || 0)
+              const spotPts = Number(t.pnl_points ?? 0)
+              const optIn = Number(t.option_entry_price ?? 0)
+              const optOut = Number(t.option_exit_price ?? 0)
+              const hasOpt = optIn > 0 && optOut > 0
+              const optPts = hasOpt ? optOut - optIn : 0
+              const pxIn = hasOpt ? optIn : Number(t.entry_price ?? 0)
+              const pxOut = hasOpt ? optOut : Number(t.exit_price ?? 0)
+              const displayPts = hasOpt ? optPts : spotPts
               return (
                 <div key={i} className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-border/60 bg-muted/20 text-xs font-mono">
                   <div className="min-w-0">
@@ -290,19 +295,25 @@ export function PaperPage() {
                           {t.exit_reason}
                         </span>
                       )}
+                      {!hasOpt && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500">
+                          SPOT/FUT
+                        </span>
+                      )}
                     </div>
                     <div className="text-[10px] text-muted-foreground mt-0.5">
                       {t.date} · {t.entry_time} → {t.exit_time}
-                      {pxIn > 0 && pxOut > 0 ? ` · ${pxIn.toFixed(1)} → ${pxOut.toFixed(1)}` : ""}
+                      {pxIn > 0 && pxOut > 0 ? ` · ${hasOpt ? "₹" : ""}${pxIn.toFixed(1)} → ${hasOpt ? "₹" : ""}${pxOut.toFixed(1)}` : ""}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className={cn("font-black text-sm", pnl >= 0 ? "text-emerald-500" : "text-rose-500")}>
                       {pnl >= 0 ? "+" : "-"}₹{Math.abs(Math.round(pnl)).toLocaleString("en-IN")}
                     </div>
-                    {Number.isFinite(pts) && pts !== 0 && (
+                    {Number.isFinite(displayPts) && displayPts !== 0 && (
                       <div className="text-[10px] text-muted-foreground">
-                        {pts >= 0 ? "+" : ""}{pts.toFixed(1)} pts
+                        {displayPts >= 0 ? "+" : ""}{displayPts.toFixed(1)} pts
+                        {hasOpt && Number.isFinite(spotPts) && spotPts !== 0 ? ` (Spot ${spotPts >= 0 ? "+" : ""}${spotPts.toFixed(0)}p)` : ""}
                       </div>
                     )}
                   </div>
