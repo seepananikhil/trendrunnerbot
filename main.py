@@ -415,6 +415,30 @@ def make_exit_handler(symbol: str, lot_size: int):
     return _on_exit
 
 
+def _seed_continuous_ema200(sym_lower: str, cur_day: str, max_days: int = 5) -> Optional[float]:
+    """Compute continuous 1m 200-EMA from recent prior days' CSVs so restarts/rollovers don't reset at 09:15."""
+    try:
+        prior = sorted(
+            p for p in LIVE_DIR.glob(f"{sym_lower}_1min_*.csv")
+            if p.stem.split("_")[-1] < cur_day
+        )[-max_days:]
+        if not prior:
+            return None
+        alpha = 2.0 / 201.0
+        ema: Optional[float] = None
+        for fp in prior:
+            try:
+                df_p = pd.read_csv(fp, usecols=["close"])
+                for val in df_p["close"].dropna():
+                    px = float(val)
+                    ema = px if ema is None else (px * alpha + ema * (1.0 - alpha))
+            except Exception:
+                continue
+        return ema
+    except Exception:
+        return None
+
+
 def strategy_runner_loop(symbol: str) -> None:
     """Run autonomous 1-min bar evaluation loop for NIFTY or SENSEX."""
     sym_upper = symbol.upper()
@@ -521,6 +545,11 @@ def strategy_runner_loop(symbol: str) -> None:
                 engine.account_capital = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
                 engine.capital_per_lot = float(os.getenv("CAPITAL_PER_LOT", "25000") or 25000.0)
                 engine.max_lots_cap = int(os.getenv("MAX_LOTS_CAP", "100") or 100)
+                seed_ema = _seed_continuous_ema200(sym_lower, cur_day)
+                if seed_ema is not None:
+                    engine.ema200_1m = seed_ema
+                    engine.last_1m_ema200 = seed_ema
+                    logger.info(f"[{sym_upper}] Seeded continuous 1m 200-EMA from prior sessions: {seed_ema:.2f}")
                 LIVE_ENGINES[sym_lower] = engine
 
             if engine.active_position is None:
