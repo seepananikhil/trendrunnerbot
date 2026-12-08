@@ -1428,31 +1428,8 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if parsed_path == "/api/strategy-telemetry":
-            state_copy = copy.deepcopy(_TELEMETRY_REF)
-            for sym_key, st in state_copy.items():
-                pos = st.get("active_position") if isinstance(st, dict) else None
-                if st and st.get("in_position") and isinstance(pos, dict):
-                    strike = int(pos.get("strike") or 0)
-                    opt_type = str(pos.get("opt_type") or "")
-                    opt_in = float(pos.get("option_entry_price") or 0.0)
-                    eng = _ENGINES_REF.get(sym_key)
-                    lot_sz = getattr(eng, "lot_size", 65 if sym_key == "nifty" else 20)
-                    lots = int(pos.get("base_lots", 1)) + (1 if pos.get("pyramided") else 0)
-                    if strike > 0 and opt_type in ("CE", "PE"):
-                        try:
-                            from option_pricing import get_live_option_ltp
-                            q = get_live_option_ltp(sym_key.upper(), strike, opt_type)
-                            ltp = float((q or {}).get("ltp") or 0.0)
-                            if ltp > 0:
-                                pos["option_ltp"] = round(ltp, 2)
-                                if opt_in > 0:
-                                    opt_pts = round(ltp - opt_in, 2)
-                                    pos["option_pnl_pts"] = opt_pts
-                                    pos["option_pnl_rs"] = round(opt_pts * lots * lot_sz, 2)
-                        except Exception:
-                            pass
             self._send_json(200, {
-                "state": state_copy,
+                "state": copy.deepcopy(_TELEMETRY_REF),
                 "dual_gate": {"armed": _DUAL_REF.get("armed", {}), "confirmed": _DUAL_REF.get("confirmed")},
             })
             return

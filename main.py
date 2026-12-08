@@ -570,6 +570,24 @@ def strategy_runner_loop(symbol: str) -> None:
             spot_px = float(latest_bar.get("close") or 0.0)
             ema20_val = float(getattr(engine, "ema20_5m", None) or 0.0)
             pos_snap = copy.deepcopy(engine.active_position) if engine.active_position else None
+            if pos_snap:
+                strike = int(pos_snap.get("strike") or 0)
+                opt_type = str(pos_snap.get("opt_type") or "")
+                opt_in = float(pos_snap.get("option_entry_price") or 0.0)
+                lots = int(pos_snap.get("base_lots", 1)) + (1 if pos_snap.get("pyramided") else 0)
+                if strike > 0 and opt_type in ("CE", "PE"):
+                    try:
+                        from option_pricing import get_live_option_ltp
+                        q = get_live_option_ltp(sym_upper, strike, opt_type)
+                        ltp = float((q or {}).get("ltp") or 0.0)
+                        if ltp > 0:
+                            pos_snap["option_ltp"] = round(ltp, 2)
+                            if opt_in > 0:
+                                opt_pts = round(ltp - opt_in, 2)
+                                pos_snap["option_pnl_pts"] = opt_pts
+                                pos_snap["option_pnl_rs"] = round(opt_pts * lots * lot_size, 2)
+                    except Exception:
+                        pass
             BOT_TELEMETRY[sym_lower] = {
                 "status": "IN_POSITION" if pos_snap else ("SCANNING" if t1m >= "09:30" else "BUILDING_OR"),
                 "spot": round(spot_px, 2),
