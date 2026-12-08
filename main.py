@@ -416,16 +416,44 @@ def make_exit_handler(symbol: str, lot_size: int):
 
 
 def _seed_continuous_ema200(sym_lower: str, cur_day: str, max_days: int = 5) -> Optional[float]:
-    """Compute continuous 1m 200-EMA from recent prior days' CSVs so restarts/rollovers don't reset at 09:15."""
+    """Compute continuous 1m 200-EMA from recent prior days' CSVs (fetching from Kotak if missing locally)."""
     try:
         prior = sorted(
             p for p in LIVE_DIR.glob(f"{sym_lower}_1min_*.csv")
             if p.stem.split("_")[-1] < cur_day
         )[-max_days:]
-        if not prior:
-            return None
         alpha = 2.0 / 201.0
         ema: Optional[float] = None
+        if len(prior) >= 2:
+            for fp in prior:
+                try:
+                    df_p = pd.read_csv(fp, usecols=["close"])
+                    for val in df_p["close"].dropna():
+                        px = float(val)
+                        ema = px if ema is None else (px * alpha + ema * (1.0 - alpha))
+                except Exception:
+                    continue
+            if ema is not None:
+                return ema
+
+        # Fallback: fetch prior 7 calendar days (~5 trading days) directly from Kotak Neo
+        from broker_kotak import get_kotak_client
+        client = get_kotak_client()
+        if client:
+            cur_dt = datetime.strptime(cur_day, "%Y-%m-%d").date()
+            from_d = (cur_dt - timedelta(days=7)).strftime("%Y-%m-%d")
+            to_d = (cur_dt - timedelta(days=1)).strftime("%Y-%m-%d")
+            neosym = "bse_cm|SENSEX" if sym_lower == "sensex" else "nse_cm|Nifty 50"
+            res = client.historical_data(neosymbol=neosym, interval="1min", from_date=from_d, to_date=to_d)
+            raw = res.get("data", {}).get("candles", []) if isinstance(res, dict) else []
+            if raw:
+                bars = sorted((str(r[0])[:19].replace("T", " "), float(r[4])) for r in raw if len(r) >= 5)
+                for ts_s, px in bars:
+                    if ts_s[:10] < cur_day:
+                        ema = px if ema is None else (px * alpha + ema * (1.0 - alpha))
+                return ema
+
+        # Use single local file if broker fetch wasn't available
         for fp in prior:
             try:
                 df_p = pd.read_csv(fp, usecols=["close"])
