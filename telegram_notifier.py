@@ -186,6 +186,8 @@ def notify_trade_entry(
     mode: str = "PAPER",
     option_sl_px: Optional[float] = None,
     entry_time: Optional[str] = None,
+    option_expiry: Optional[str] = None,
+    expiry_mode: Optional[str] = None,
 ) -> None:
     is_bullish = side.upper() in ("LONG", "CALL")
     action = "BUY CALL" if is_bullish else "BUY PUT"
@@ -224,10 +226,23 @@ def notify_trade_entry(
     else:
         footer = "🛡️ <i>Trailing 5m 20-EMA active (No ratchets · Clean exit on signal)</i>"
 
+    exp_line = ""
+    if option_expiry or expiry_mode:
+        exp_lbl = option_expiry or ""
+        if exp_lbl:
+            try:
+                exp_lbl = datetime.strptime(exp_lbl, "%Y-%m-%d").strftime("%d %b %Y")
+            except Exception:
+                pass
+        mode_lbl = (expiry_mode or "").strip().upper()
+        exp_txt = f"{exp_lbl} ({mode_lbl})" if (exp_lbl and mode_lbl) else (exp_lbl or mode_lbl)
+        exp_line = f"\n📅 <b>Expiry:</b> {_escape_html(exp_txt)}"
+
     msg = (
         f"{dot} <b>TRADE ENTRY · {_escape_html(symbol)}</b>\n\n"
         f"⚡ <b>Setup:</b> {_escape_html(strat_name)}\n"
-        f"🎯 <b>Position Taken:</b> <b>{action} · {_escape_html(clean_opt)}</b>\n"
+        f"🎯 <b>Position Taken:</b> <b>{action} · {_escape_html(clean_opt)}</b>"
+        f"{exp_line}\n"
         f"📦 <b>Size:</b> {lots} Lot{'s' if lots > 1 else ''} ({qty} qty)"
         f"{prem_block}"
         f"{loc_block}\n\n"

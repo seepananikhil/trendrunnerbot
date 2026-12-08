@@ -927,6 +927,7 @@ class TrendRunnerPaperEngine:
 
             opt_symbol = opt_str
             opt_entry_px = 0.0
+            opt_expiry = ""
             # 1. Fetch live market option quote directly from broker feed
             try:
                 from option_pricing import get_live_option_ltp
@@ -934,6 +935,7 @@ class TrendRunnerPaperEngine:
                 if q and q.get("ltp"):
                     opt_symbol = q.get("symbol") or opt_str
                     opt_entry_px = float(q.get("ask") or q.get("ltp") or 0.0)
+                    opt_expiry = str(q.get("expiry") or "")
             except Exception as exc:
                 print(f"  [Warning] Live option quote fetch failed: {exc}")
 
@@ -954,6 +956,7 @@ class TrendRunnerPaperEngine:
                 "strike": strike,
                 "opt_type": opt_type,
                 "option_symbol": opt_symbol,
+                "option_expiry": opt_expiry,
                 "option_entry_price": opt_entry_px,
                 "entry_time": t_str,
                 "entry_price": entry_px,
@@ -1027,6 +1030,8 @@ class TrendRunnerPaperEngine:
                     vix_chg=vix,
                     mode="LIVE" if self.live_trading else "PAPER",
                     entry_time=pos.get("entry_time"),
+                    option_expiry=pos.get("option_expiry"),
+                    expiry_mode=os.getenv("EXPIRY_MODE", "WEEKLY").strip().upper() or "WEEKLY",
                 )
             except Exception:
                 pass
