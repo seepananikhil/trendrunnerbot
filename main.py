@@ -342,14 +342,14 @@ def make_entry_handler(symbol: str, lot_size: int):
             return
 
         opt_symbol = pos.get("option_symbol") or ""
-        if not opt_symbol or opt_symbol == pos.get("option"):
-            q = get_live_option_ltp(symbol, pos["strike"], pos["opt_type"])
+        if not opt_symbol or " " in opt_symbol or opt_symbol == pos.get("option"):
+            q = get_live_option_ltp(symbol, pos["strike"], pos["opt_type"], bypass_cache=True)
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
                 pos["option_symbol"] = opt_symbol
 
-        if not opt_symbol:
-            err = f"Cannot place live entry for {symbol}: unresolved option trading symbol."
+        if not opt_symbol or " " in opt_symbol:
+            err = f"Cannot place live entry for {symbol}: unresolved option trading symbol ({opt_symbol!r})."
             logger.error(err)
             notify_system("Live Order Error", err, level="ERROR")
             return
@@ -404,13 +404,13 @@ def make_exit_handler(symbol: str, lot_size: int):
             logger.info(f"[{symbol}] Skipping live exit on historical replay bar ({trade_result.get('exit_time')}).")
             return
         opt_symbol = pos.get("option_symbol") or trade_result.get("option_symbol") or ""
-        if (not opt_symbol or opt_symbol == pos.get("option")) and pos.get("strike"):
-            q = get_live_option_ltp(symbol, pos["strike"], pos.get("opt_type", "CE"))
+        if (not opt_symbol or " " in opt_symbol or opt_symbol == pos.get("option")) and pos.get("strike"):
+            q = get_live_option_ltp(symbol, pos["strike"], pos.get("opt_type", "CE"), bypass_cache=True)
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
 
-        if not opt_symbol:
-            err = f"Cannot hit live exit for {symbol}: unresolved option trading symbol."
+        if not opt_symbol or " " in opt_symbol:
+            err = f"Cannot hit live exit for {symbol}: unresolved option trading symbol ({opt_symbol!r})."
             logger.error(err)
             notify_system("Live Exit Error", err, level="ERROR")
             return
