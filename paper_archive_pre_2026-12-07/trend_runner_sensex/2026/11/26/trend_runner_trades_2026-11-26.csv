@@ -1,0 +1,2 @@
+date,trade_num,stage,side,option,option_symbol,option_entry_price,option_exit_price,option_pnl_points,option_pnl_rupees,entry_time,entry_price,sl,final_sl,target,exit_time,exit_price,exit_reason,pnl_points,pnl_rupees,futures_pnl_rupees,diff_rupees,max_fav,max_adv,rr,lots,qty,vix_chg,initial_sl,base_lots,total_lots,pyramided
+2026-11-26,1,VIX_TRAP,LONG,SENSEX 84100 CE (ATM),SENSEX26NOV84100CE,296.05,263.45,-32.6,-652.0,10:02,84124.77,,84046.86,,10:14,84004.46,EMA20_CROSS,-120.31,-652.0,-2406.2,-1754.2,48.54,,-1.0,,,-1.53,84004.77,1,1,False

@@ -1,0 +1,2 @@
+date,trade_num,stage,side,option,option_symbol,option_entry_price,option_exit_price,option_pnl_points,option_pnl_rupees,entry_time,entry_price,sl,final_sl,target,exit_time,exit_price,exit_reason,pnl_points,pnl_rupees,futures_pnl_rupees,diff_rupees,max_fav,max_adv,rr,lots,qty,vix_chg,initial_sl,base_lots,total_lots,pyramided,is_a_plus
+2026-12-02,1,STAGE1_TREND,SHORT,SENSEX 83200 PE (OTM+300),SENSEX26D0383200PE,242.4,233.9,-8.5,-170.0,09:42,83541.73,,83442.62,,12:45,83480.88,EMA20_CROSS,60.85,-170.0,1217.0,1387.0,326.67,,0.28,,,1.97,83761.73,1,1,False,False
