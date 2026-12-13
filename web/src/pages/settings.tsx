@@ -37,7 +37,7 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
   })
   const [instruments, setInstruments] = useState("BOTH")
-  const [setups, setSetups] = useState({ trend_runner: true, vix_trap: true, midpoint: true })
+  const [setups, setSetups] = useState({ trend_runner: true, midpoint: true })
   const [checks, setChecks] = useState<HealthCheck[]>([])
   const [saving, setSaving] = useState(false)
   const [creds, setCreds] = useState({
@@ -55,13 +55,12 @@ export function SettingsPage() {
 
   const load = useCallback(async () => {
     try {
-      const d = await getJSON<{ ok?: boolean; env?: Record<string, string>; portfolio?: { trading_instruments?: string; setups?: { trend_runner?: boolean; vix_trap?: boolean; midpoint?: boolean } }; checks?: HealthCheck[] }>("/api/settings")
+      const d = await getJSON<{ ok?: boolean; env?: Record<string, string>; portfolio?: { trading_instruments?: string; setups?: { trend_runner?: boolean; midpoint?: boolean } }; checks?: HealthCheck[] }>("/api/settings")
       if (d?.env) setEnv((prev) => ({ ...prev, ...d.env }))
       if (d?.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
       if (d?.portfolio?.setups) {
         setSetups({
           trend_runner: d.portfolio.setups.trend_runner ?? true,
-          vix_trap: d.portfolio.setups.vix_trap ?? true,
           midpoint: d.portfolio.setups.midpoint ?? true,
         })
       }
@@ -333,7 +332,7 @@ export function SettingsPage() {
             </div>
             <div className="sm:col-span-2 pt-2 border-t border-border/60 space-y-2.5">
               <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Strategy Enable / Disable</Label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer">
                   <div>
                     <div className="font-semibold text-foreground">Trend Runner</div>
@@ -343,18 +342,6 @@ export function SettingsPage() {
                     type="checkbox"
                     checked={setups.trend_runner}
                     onChange={(e) => setSetups({ ...setups, trend_runner: e.target.checked })}
-                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                  />
-                </label>
-                <label className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer">
-                  <div>
-                    <div className="font-semibold text-foreground">VIX Trap</div>
-                    <div className="text-[11px] text-muted-foreground">Reversal setup</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={setups.vix_trap}
-                    onChange={(e) => setSetups({ ...setups, vix_trap: e.target.checked })}
                     className="h-4 w-4 accent-emerald-500 cursor-pointer"
                   />
                 </label>

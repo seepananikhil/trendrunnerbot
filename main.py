@@ -120,7 +120,7 @@ def load_portfolio_config() -> dict:
         "require_dual_ema20_cross": True,
         "dual_activation_window_mins": 60,
         "trailing_mode": "ema20_5m",
-        "setups": {"trend_runner": True, "vix_trap": True, "midpoint": True},
+        "setups": {"trend_runner": True, "midpoint": True},
     }
 
 
@@ -574,7 +574,7 @@ def strategy_runner_loop(symbol: str) -> None:
 
             setups_cfg = port_cfg.get("setups", {})
             enable_trend = bool(setups_cfg.get("trend_runner", True))
-            enable_trap = bool(setups_cfg.get("vix_trap", True))
+            enable_trap = False
             inst_cfg = port_cfg.get(settings_key, {})
 
             if engine is None:
