@@ -151,6 +151,7 @@ def run_midpoint_loop(
     notify_fn: Callable[..., None],
     telemetry_dict: dict,
     engines_dict: dict,
+    is_enabled_fn: Optional[Callable[[], bool]] = None,
 ) -> None:
     """Continuously run 50% Midpoint Scalper on NIFTY 1m live candles in parallel with Trend Runner."""
     cur_day = datetime.now(IST).strftime("%Y-%m-%d")
@@ -251,7 +252,8 @@ def run_midpoint_loop(
                     exited_keys.add(tkey)
 
             # 2. Check for a newly opened position on the latest closed bar
-            open_sig = state["open"]
+            enabled = is_enabled_fn() if is_enabled_fn is not None else True
+            open_sig = state["open"] if enabled else None
             if open_sig is not None:
                 tkey = (cur_day, int(open_sig["index"]))
                 if tkey not in entered_keys:
@@ -299,7 +301,7 @@ def run_midpoint_loop(
                         logger.info(f"[MIDPOINT] Skipping historical replay open signal @ {open_sig['hm']} ({open_sig['kind']})")
 
             telemetry_dict["midpoint"] = {
-                "status": "IN_POSITION" if active_pos else ("SCANNING" if latest_hm >= "09:17" else "BUILDING_OR"),
+                "status": "IN_POSITION" if active_pos else ("DISABLED" if not enabled else ("SCANNING" if latest_hm >= "09:17" else "BUILDING_OR")),
                 "spot": round(bars[-1]["close"], 2),
                 "bar_time": latest_hm,
                 "trades_today": trades_today,

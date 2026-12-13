@@ -120,7 +120,7 @@ def load_portfolio_config() -> dict:
         "require_dual_ema20_cross": True,
         "dual_activation_window_mins": 60,
         "trailing_mode": "ema20_5m",
-        "setups": {"trend_runner": True, "vix_trap": True},
+        "setups": {"trend_runner": True, "vix_trap": True, "midpoint": True},
     }
 
 
@@ -825,6 +825,7 @@ def main() -> None:
             "place_order_fn": place_kotak_order,
             "log_order_fn": log_live_order_event,
             "notify_fn": notify_system,
+            "is_enabled_fn": lambda: bool(_load_portfolio_config().get("setups", {}).get("midpoint", True)),
             "telemetry_dict": BOT_TELEMETRY,
             "engines_dict": LIVE_ENGINES,
         },
