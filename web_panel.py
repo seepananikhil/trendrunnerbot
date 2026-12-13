@@ -71,6 +71,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 _ENV_SAFE_KEYS = (
     "TRADING_MODE",
     "TRADING_LOTS",
+    "MIDPOINT_LOTS",
     "MAX_DAILY_LOSS",
     "PER_TRADE_AUTO_CUT",
     "PER_TRADE_LOSS_LIMIT",
@@ -1770,6 +1771,10 @@ class PanelHandler(BaseHTTPRequestHandler):
                 if port_updates and PORTFOLIO_PATH.exists():
                     try:
                         pcfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8"))
+                        if isinstance(port_updates.get("setups"), dict):
+                            merged_setups = dict(pcfg.get("setups") or {})
+                            merged_setups.update(port_updates["setups"])
+                            port_updates = {**port_updates, "setups": merged_setups}
                         pcfg.update(port_updates)
                         PORTFOLIO_PATH.write_text(json.dumps(pcfg, indent=2), encoding="utf-8")
                     except Exception as exc:

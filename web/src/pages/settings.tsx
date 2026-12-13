@@ -25,6 +25,7 @@ export function SettingsPage() {
     EXPIRY_MODE: "WEEKLY",
     ROLLOVER_DTE: "2",
     TRADING_LOTS: "1",
+    MIDPOINT_LOTS: "1",
     SIZING_MODE: "fixed",
     MAX_DAILY_LOSS: "0",
     PER_TRADE_AUTO_CUT: "false",
@@ -36,6 +37,7 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
   })
   const [instruments, setInstruments] = useState("BOTH")
+  const [setups, setSetups] = useState({ trend_runner: true, vix_trap: true, midpoint: true })
   const [checks, setChecks] = useState<HealthCheck[]>([])
   const [saving, setSaving] = useState(false)
   const [creds, setCreds] = useState({
@@ -53,9 +55,16 @@ export function SettingsPage() {
 
   const load = useCallback(async () => {
     try {
-      const d = await getJSON<{ ok?: boolean; env?: Record<string, string>; portfolio?: { trading_instruments?: string }; checks?: HealthCheck[] }>("/api/settings")
+      const d = await getJSON<{ ok?: boolean; env?: Record<string, string>; portfolio?: { trading_instruments?: string; setups?: { trend_runner?: boolean; vix_trap?: boolean; midpoint?: boolean } }; checks?: HealthCheck[] }>("/api/settings")
       if (d?.env) setEnv((prev) => ({ ...prev, ...d.env }))
       if (d?.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
+      if (d?.portfolio?.setups) {
+        setSetups({
+          trend_runner: d.portfolio.setups.trend_runner ?? true,
+          vix_trap: d.portfolio.setups.vix_trap ?? true,
+          midpoint: d.portfolio.setups.midpoint ?? true,
+        })
+      }
       if (Array.isArray(d?.checks)) setChecks(d.checks)
     } catch {
       toast.error("Failed to load engine settings")
@@ -74,7 +83,7 @@ export function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           env: { ...env, STRIKE_MODE: env.SENSEX_STRIKE_MODE },
-          portfolio: { trading_instruments: instruments },
+          portfolio: { trading_instruments: instruments, setups },
         }),
       })
       const d = await res.json()
@@ -312,6 +321,56 @@ export function SettingsPage() {
                 value={env.TRADING_LOTS || "1"}
                 onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
               />
+            </div>
+            <div className="space-y-1.5">
+              <Label>50% Midpoint Lots (NIFTY)</Label>
+              <Input
+                type="number"
+                min={1}
+                value={env.MIDPOINT_LOTS || env.TRADING_LOTS || "1"}
+                onChange={(e) => setEnv({ ...env, MIDPOINT_LOTS: e.target.value })}
+              />
+            </div>
+            <div className="sm:col-span-2 pt-2 border-t border-border/60 space-y-2.5">
+              <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Strategy Enable / Disable</Label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer">
+                  <div>
+                    <div className="font-semibold text-foreground">Trend Runner</div>
+                    <div className="text-[11px] text-muted-foreground">15m ORB + VIX</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={setups.trend_runner}
+                    onChange={(e) => setSetups({ ...setups, trend_runner: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer">
+                  <div>
+                    <div className="font-semibold text-foreground">VIX Trap</div>
+                    <div className="text-[11px] text-muted-foreground">Reversal setup</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={setups.vix_trap}
+                    onChange={(e) => setSetups({ ...setups, vix_trap: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer">
+                  <div>
+                    <div className="font-semibold text-foreground">50% Midpoint</div>
+                    <div className="text-[11px] text-muted-foreground">NIFTY ATM scalper</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={setups.midpoint}
+                    onChange={(e) => setSetups({ ...setups, midpoint: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
+                  />
+                </label>
+              </div>
             </div>
           </CardContent>
         </Card>
