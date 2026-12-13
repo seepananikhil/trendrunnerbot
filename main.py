@@ -82,12 +82,14 @@ from strategy_engine import TrendRunnerPaperEngine, compute_indicators, get_vix_
 from telegram_bot import start_telegram_bot
 from telegram_notifier import dispatch_daily_eod_report, notify_system
 from web_panel import start_web_panel
+from midpoint_runner import run_midpoint_loop
 
 STOP_EVENT = threading.Event()
-LIVE_ENGINES: Dict[str, TrendRunnerPaperEngine] = {}
+LIVE_ENGINES: Dict[str, Any] = {}
 BOT_TELEMETRY: Dict[str, Any] = {
     "nifty": {"status": "WAITING", "spot": 0.0, "or_high": 0.0, "or_low": 0.0, "ema20": 0.0, "vix_chg": 0.0, "bar_time": "--:--", "trades_today": 0},
     "sensex": {"status": "WAITING", "spot": 0.0, "or_high": 0.0, "or_low": 0.0, "ema20": 0.0, "vix_chg": 0.0, "bar_time": "--:--", "trades_today": 0},
+    "midpoint": {"status": "WAITING", "spot": 0.0, "bar_time": "--:--", "trades_today": 0},
 }
 DUAL_CONFLUENCE_STATE: Dict[str, Any] = {
     "armed": {},
@@ -764,12 +766,17 @@ def scheduler_loop() -> None:
 
 def get_status_summary() -> str:
     lines = []
-    for key in ("nifty", "sensex"):
+    for key in ("nifty", "sensex", "midpoint"):
         eng = LIVE_ENGINES.get(key)
         if eng:
-            pos = eng.active_position
+            if isinstance(eng, dict):
+                pos = eng.get("active_position")
+                trades_today = eng.get("trades_today", 0)
+            else:
+                pos = eng.active_position
+                trades_today = eng.trades_today
             pos_str = f"IN_POS ({pos['side']} {pos.get('option_symbol', pos.get('option'))})" if pos else "SCANNING"
-            lines.append(f"{key.upper()}: {pos_str} | Trades: {eng.trades_today}")
+            lines.append(f"{key.upper()}: {pos_str} | Trades: {trades_today}")
     return "\n".join(lines)
 
 
@@ -805,6 +812,25 @@ def main() -> None:
     threading.Thread(target=scheduler_loop, daemon=True, name="scheduler").start()
     threading.Thread(target=strategy_runner_loop, args=("NIFTY",), daemon=True, name="strategy-nifty").start()
     threading.Thread(target=strategy_runner_loop, args=("SENSEX",), daemon=True, name="strategy-sensex").start()
+    threading.Thread(
+        target=run_midpoint_loop,
+        kwargs={
+            "live_dir": LIVE_DIR,
+            "stop_event": STOP_EVENT,
+            "stop_file": STOP_FILE,
+            "is_live_fn": is_live_mode,
+            "is_risk_locked_fn": is_risk_locked,
+            "is_realtime_bar_fn": _is_realtime_bar,
+            "get_option_ltp_fn": get_live_option_ltp,
+            "place_order_fn": place_kotak_order,
+            "log_order_fn": log_live_order_event,
+            "notify_fn": notify_system,
+            "telemetry_dict": BOT_TELEMETRY,
+            "engines_dict": LIVE_ENGINES,
+        },
+        daemon=True,
+        name="strategy-midpoint",
+    ).start()
 
     while not STOP_EVENT.is_set():
         time.sleep(1)

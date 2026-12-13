@@ -1318,9 +1318,9 @@ class PanelHandler(BaseHTTPRequestHandler):
             env_safe = {k: os.getenv(k, "") for k in _ENV_SAFE_KEYS}
             running_strategy = []
             for sym_key, eng in _ENGINES_REF.items():
-                pos = getattr(eng, "active_position", None)
+                pos = eng.get("active_position") if isinstance(eng, dict) else getattr(eng, "active_position", None)
                 if pos:
-                    lot_sz = getattr(eng, "lot_size", 65 if sym_key == "nifty" else 20)
+                    lot_sz = getattr(eng, "lot_size", 65 if sym_key in ("nifty", "midpoint") else 20)
                     lots = int(pos.get("base_lots", 1)) + (1 if pos.get("pyramided") else 0)
                     running_strategy.append({
                         "index": sym_key.upper(),
@@ -1700,7 +1700,8 @@ class PanelHandler(BaseHTTPRequestHandler):
                         new_session_cookie = f"tr_session={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={_SESSION_TTL_SEC}"
                     if "STRIKE_MODE" in clean_updates:
                         for eng in _ENGINES_REF.values():
-                            eng.strike_mode = clean_updates["STRIKE_MODE"].strip().lower()
+                            if hasattr(eng, "strike_mode"):
+                                eng.strike_mode = clean_updates["STRIKE_MODE"].strip().lower()
                     if "SENSEX_STRIKE_MODE" in clean_updates and "sensex" in _ENGINES_REF:
                         _ENGINES_REF["sensex"].strike_mode = clean_updates["SENSEX_STRIKE_MODE"].strip().lower()
                     if "NIFTY_STRIKE_MODE" in clean_updates and "nifty" in _ENGINES_REF:
@@ -1713,33 +1714,38 @@ class PanelHandler(BaseHTTPRequestHandler):
                             pass
                     if "SIZING_MODE" in clean_updates:
                         for eng in _ENGINES_REF.values():
-                            eng.sizing_mode = clean_updates["SIZING_MODE"].strip().lower()
+                            if hasattr(eng, "sizing_mode"):
+                                eng.sizing_mode = clean_updates["SIZING_MODE"].strip().lower()
                     if "ACCOUNT_CAPITAL" in clean_updates:
                         try:
                             cap_val = float(clean_updates["ACCOUNT_CAPITAL"])
                             for eng in _ENGINES_REF.values():
-                                eng.account_capital = cap_val
+                                if hasattr(eng, "account_capital"):
+                                    eng.account_capital = cap_val
                         except ValueError:
                             pass
                     if "CAPITAL_PER_LOT" in clean_updates:
                         try:
                             cpl_val = float(clean_updates["CAPITAL_PER_LOT"])
                             for eng in _ENGINES_REF.values():
-                                eng.capital_per_lot = cpl_val
+                                if hasattr(eng, "capital_per_lot"):
+                                    eng.capital_per_lot = cpl_val
                         except ValueError:
                             pass
                     if "MAX_LOTS_CAP" in clean_updates:
                         try:
                             mlc_val = int(clean_updates["MAX_LOTS_CAP"])
                             for eng in _ENGINES_REF.values():
-                                eng.max_lots_cap = mlc_val
+                                if hasattr(eng, "max_lots_cap"):
+                                    eng.max_lots_cap = mlc_val
                         except ValueError:
                             pass
                     if "TRADING_LOTS" in clean_updates:
                         try:
                             new_lots = int(clean_updates["TRADING_LOTS"])
                             for eng in _ENGINES_REF.values():
-                                eng.lots = new_lots
+                                if hasattr(eng, "lots"):
+                                    eng.lots = new_lots
                         except ValueError:
                             pass
 
