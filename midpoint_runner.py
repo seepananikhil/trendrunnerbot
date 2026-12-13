@@ -262,6 +262,12 @@ def run_midpoint_loop(
                         side_str = "CALL" if open_sig["sign"] == 1 else "PUT"
                         opt_type = "CE" if open_sig["sign"] == 1 else "PE"
                         strike = int(round(open_sig["entry"] / 50.0) * 50)
+                        nifty_eng = engines_dict.get("nifty")
+                        nifty_pos = nifty_eng.get("active_position") if isinstance(nifty_eng, dict) else getattr(nifty_eng, "active_position", None)
+                        if nifty_pos and int(nifty_pos.get("strike") or 0) == strike and str(nifty_pos.get("opt_type") or "").upper() == opt_type:
+                            old_st = strike
+                            strike = old_st + (50 if opt_type == "CE" else -50)
+                            logger.info(f"[MIDPOINT] Strike {old_st}{opt_type} already active in Trend Runner; shifting Midpoint to {strike}{opt_type}.")
                         q = get_option_ltp_fn("NIFTY", strike, opt_type, bypass_cache=True)
                         opt_sym = str((q or {}).get("symbol") or "")
                         sig_ltp = float((q or {}).get("ltp") or 0.0)

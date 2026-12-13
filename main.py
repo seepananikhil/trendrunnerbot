@@ -343,6 +343,17 @@ def make_entry_handler(symbol: str, lot_size: int):
             logger.warning(f"[{symbol}] Live entry skipped: Risk Lock or STOP_TRADING active.")
             return
 
+        if symbol.upper() == "NIFTY" and pos.get("strike") and pos.get("opt_type"):
+            mp_eng = LIVE_ENGINES.get("midpoint")
+            mp_pos = mp_eng.get("active_position") if isinstance(mp_eng, dict) else getattr(mp_eng, "active_position", None)
+            if mp_pos and int(mp_pos.get("strike") or 0) == int(pos["strike"]) and str(mp_pos.get("opt_type") or "").upper() == str(pos["opt_type"]).upper():
+                old_st = int(pos["strike"])
+                new_st = old_st + (50 if str(pos["opt_type"]).upper() == "CE" else -50)
+                pos["strike"] = new_st
+                pos["option"] = f"NIFTY {new_st} {pos['opt_type']}"
+                pos["option_symbol"] = ""
+                logger.info(f"[NIFTY] Strike {old_st}{pos['opt_type']} already live in Midpoint; shifting Trend Runner to {new_st}{pos['opt_type']}.")
+
         opt_symbol = pos.get("option_symbol") or ""
         if not opt_symbol or " " in opt_symbol or opt_symbol == pos.get("option"):
             q = get_live_option_ltp(symbol, pos["strike"], pos["opt_type"], bypass_cache=True)
