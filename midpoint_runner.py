@@ -18,7 +18,9 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parent
-if str(REPO_ROOT) not in sys.path:
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if (REPO_ROOT / "strategies" / "midpoint_scalper").exists() and str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import midpoint_strategy
