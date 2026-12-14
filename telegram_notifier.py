@@ -319,17 +319,35 @@ def dispatch_daily_eod_report(
 ) -> bool:
     """Summarize today's closed trades and send EOD performance report via Telegram."""
     date_str = target_date or datetime.now(IST).strftime("%Y-%m-%d")
-    trades_csv = ROOT / "data" / "performance" / "trend_runner_trades.csv"
+    perf_dir = ROOT / "data" / "performance"
+    csv_candidates = [
+        (perf_dir / "trend_runner_paper_trades.csv", "NIFTY"),
+        (perf_dir / "trend_runner_sensex_paper_trades.csv", "SENSEX"),
+        (perf_dir / "trend_runner_trades.csv", ""),
+    ]
 
     rows = []
-    if trades_csv.exists():
+    seen_keys = set()
+    for trades_csv, default_sym in csv_candidates:
+        if not trades_csv.exists():
+            continue
         try:
             with trades_csv.open("r", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
                     if str(r.get("date", "")).strip() == date_str:
-                        rows.append(r)
+                        if not r.get("symbol") and default_sym:
+                            r["symbol"] = default_sym
+                        k = (
+                            date_str,
+                            str(r.get("symbol") or default_sym).upper(),
+                            str(r.get("trade_num") or ""),
+                            str(r.get("entry_time") or ""),
+                        )
+                        if k not in seen_keys:
+                            seen_keys.add(k)
+                            rows.append(r)
         except Exception as exc:
-            logger.warning(f"Failed reading trades CSV for EOD report: {exc}")
+            logger.warning(f"Failed reading {trades_csv.name} for EOD report: {exc}")
 
     total_pnl = sum(float(r.get("pnl_rupees") or 0.0) for r in rows)
     wins = [r for r in rows if float(r.get("pnl_rupees") or 0.0) >= 0]
