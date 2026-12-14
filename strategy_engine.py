@@ -919,7 +919,9 @@ class TrendRunnerPaperEngine:
                         sl_px = entry_px + sl_dist
                     effective_sl_pts = sl_dist
                 else:
-                    effective_sl_pts = self.sl_points if trade_num == 1 else self.reentry_sl_points
+                    dyn_sl = get_initial_sl_pts(self.symbol, entry_px)
+                    cfg_sl = self.sl_points if trade_num == 1 else self.reentry_sl_points
+                    effective_sl_pts = max(float(cfg_sl), dyn_sl)
                     sl_px = entry_px - effective_sl_pts if sig == "LONG" else entry_px + effective_sl_pts
             opt_type = "CE" if sig == "LONG" else "PE"
 

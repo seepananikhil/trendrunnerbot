@@ -44,8 +44,17 @@ SLOW_VIX_PUT_END_TIME: str = "12:30"
 SLOW_VIX_PUT_BODY_TH: float = 0.85
 
 
-def get_initial_sl_pts(symbol: str) -> float:
-    return SENSEX_INITIAL_SL_PTS if symbol.upper() == "SENSEX" else NIFTY_INITIAL_SL_PTS
+NIFTY_SL_SPOT_PCT: float = 0.0023
+SENSEX_SL_SPOT_PCT: float = 0.0026
+
+
+def get_initial_sl_pts(symbol: str, spot_px: float = 0.0) -> float:
+    """Return initial SL distance: max(static floor, % of spot) so SL scales automatically with index growth."""
+    if symbol.upper() == "SENSEX":
+        dyn = round(float(spot_px) * SENSEX_SL_SPOT_PCT, 1) if spot_px and spot_px > 0 else 0.0
+        return max(SENSEX_INITIAL_SL_PTS, dyn)
+    dyn = round(float(spot_px) * NIFTY_SL_SPOT_PCT, 1) if spot_px and spot_px > 0 else 0.0
+    return max(NIFTY_INITIAL_SL_PTS, dyn)
 
 
 def get_ema_buffer_pts(symbol: str) -> float:
