@@ -343,16 +343,14 @@ def make_entry_handler(symbol: str, lot_size: int):
             logger.warning(f"[{symbol}] Live entry skipped: Risk Lock or STOP_TRADING active.")
             return
 
-        if symbol.upper() == "NIFTY" and pos.get("strike") and pos.get("opt_type"):
-            mp_eng = LIVE_ENGINES.get("midpoint")
-            mp_pos = mp_eng.get("active_position") if isinstance(mp_eng, dict) else getattr(mp_eng, "active_position", None)
-            if mp_pos and int(mp_pos.get("strike") or 0) == int(pos["strike"]) and str(mp_pos.get("opt_type") or "").upper() == str(pos["opt_type"]).upper():
-                old_st = int(pos["strike"])
-                new_st = old_st + (50 if str(pos["opt_type"]).upper() == "CE" else -50)
+        if pos.get("strike") and pos.get("opt_type"):
+            from strategy_registry import resolve_non_conflicting_strike
+            old_st = int(pos["strike"])
+            new_st = resolve_non_conflicting_strike(symbol.lower(), symbol, old_st, pos["opt_type"], LIVE_ENGINES)
+            if new_st != old_st:
                 pos["strike"] = new_st
-                pos["option"] = f"NIFTY {new_st} {pos['opt_type']}"
+                pos["option"] = f"{symbol.upper()} {new_st} {pos['opt_type']}"
                 pos["option_symbol"] = ""
-                logger.info(f"[NIFTY] Strike {old_st}{pos['opt_type']} already live in Midpoint; shifting Trend Runner to {new_st}{pos['opt_type']}.")
 
         opt_symbol = pos.get("option_symbol") or ""
         if not opt_symbol or " " in opt_symbol or opt_symbol == pos.get("option"):
@@ -860,7 +858,7 @@ def main() -> None:
             "place_order_fn": place_kotak_order,
             "log_order_fn": log_live_order_event,
             "notify_fn": notify_system,
-            "is_enabled_fn": lambda: bool(_load_portfolio_config().get("setups", {}).get("midpoint", True)),
+            "is_enabled_fn": lambda: __import__("strategy_registry").is_strategy_enabled("midpoint", _load_portfolio_config()),
             "telemetry_dict": BOT_TELEMETRY,
             "engines_dict": LIVE_ENGINES,
         },

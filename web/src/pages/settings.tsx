@@ -37,7 +37,11 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
   })
   const [instruments, setInstruments] = useState("BOTH")
-  const [setups, setSetups] = useState({ trend_runner: true, midpoint: true })
+  const [setups, setSetups] = useState<Record<string, boolean>>({ trend_runner: true, midpoint: true })
+  const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean }>>([
+    { id: "trend_runner", name: "Trend Runner", description: "15m ORB + VIX Dual Confluence", instruments: ["NIFTY", "SENSEX"], enabled: true },
+    { id: "midpoint", name: "50% Midpoint", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true },
+  ])
   const [checks, setChecks] = useState<HealthCheck[]>([])
   const [saving, setSaving] = useState(false)
   const [creds, setCreds] = useState({
@@ -55,14 +59,22 @@ export function SettingsPage() {
 
   const load = useCallback(async () => {
     try {
-      const d = await getJSON<{ ok?: boolean; env?: Record<string, string>; portfolio?: { trading_instruments?: string; setups?: { trend_runner?: boolean; midpoint?: boolean } }; checks?: HealthCheck[] }>("/api/settings")
+      const d = await getJSON<{
+        ok?: boolean
+        env?: Record<string, string>
+        portfolio?: { trading_instruments?: string; setups?: Record<string, boolean> }
+        strategy_catalog?: Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean }>
+        checks?: HealthCheck[]
+      }>("/api/settings")
       if (d?.env) setEnv((prev) => ({ ...prev, ...d.env }))
       if (d?.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
-      if (d?.portfolio?.setups) {
-        setSetups({
-          trend_runner: d.portfolio.setups.trend_runner ?? true,
-          midpoint: d.portfolio.setups.midpoint ?? true,
-        })
+      if (Array.isArray(d?.strategy_catalog) && d.strategy_catalog.length > 0) {
+        setStrategyCatalog(d.strategy_catalog)
+        const nextSetups: Record<string, boolean> = {}
+        for (const s of d.strategy_catalog) nextSetups[s.id] = Boolean(s.enabled)
+        setSetups(nextSetups)
+      } else if (d?.portfolio?.setups) {
+        setSetups((prev) => ({ ...prev, ...d.portfolio!.setups }))
       }
       if (Array.isArray(d?.checks)) setChecks(d.checks)
     } catch {
@@ -333,30 +345,25 @@ export function SettingsPage() {
             <div className="sm:col-span-2 pt-2 border-t border-border/60 space-y-2.5">
               <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Strategy Enable / Disable</Label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer">
-                  <div>
-                    <div className="font-semibold text-foreground">Trend Runner</div>
-                    <div className="text-[11px] text-muted-foreground">15m ORB + VIX</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={setups.trend_runner}
-                    onChange={(e) => setSetups({ ...setups, trend_runner: e.target.checked })}
-                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                  />
-                </label>
-                <label className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer">
-                  <div>
-                    <div className="font-semibold text-foreground">50% Midpoint</div>
-                    <div className="text-[11px] text-muted-foreground">NIFTY ATM scalper</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={setups.midpoint}
-                    onChange={(e) => setSetups({ ...setups, midpoint: e.target.checked })}
-                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                  />
-                </label>
+                {strategyCatalog.map((item) => (
+                  <label
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer"
+                  >
+                    <div>
+                      <div className="font-semibold text-foreground">{item.name}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {item.description} · {item.instruments.join("/")}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(setups[item.id])}
+                      onChange={(e) => setSetups({ ...setups, [item.id]: e.target.checked })}
+                      className="h-4 w-4 accent-emerald-500 cursor-pointer"
+                    />
+                  </label>
+                ))}
               </div>
             </div>
           </CardContent>

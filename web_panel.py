@@ -1476,10 +1476,12 @@ class PanelHandler(BaseHTTPRequestHandler):
             port_cfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {}
             tok_st = kotak_token_status(auto_login=False)
             r_locked, _ = is_risk_locked()
+            from strategy_registry import get_strategy_catalog
             self._send_json(200, {
                 "ok": True,
                 "env": env_safe,
                 "portfolio": port_cfg,
+                "strategy_catalog": get_strategy_catalog(port_cfg),
                 "checks": _build_health_checks(tok_st, r_locked),
             })
             return
