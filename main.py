@@ -76,7 +76,7 @@ logger = logging.getLogger("engine")
 
 from broker_kotak import available_kotak_funds, kotak_login, kotak_token_status, place_kotak_order
 from market_data import MarketDataStreamer
-from option_pricing import clear_scrip_cache, get_live_option_ltp
+from option_pricing import clear_scrip_cache, get_live_option_ltp, resolve_option_symbol
 from risk_guardian import clear_risk_lock, is_risk_locked, start_risk_guardian
 from strategy_engine import TrendRunnerPaperEngine, compute_indicators, get_vix_change_pct
 from telegram_bot import start_telegram_bot
@@ -360,6 +360,11 @@ def make_entry_handler(symbol: str, lot_size: int):
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
                 pos["option_symbol"] = opt_symbol
+            else:
+                s_info = resolve_option_symbol(symbol, pos["strike"], pos["opt_type"])
+                if s_info and s_info.get("symbol"):
+                    opt_symbol = s_info["symbol"]
+                    pos["option_symbol"] = opt_symbol
 
         if not opt_symbol or " " in opt_symbol:
             err = f"Cannot place live entry for {symbol}: unresolved option trading symbol ({opt_symbol!r})."
@@ -421,6 +426,10 @@ def make_exit_handler(symbol: str, lot_size: int):
             q = get_live_option_ltp(symbol, pos["strike"], pos.get("opt_type", "CE"), bypass_cache=True)
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
+            else:
+                s_info = resolve_option_symbol(symbol, pos["strike"], pos.get("opt_type", "CE"))
+                if s_info and s_info.get("symbol"):
+                    opt_symbol = s_info["symbol"]
 
         if not opt_symbol or " " in opt_symbol:
             err = f"Cannot hit live exit for {symbol}: unresolved option trading symbol ({opt_symbol!r})."

@@ -325,7 +325,7 @@ def get_live_option_ltp(
             break
         except Exception as exc:
             err_s = str(exc).lower()
-            if allow_reconnect and attempt == 0 and ("disconnected" in err_s or "connection" in err_s or "reset" in err_s):
+            if attempt == 0 and ("disconnected" in err_s or "connection" in err_s or "reset" in err_s):
                 reconnect_kotak_client()
                 client = get_kotak_client()
                 if client:
@@ -336,6 +336,26 @@ def get_live_option_ltp(
     if cached and (now_ts - cached[0] < 30.0):
         return cached[1]
     return None
+
+
+def resolve_option_symbol(
+    symbol_name: str = "NIFTY",
+    strike: int = 22500,
+    opt_type: str = "CE",
+    expiry_date: Optional[str] = None,
+    expiry_mode: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Resolve option trading symbol/token without requiring live quote LTP to succeed."""
+    client = get_kotak_client()
+    if not client:
+        return None
+    info = _get_or_search_scrip(client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode)
+    if not info:
+        reconnect_kotak_client()
+        client = get_kotak_client()
+        if client:
+            info = _get_or_search_scrip(client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode)
+    return info
 
 
 def get_live_option_pair_ltp(
