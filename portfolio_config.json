@@ -19,7 +19,7 @@
     "williams_fractal": false
   },
   "nifty_settings": {
-    "initial_sl_pts": 55.0,
+    "initial_sl_pts": 60.0,
     "call_cutoff_time": "10:45",
     "reentry_cooloff_bars": 30,
     "vix_th": 1.8,
