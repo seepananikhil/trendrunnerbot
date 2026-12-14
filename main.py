@@ -360,6 +360,14 @@ def make_entry_handler(symbol: str, lot_size: int):
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
                 pos["option_symbol"] = opt_symbol
+            if (not opt_symbol or " " in opt_symbol) and pos.get("strike"):
+                from option_pricing import _get_or_search_scrip
+                from broker_kotak import get_kotak_client as _gk
+                _kc = _gk()
+                _si = _get_or_search_scrip(_kc, symbol, int(pos["strike"]), pos["opt_type"]) if _kc else None
+                if _si and _si.get("symbol"):
+                    opt_symbol = _si["symbol"]
+                    pos["option_symbol"] = opt_symbol
             else:
                 s_info = resolve_option_symbol(symbol, pos["strike"], pos["opt_type"])
                 if s_info and s_info.get("symbol"):
@@ -426,6 +434,13 @@ def make_exit_handler(symbol: str, lot_size: int):
             q = get_live_option_ltp(symbol, pos["strike"], pos.get("opt_type", "CE"), bypass_cache=True)
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
+            if not opt_symbol or " " in opt_symbol:
+                from option_pricing import _get_or_search_scrip
+                from broker_kotak import get_kotak_client as _gk
+                _kc = _gk()
+                _si = _get_or_search_scrip(_kc, symbol, int(pos["strike"]), pos.get("opt_type", "CE")) if _kc else None
+                if _si and _si.get("symbol"):
+                    opt_symbol = _si["symbol"]
             else:
                 s_info = resolve_option_symbol(symbol, pos["strike"], pos.get("opt_type", "CE"))
                 if s_info and s_info.get("symbol"):
