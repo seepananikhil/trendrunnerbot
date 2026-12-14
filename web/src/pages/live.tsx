@@ -352,15 +352,18 @@ function ActiveStrategyPositionCard({
   const lotSize = pos.lot_size || (symbol === "SENSEX" ? 20 : 65)
   const lots = (pos.base_lots || 1) + (pos.pyramided ? 1 : 0)
 
-  // Real option P&L from live broker option quote
+  // Real option P&L from live broker option quote only (no spot-delta estimates)
   const hasRealOpt = pos.option_ltp != null && pos.option_entry_price != null && Number(pos.option_entry_price) > 0
-  const realPnl = pos.real_pnl_rs != null 
-    ? Number(pos.real_pnl_rs)
-    : (hasRealOpt 
-      ? ((Number(pos.option_ltp) - Number(pos.option_entry_price)) * (pos.base_lots || 1) * lotSize + (pos.pyramided && pos.pyramid_option_entry ? (Number(pos.option_ltp) - Number(pos.pyramid_option_entry)) * lotSize : 0)) 
-      : (ptsDiff * 0.65 * (lots * lotSize)))
+  const optPts = pos.option_points ?? pos.option_pnl_pts ?? (hasRealOpt ? (Number(pos.option_ltp) - Number(pos.option_entry_price)) : null)
+  const realPnl: number | null = pos.option_pnl_rs != null
+    ? Number(pos.option_pnl_rs)
+    : (pos.real_pnl_rs != null
+      ? Number(pos.real_pnl_rs)
+      : (hasRealOpt
+        ? ((Number(pos.option_ltp) - Number(pos.option_entry_price)) * (pos.base_lots || 1) * lotSize + (pos.pyramided && pos.pyramid_option_entry ? (Number(pos.option_ltp) - Number(pos.pyramid_option_entry)) * lotSize : 0))
+        : null))
   const displayPnl = realPnl
-  const isPnlPositive = displayPnl >= 0
+  const isPnlPositive = (displayPnl ?? 0) >= 0
 
   const isLockingProfit = pos.current_sl && (isLong ? pos.current_sl > pos.entry_price : pos.current_sl < pos.entry_price)
   const lockedPts = isLockingProfit ? Math.abs(pos.current_sl - pos.entry_price) : 0
@@ -398,8 +401,8 @@ function ActiveStrategyPositionCard({
 
         {/* Real-time Money P&L & Index Points */}
         <div className="text-right shrink-0">
-          <div className={`text-sm font-extrabold font-mono ${isPnlPositive ? "text-emerald-500" : "text-rose-500"}`}>
-            {isPnlPositive ? "+" : ""}{fmtRs(displayPnl)}
+          <div className={`text-sm font-extrabold font-mono ${displayPnl == null ? "text-muted-foreground" : isPnlPositive ? "text-emerald-500" : "text-rose-500"}`}>
+            {displayPnl == null ? "—" : `${isPnlPositive ? "+" : ""}${fmtRs(displayPnl)}`}
           </div>
           <div className="text-[10px] text-muted-foreground font-mono">
             {isProfit ? "+" : ""}{ptsDiff.toFixed(1)} pt spot
@@ -436,8 +439,8 @@ function ActiveStrategyPositionCard({
             <div>
               <span className="text-muted-foreground text-[10px]">Opt LTP: </span>
               <span className="font-bold text-emerald-500">₹{Number(pos.option_ltp).toFixed(1)}</span>
-              <span className="text-[10px] text-emerald-500 font-bold ml-1">
-                ({pos.option_points >= 0 ? "+" : ""}{Number(pos.option_points).toFixed(1)}pt)
+              <span className={`text-[10px] font-bold ml-1 ${(optPts ?? 0) >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
+                {optPts != null ? `(${optPts >= 0 ? "+" : ""}${Number(optPts).toFixed(1)}pt)` : ""}
               </span>
             </div>
           </div>
@@ -784,37 +787,20 @@ export function LivePage() {
     return pts
   }, [activeSensexStrategy, activeNiftyStrategy])
 
-  // Running strategy real/estimated option P&L (₹)
+  // Running strategy real option P&L (₹) — real quotes only, no spot-delta estimates
   const strategyLiveEstPnl = useMemo(() => {
     let pnl = 0
-    if (activeSensexStrategy?.active_position) {
-      const pos = activeSensexStrategy.active_position as any
+    for (const st of [activeSensexStrategy, activeNiftyStrategy]) {
+      const pos = st?.active_position as any
+      if (!pos) continue
       if (pos.option_pnl_rs != null) {
         pnl += Number(pos.option_pnl_rs)
       } else if (pos.real_pnl_rs != null) {
         pnl += Number(pos.real_pnl_rs)
-      } else {
-        const spot = (sensexLtp && sensexLtp > 0) ? sensexLtp : (activeSensexStrategy.spot || pos.entry_price)
-        const pts = (pos.side === "LONG" || pos.side === "CALL") ? (spot - pos.entry_price) : (pos.entry_price - spot)
-        const lots = (pos.base_lots || 1) + (pos.pyramided ? 1 : 0)
-        pnl += pts * 0.65 * (lots * 20)
-      }
-    }
-    if (activeNiftyStrategy?.active_position) {
-      const pos = activeNiftyStrategy.active_position as any
-      if (pos.option_pnl_rs != null) {
-        pnl += Number(pos.option_pnl_rs)
-      } else if (pos.real_pnl_rs != null) {
-        pnl += Number(pos.real_pnl_rs)
-      } else {
-        const spot = (niftyLtp && niftyLtp > 0) ? niftyLtp : (activeNiftyStrategy.spot || pos.entry_price)
-        const pts = (pos.side === "LONG" || pos.side === "CALL") ? (spot - pos.entry_price) : (pos.entry_price - spot)
-        const lots = (pos.base_lots || 1) + (pos.pyramided ? 1 : 0)
-        pnl += pts * 0.65 * (lots * 65)
       }
     }
     return pnl
-  }, [activeSensexStrategy, activeNiftyStrategy, sensexLtp, niftyLtp])
+  }, [activeSensexStrategy, activeNiftyStrategy])
 
   // Aggregate active count (manual scalp trades + running automated strategy trades)
   const totalActiveCount = openTrades.length + strategyActiveCount
