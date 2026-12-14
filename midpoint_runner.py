@@ -24,7 +24,7 @@ if (REPO_ROOT / "strategies" / "midpoint_scalper").exists() and str(REPO_ROOT) n
     sys.path.insert(0, str(REPO_ROOT))
 
 import midpoint_strategy
-from strategies.midpoint_scalper import midpoint_day_state
+from strategies.midpoint_scalper import SENSEX_MIDPOINT_PARAMS, midpoint_day_state
 
 IST = timezone(timedelta(hours=5, minutes=30))
 logger = logging.getLogger("engine.midpoint")
@@ -51,8 +51,10 @@ def df_to_closed_bars(df: pd.DataFrame) -> list[dict]:
     return bars
 
 
-def step_midpoint_state(bars: list[dict], scale: float = 1.0) -> dict[str, Any]:
+def step_midpoint_state(bars: list[dict], symbol: str = "NIFTY", scale: float = 1.0) -> dict[str, Any]:
     """Evaluate closed bars through Muse's phase machine and return closed trades + any open signal."""
+    if symbol.strip().upper() == "SENSEX":
+        return midpoint_day_state(bars, **SENSEX_MIDPOINT_PARAMS)
     return midpoint_day_state(bars, scale=scale)
 
 
@@ -137,7 +139,7 @@ def run_midpoint_loop(
                 continue
             last_bar_hm = latest_hm
 
-            state = step_midpoint_state(bars, scale=scale)
+            state = step_midpoint_state(bars, symbol=sym_u, scale=scale)
             lots = max(1, int(os.getenv(lot_env, os.getenv("MIDPOINT_LOTS", os.getenv("TRADING_LOTS", "1"))) or 1))
             qty = lots * lot_size
             product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"

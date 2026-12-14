@@ -159,7 +159,7 @@ def midpoint_entry_signal(bars):
     return None
 
 
-def midpoint_trade_exit(bars, signal):
+def midpoint_trade_exit(bars, signal, sl_pts: float = 30.0, target_pts: float = 100.0, trail_arm: float = 45.0, trail_gap: float = 4.0):
     """Replay the exporter stop, target and trailing rules on closed candles.
 
     User rule (2026-12, Dec-08): NO trailing SL until +40 favourable points.
@@ -175,7 +175,7 @@ def midpoint_trade_exit(bars, signal):
     """
     i, sign = signal["index"], signal["sign"]
     entry, mid = sign * signal["entry"], sign * signal["midpoint"]
-    stop, target, best = entry - 30, entry + 100, entry
+    stop, target, best = entry - sl_pts, entry + target_pts, entry
     trailing = False
     for j in range(i + 1, min(len(bars), i + 46)):
         bar = bars[j]
@@ -208,9 +208,9 @@ def midpoint_trade_exit(bars, signal):
         if _wick_hit and _close_wrong and _reached_mid_exit:
             return j, _lvl, "MID_WICK_SOFT"
         best = max(best, favorable)
-        if best - entry >= 45:
+        if best - entry >= trail_arm:
             trailing = True
-            candidate = best - 4
+            candidate = best - trail_gap
             stop = max(stop, entry + 5, candidate)
         if j == i + 30 and not trailing and (best - entry) < 25:
             return j, bar["close"], "TIME_EXIT"
@@ -397,9 +397,29 @@ def _unscale_exit(ex, scale: float):
     return (idx, round(px * scale, 2), reason)
 
 
-def midpoint_day_state(bars, scale: float = 1.0):
+SENSEX_MIDPOINT_PARAMS = {
+    "scale": 3.0,
+    "sl_pts": 120.0,
+    "target_pts": 300.0,
+    "trail_arm": 105.0,
+    "trail_gap": 12.0,
+}
+
+
+def midpoint_day_state(
+    bars,
+    scale: float = 1.0,
+    sl_pts: float = 30.0,
+    target_pts: float = 100.0,
+    trail_arm: float = 45.0,
+    trail_gap: float = 4.0,
+):
     """Evaluate closed bars through the phase machine; return {'closed': [...], 'open': sig_or_None}."""
     work = _scale_bars(bars, scale)
+    s_sl = sl_pts / scale
+    s_tgt = target_pts / scale
+    s_arm = trail_arm / scale
+    s_gap = trail_gap / scale
     closed = []
     open_sig = None
 
@@ -413,7 +433,7 @@ def midpoint_day_state(bars, scale: float = 1.0):
     sig = _arm_wait_pullback(work, sig)
     if not sig:
         return {"closed": closed, "open": None}
-    ex = midpoint_trade_exit(work, sig)
+    ex = midpoint_trade_exit(work, sig, sl_pts=s_sl, target_pts=s_tgt, trail_arm=s_arm, trail_gap=s_gap)
     if not ex:
         return {"closed": closed, "open": _unscale_sig(sig, scale)}
 
@@ -464,7 +484,7 @@ def midpoint_day_state(bars, scale: float = 1.0):
                 if not s2:
                     break
                 s2 = {**s2, "kind": "REENTRY" if s2["sign"] == psign else "REV2"}
-        ex2 = midpoint_trade_exit(work, s2)
+        ex2 = midpoint_trade_exit(work, s2, sl_pts=s_sl, target_pts=s_tgt, trail_arm=s_arm, trail_gap=s_gap)
         if not ex2:
             open_sig = s2
             break
@@ -477,6 +497,20 @@ def midpoint_day_state(bars, scale: float = 1.0):
     }
 
 
-def midpoint_day_trades(bars, scale: float = 1.0):
+def midpoint_day_trades(
+    bars,
+    scale: float = 1.0,
+    sl_pts: float = 30.0,
+    target_pts: float = 100.0,
+    trail_arm: float = 45.0,
+    trail_gap: float = 4.0,
+):
     """Full-day phase machine: first entry, then SL_FLIP / REENTRY / REV2 / REV3 follow-ups."""
-    return midpoint_day_state(bars, scale=scale)["closed"]
+    return midpoint_day_state(
+        bars,
+        scale=scale,
+        sl_pts=sl_pts,
+        target_pts=target_pts,
+        trail_arm=trail_arm,
+        trail_gap=trail_gap,
+    )["closed"]
