@@ -364,64 +364,84 @@ def _arm_wait_pullback(bars, sig, max_dist=ARM_MAX_DIST, pull_offset=ARM_PULL_OF
     return None
 
 
-def midpoint_day_trades(bars):
-    """Full-day phase machine: first entry, then SL_FLIP / REENTRY / REV2 / REV3 follow-ups.
+def _scale_bars(bars, scale: float):
+    if scale == 1.0:
+        return bars
+    inv = 1.0 / scale
+    return [
+        {
+            **b,
+            "open": b["open"] * inv,
+            "high": b["high"] * inv,
+            "low": b["low"] * inv,
+            "close": b["close"] * inv,
+        }
+        for b in bars
+    ]
 
-    - STOP exit  -> immediate opposite-side flip at the stop bar's close (SL_FLIP);
-      if the flip also stops, rescan the same range for the flip-back entry (REV3).
-    - TRAIL_STOP exit -> rescan same range (same side = REENTRY, opposite = REV2).
-      NOTE: an immediate flip on TRAIL_STOP (TRAIL_FLIP) was tested 2026-12 and
-      REMOVED: its apparent edge was an unreachable MID_WICK_SOFT exit bug
-      (booking mid+-7 without price trading there). With the reachable guard in
-      midpoint_trade_exit/_exit_index, flips average only +3.96 pts and lose on
-      avg/trade in both splits vs the REV2 rescan — no validated subset.
-    - TARGET/TIME_EXIT end the day (23-Nov: single ride, no re-entries).
-    Max 3 trades/day. Late (>09:35) follow-ups must close beyond the midpoint buffer.
-    Returns list of (signal_dict_with_kind, exit_outcome_or_None).
-    """
-    out = []
-    sig = midpoint_entry_signal(bars) or _wide_range_delayed_signal(bars)
+
+def _unscale_sig(sig, scale: float):
+    if sig is None or scale == 1.0:
+        return sig
+    out = dict(sig)
+    for k in ("entry", "midpoint", "range_high", "range_low"):
+        if k in out and out[k] is not None:
+            out[k] = round(out[k] * scale, 2)
+    return out
+
+
+def _unscale_exit(ex, scale: float):
+    if ex is None or scale == 1.0:
+        return ex
+    idx, px, reason = ex
+    return (idx, round(px * scale, 2), reason)
+
+
+def midpoint_day_state(bars, scale: float = 1.0):
+    """Evaluate closed bars through the phase machine; return {'closed': [...], 'open': sig_or_None}."""
+    work = _scale_bars(bars, scale)
+    closed = []
+    open_sig = None
+
+    sig = midpoint_entry_signal(work) or _wide_range_delayed_signal(work)
     if not sig:
-        return out
+        return {"closed": closed, "open": None}
     if (sig["range_high"] - sig["range_low"]) <= MIN_RANGE_WIDTH:
-        return out
-    # Far-entry guard (user rule): never chase an early BOUNCE entry that closes
-    # >30pts from midpoint — enter on the retest candle itself or let it go.
-    # (Dec-7 old behaviour: 09:18 entry at +31.95 from mid -> now void.
-    #  IMP_BO breakouts are exempt: far entries are by design there.)
+        return {"closed": closed, "open": None}
     if sig["kind"] == "BOUNCE" and sig["index"] <= 3 and abs(sig["entry"] - sig["midpoint"]) > 30:
-        return out
-    sig = _arm_wait_pullback(bars, sig)
+        return {"closed": closed, "open": None}
+    sig = _arm_wait_pullback(work, sig)
     if not sig:
-        return out
-    ex = midpoint_trade_exit(bars, sig)
+        return {"closed": closed, "open": None}
+    ex = midpoint_trade_exit(work, sig)
     if not ex:
-        return out
-    out.append(({**sig, "kind": sig["kind"]}, ex))
+        return {"closed": closed, "open": _unscale_sig(sig, scale)}
+
+    closed.append(({**sig, "kind": sig["kind"]}, ex))
     if PHASE_MODE == "first_only":
-        return out
-    range_high = max(c["high"] for c in bars[:sig["index"] + 1])
-    range_low = min(c["low"] for c in bars[:sig["index"] + 1])
-    buf = midpoint_strategy.MIDPOINT_BUFFER_POINTS
+        return {"closed": [(_unscale_sig(s, scale), _unscale_exit(e, scale)) for s, e in closed], "open": None}
+
+    range_high = max(c["high"] for c in work[:sig["index"] + 1])
+    range_low = min(c["low"] for c in work[:sig["index"] + 1])
     phase = 1
-    while phase < 3 and len(out) < 3:
-        psig, pex = out[-1]
-        pidx, pprice, preason = pex
+    while phase < 3 and len(closed) < 3:
+        psig, pex = closed[-1]
+        pidx, _pprice, preason = pex
         psign = psig["sign"]
         mid = psig["midpoint"]
         if preason == "STOP" and phase == 1:
-            s2 = _immediate_flip_signal(bars, pidx, psign, mid, range_high, range_low, "SL_FLIP")
+            s2 = _immediate_flip_signal(work, pidx, psign, mid, range_high, range_low, "SL_FLIP")
             if not s2:
                 break
         elif preason == "STOP":
-            s2 = _arm_wait_pullback(bars, _scan_same_range(bars, pidx + 1, -psign, mid, range_high, range_low, touch_tol=REV3_TOUCH_TOL))
+            s2 = _arm_wait_pullback(work, _scan_same_range(work, pidx + 1, -psign, mid, range_high, range_low, touch_tol=REV3_TOUCH_TOL))
             if not s2:
                 break
             s2 = {**s2, "kind": "REV3"}
         elif preason == "MID_WICK_SOFT":
             st_idx = pidx + 1 + MWS_COOLOFF_BARS
-            c_opp = _arm_wait_pullback(bars, _scan_same_range(bars, st_idx, -psign, mid, range_high, range_low, allow_imp=False))
-            c_same = _arm_wait_pullback(bars, _scan_same_range(bars, st_idx, psign, mid, range_high, range_low, allow_imp=False))
+            c_opp = _arm_wait_pullback(work, _scan_same_range(work, st_idx, -psign, mid, range_high, range_low, allow_imp=False))
+            c_same = _arm_wait_pullback(work, _scan_same_range(work, st_idx, psign, mid, range_high, range_low, allow_imp=False))
             if c_opp and c_same:
                 s2 = c_opp if c_opp["index"] <= c_same["index"] else c_same
             else:
@@ -430,24 +450,33 @@ def midpoint_day_trades(bars):
                 break
             s2 = {**s2, "kind": "MWS_COOL"}
         elif preason != "TRAIL_STOP":
-            break  # TARGET / TIME_EXIT end the day (23-Nov: single ride, no re-entries)
+            break
         else:
             if PHASE_MODE == "first_reverse":
-                # Leaner version: no same-side REENTRY; only opposite-side REV2.
-                s2 = _arm_wait_pullback(bars, _scan_same_range(bars, pidx + 1, -psign, mid, range_high, range_low))
+                s2 = _arm_wait_pullback(work, _scan_same_range(work, pidx + 1, -psign, mid, range_high, range_low))
                 if not s2:
                     break
                 s2 = {**s2, "kind": "REV2"}
             else:
-                s2 = _arm_wait_pullback(bars, _scan_same_range(bars, pidx + 1, psign, mid, range_high, range_low, allow_imp=False))
+                s2 = _arm_wait_pullback(work, _scan_same_range(work, pidx + 1, psign, mid, range_high, range_low, allow_imp=False))
                 if s2 is None:
-                    s2 = _arm_wait_pullback(bars, _scan_same_range(bars, pidx + 1, -psign, mid, range_high, range_low))
+                    s2 = _arm_wait_pullback(work, _scan_same_range(work, pidx + 1, -psign, mid, range_high, range_low))
                 if not s2:
                     break
                 s2 = {**s2, "kind": "REENTRY" if s2["sign"] == psign else "REV2"}
-        ex2 = midpoint_trade_exit(bars, s2)
+        ex2 = midpoint_trade_exit(work, s2)
         if not ex2:
+            open_sig = s2
             break
-        out.append((s2, ex2))
+        closed.append((s2, ex2))
         phase += 1
-    return out
+
+    return {
+        "closed": [(_unscale_sig(s, scale), _unscale_exit(e, scale)) for s, e in closed],
+        "open": _unscale_sig(open_sig, scale),
+    }
+
+
+def midpoint_day_trades(bars, scale: float = 1.0):
+    """Full-day phase machine: first entry, then SL_FLIP / REENTRY / REV2 / REV3 follow-ups."""
+    return midpoint_day_state(bars, scale=scale)["closed"]

@@ -90,6 +90,7 @@ BOT_TELEMETRY: Dict[str, Any] = {
     "nifty": {"status": "WAITING", "spot": 0.0, "or_high": 0.0, "or_low": 0.0, "ema20": 0.0, "vix_chg": 0.0, "bar_time": "--:--", "trades_today": 0},
     "sensex": {"status": "WAITING", "spot": 0.0, "or_high": 0.0, "or_low": 0.0, "ema20": 0.0, "vix_chg": 0.0, "bar_time": "--:--", "trades_today": 0},
     "midpoint": {"status": "WAITING", "spot": 0.0, "bar_time": "--:--", "trades_today": 0},
+    "midpoint_sensex": {"status": "WAITING", "spot": 0.0, "bar_time": "--:--", "trades_today": 0},
 }
 DUAL_CONFLUENCE_STATE: Dict[str, Any] = {
     "armed": {},
@@ -799,7 +800,7 @@ def scheduler_loop() -> None:
 
 def get_status_summary() -> str:
     lines = []
-    for key in ("nifty", "sensex", "midpoint"):
+    for key in ("nifty", "sensex", "midpoint", "midpoint_sensex"):
         eng = LIVE_ENGINES.get(key)
         if eng:
             if isinstance(eng, dict):
@@ -845,26 +846,43 @@ def main() -> None:
     threading.Thread(target=scheduler_loop, daemon=True, name="scheduler").start()
     threading.Thread(target=strategy_runner_loop, args=("NIFTY",), daemon=True, name="strategy-nifty").start()
     threading.Thread(target=strategy_runner_loop, args=("SENSEX",), daemon=True, name="strategy-sensex").start()
-    threading.Thread(
-        target=run_midpoint_loop,
-        kwargs={
-            "live_dir": LIVE_DIR,
-            "stop_event": STOP_EVENT,
-            "stop_file": STOP_FILE,
-            "is_live_fn": is_live_mode,
-            "is_risk_locked_fn": is_risk_locked,
-            "is_realtime_bar_fn": _is_realtime_bar,
-            "get_option_ltp_fn": get_live_option_ltp,
-            "place_order_fn": place_kotak_order,
-            "log_order_fn": log_live_order_event,
-            "notify_fn": notify_system,
-            "is_enabled_fn": lambda: __import__("strategy_registry").is_strategy_enabled("midpoint", _load_portfolio_config()),
-            "telemetry_dict": BOT_TELEMETRY,
-            "engines_dict": LIVE_ENGINES,
-        },
-        daemon=True,
-        name="strategy-midpoint",
-    ).start()
+    def _mp_enabled(sym_u: str) -> bool:
+        cfg = _load_portfolio_config()
+        if not __import__("strategy_registry").is_strategy_enabled("midpoint", cfg):
+            return False
+        inst = str(cfg.get("trading_instruments", "BOTH")).upper()
+        if sym_u == "NIFTY":
+            return inst in ("BOTH", "NIFTY", "NIFTY_ONLY", "PARALLEL_FIRST_TRIGGERED")
+        return inst in ("BOTH", "SENSEX", "SENSEX_ONLY", "PARALLEL_FIRST_TRIGGERED")
+
+    for mp_sym, mp_scale, mp_lot, mp_step, mp_name in (
+        ("NIFTY", 1.0, 65, 50, "strategy-midpoint"),
+        ("SENSEX", 3.0, 20, 100, "strategy-midpoint-sensex"),
+    ):
+        threading.Thread(
+            target=run_midpoint_loop,
+            kwargs={
+                "live_dir": LIVE_DIR,
+                "stop_event": STOP_EVENT,
+                "stop_file": STOP_FILE,
+                "is_live_fn": is_live_mode,
+                "is_risk_locked_fn": is_risk_locked,
+                "is_realtime_bar_fn": _is_realtime_bar,
+                "get_option_ltp_fn": get_live_option_ltp,
+                "place_order_fn": place_kotak_order,
+                "log_order_fn": log_live_order_event,
+                "notify_fn": notify_system,
+                "is_enabled_fn": (lambda s=mp_sym: _mp_enabled(s)),
+                "telemetry_dict": BOT_TELEMETRY,
+                "engines_dict": LIVE_ENGINES,
+                "symbol": mp_sym,
+                "scale": mp_scale,
+                "lot_size": mp_lot,
+                "strike_step": mp_step,
+            },
+            daemon=True,
+            name=mp_name,
+        ).start()
 
     while not STOP_EVENT.is_set():
         time.sleep(1)

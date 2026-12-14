@@ -24,8 +24,8 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "midpoint",
         "name": "50% Midpoint",
-        "description": "NIFTY ATM 1m midpoint scalper",
-        "instruments": ["NIFTY"],
+        "description": "NIFTY & SENSEX ATM 1m midpoint scalper",
+        "instruments": ["NIFTY", "SENSEX"],
         "default_enabled": True,
     },
     {
