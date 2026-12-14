@@ -15,6 +15,7 @@
   "nifty_trailing_mode": "ema20_5m",
   "setups": {
     "trend_runner": true,
+    "midpoint": true,
     "vix_trap": false,
     "williams_fractal": false
   },
