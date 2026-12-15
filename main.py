@@ -847,7 +847,7 @@ def main() -> None:
     threading.Thread(target=strategy_runner_loop, args=("NIFTY",), daemon=True, name="strategy-nifty").start()
     threading.Thread(target=strategy_runner_loop, args=("SENSEX",), daemon=True, name="strategy-sensex").start()
     def _mp_enabled(sym_u: str) -> bool:
-        cfg = _load_portfolio_config()
+        cfg = load_portfolio_config()
         if not __import__("strategy_registry").is_strategy_enabled("midpoint", cfg):
             return False
         inst = str(cfg.get("trading_instruments", "BOTH")).upper()
