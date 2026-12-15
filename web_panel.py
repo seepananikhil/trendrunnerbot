@@ -2004,11 +2004,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 from strategies.midpoint_scalper import midpoint_day_state
                 from telegram_notifier import notify_trade_entry, notify_trade_exit
 
-                today_s = datetime.now(IST).strftime("%Y-%m-%d")
+                today_s = str(data.get("date") or "").strip()[:10] or datetime.now(IST).strftime("%Y-%m-%d")
+                rep_year = today_s[:4]
                 bars = []
                 cand_paths = [
                     ROOT / "data" / "live" / f"nifty_1min_{today_s}.csv",
-                    ROOT.parent / "captured_data" / "dhan_nifty50" / "1min" / f"NIFTY_1min_{datetime.now(IST).year}.csv",
+                    ROOT.parent / "captured_data" / "dhan_nifty50" / "1min" / f"NIFTY_1min_{rep_year}.csv",
                 ]
                 for cp in cand_paths:
                     if cp.exists():

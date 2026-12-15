@@ -57,6 +57,7 @@ export function SettingsPage() {
   const [confirmClientId, setConfirmClientId] = useState("")
   const [detectedChats, setDetectedChats] = useState<Array<{ id: string; label: string; type?: string }>>([])
   const [noManualUnlock, setNoManualUnlock] = useState("")
+  const [replayDate, setReplayDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }))
 
   const load = useCallback(async () => {
     try {
@@ -852,9 +853,22 @@ export function SettingsPage() {
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("test_order_roundtrip")}>
                   Test Buy &amp; Sell (Mock)
                 </Button>
-                <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("replay_today_midpoint", { interval_sec: 5, hit_broker: true })}>
-                  Replay Today (5s/bar)
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="date"
+                    value={replayDate}
+                    onChange={(e) => setReplayDate(e.target.value)}
+                    className="h-8 text-xs font-mono w-[135px]"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-xs flex-1"
+                    onClick={() => void runAction("replay_today_midpoint", { date: replayDate, interval_sec: 5, hit_broker: true })}
+                  >
+                    Replay Day (5s/bar)
+                  </Button>
+                </div>
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("reset_risk")}>
                   Reset Risk Lock
                 </Button>
