@@ -50,6 +50,7 @@ def get_guardian_config() -> dict:
     lot_cap_enabled = os.getenv("LOT_CAP_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
     per_trade_auto_cut = os.getenv("PER_TRADE_AUTO_CUT", "false").strip().lower() in ("1", "true", "yes", "on")
     per_trade_target_auto = os.getenv("PER_TRADE_TARGET_AUTO", "false").strip().lower() in ("1", "true", "yes", "on")
+    no_manual_trades = os.getenv("NO_MANUAL_TRADES", "true").strip().lower() in ("1", "true", "yes", "on")
     try:
         raw_daily = os.getenv("MAX_DAILY_LOSS", "").strip()
         limit = float(raw_daily) if raw_daily != "" else 0.0
@@ -102,6 +103,7 @@ def get_guardian_config() -> dict:
         "per_trade_target_auto": per_trade_target_auto,
         "per_trade_target_limit": abs(per_trade_target_limit),
         "per_trade_target_pct": abs(per_trade_target_pct),
+        "no_manual_trades": no_manual_trades,
     }
 
 
@@ -480,6 +482,68 @@ def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]
     return cuts
 
 
+_MANUAL_CUT_COOLDOWN: dict[str, float] = {}
+
+
+def _get_algo_open_symbols_today() -> dict[str, int]:
+    """Return net algo-opened qty per trading symbol from today's live_orders CSV (mode=LIVE, status=FILLED)."""
+    net_by_sym: dict[str, int] = {}
+    csv_path = ROOT / "data" / "live" / f"live_orders_{today_str()}.csv"
+    if not csv_path.exists():
+        return net_by_sym
+    try:
+        import csv
+        with csv_path.open("r", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if str(row.get("mode", "")).strip().upper() != "LIVE":
+                    continue
+                if str(row.get("status", "")).strip().upper() != "FILLED":
+                    continue
+                sym = str(row.get("symbol", "")).strip().upper()
+                if not sym:
+                    continue
+                action = str(row.get("action", "")).strip().upper()
+                qty = int(float(row.get("qty") or 0))
+                if qty <= 0:
+                    continue
+                delta = qty if action == "BUY" else (-qty if action == "SELL" else 0)
+                net_by_sym[sym] = net_by_sym.get(sym, 0) + delta
+    except Exception as exc:
+        logger.debug(f"Failed reading algo open symbols: {exc}")
+    return net_by_sym
+
+
+def enforce_no_manual_trades(open_positions: list[dict], cfg: dict) -> list[dict]:
+    """Auto square-off any open Kotak position not opened by an algo strategy when NO_MANUAL_TRADES is enabled."""
+    if not cfg.get("no_manual_trades") or not open_positions:
+        return []
+    algo_open = _get_algo_open_symbols_today()
+    now = time.time()
+    closed: list[dict] = []
+    for pos in open_positions:
+        sym = str(pos.get("symbol") or "").strip().upper()
+        net_qty = int(pos.get("net_qty") or 0)
+        if not sym or net_qty == 0:
+            continue
+        if algo_open.get(sym, 0) > 0:
+            continue
+        last_try = _MANUAL_CUT_COOLDOWN.get(sym, 0.0)
+        if (now - last_try) < 10.0:
+            continue
+        _MANUAL_CUT_COOLDOWN[sym] = now
+        reason = "NO_MANUAL_TRADES_AUTO_SQUAREOFF"
+        logger.warning(f"Manual trade detected for {sym} (net_qty={net_qty}); auto squaring off.")
+        ok = square_off_all_kotak_positions([pos], reason)
+        if ok:
+            closed.append({"symbol": sym, "qty": abs(net_qty)})
+            notify_system(
+                "Manual Trade Blocked (Auto Square-Off)",
+                f"{sym} (Qty {abs(net_qty)}) was not opened by the algo and was automatically squared off.",
+                level="WARNING",
+            )
+    return closed
+
+
 _OPENING_BAL_CACHE: tuple[str, float] = ("", 0.0)
 
 
@@ -663,6 +727,10 @@ def _guardian_loop(stop_event: threading.Event) -> None:
                 time.sleep(2)
                 continue
 
+            if open_positions:
+                manual_cuts = enforce_no_manual_trades(open_positions, cfg)
+                if manual_cuts:
+                    total_pnl, open_positions = fetch_kotak_mtm_and_positions()
             if open_positions:
                 trimmed = enforce_lot_cap(open_positions, cfg)
                 if trimmed:

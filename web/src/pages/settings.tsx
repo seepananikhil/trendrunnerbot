@@ -56,6 +56,7 @@ export function SettingsPage() {
   const [savingCreds, setSavingCreds] = useState(false)
   const [confirmClientId, setConfirmClientId] = useState("")
   const [detectedChats, setDetectedChats] = useState<Array<{ id: string; label: string; type?: string }>>([])
+  const [noManualUnlock, setNoManualUnlock] = useState("")
 
   const load = useCallback(async () => {
     try {
@@ -95,6 +96,7 @@ export function SettingsPage() {
         body: JSON.stringify({
           env: { ...env, STRIKE_MODE: env.SENSEX_STRIKE_MODE },
           portfolio: { trading_instruments: instruments, setups },
+          no_manual_unlock: noManualUnlock,
         }),
       })
       const d = await res.json()
@@ -409,6 +411,38 @@ export function SettingsPage() {
                     value={env.MAX_DAILY_LOSS ?? "0"}
                     onChange={(e) => setEnv({ ...env, MAX_DAILY_LOSS: e.target.value })}
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>No Manual Trades</Label>
+                  <select
+                    value={String(env.NO_MANUAL_TRADES || "true").toLowerCase() === "false" ? "false" : "true"}
+                    onChange={(e) => {
+                      const next = e.target.value
+                      if (next === "false") {
+                        const istNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }))
+                        const day = istNow.getDay()
+                        const mins = istNow.getHours() * 60 + istNow.getMinutes()
+                        if (day >= 1 && day <= 5 && mins >= 9 * 60 + 14 && mins <= 15 * 60 + 35) {
+                          toast.error("Locked during live market hours (09:14–15:35 IST) — cannot disable while market is open.")
+                          return
+                        }
+                        const typed = window.prompt("Disabling No Manual Trades removes auto square-off protection.\nType exact phrase to confirm: ALLOW MANUAL TRADES")
+                        if ((typed || "").trim() !== "ALLOW MANUAL TRADES") {
+                          toast.error("Confirmation mismatch — No Manual Trades remains active.")
+                          return
+                        }
+                        setNoManualUnlock("ALLOW MANUAL TRADES")
+                      } else {
+                        setNoManualUnlock("")
+                      }
+                      setEnv({ ...env, NO_MANUAL_TRADES: next })
+                    }}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  >
+                    <option value="true">Block &amp; Auto Square-Off (On)</option>
+                    <option value="false">Allowed (Off)</option>
+                  </select>
+                  <p className="text-[11px] text-muted-foreground">Locked during live market hours (09:14–15:35 IST).</p>
                 </div>
               </div>
 

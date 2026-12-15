@@ -91,6 +91,7 @@ _ENV_SAFE_KEYS = (
     "LOT_CAP_ENABLED",
     "RISK_GUARDIAN_ENABLED",
     "RISK_GUARDIAN_AUTO_CLOSE",
+    "NO_MANUAL_TRADES",
 )
 _ENGINES_REF: dict = {}
 _TELEMETRY_REF: dict = {}
@@ -1419,6 +1420,10 @@ class PanelHandler(BaseHTTPRequestHandler):
             locked, lock_info = is_risk_locked()
             from risk_guardian import get_guardian_config
             rg_cfg = get_guardian_config()
+            if os.getenv("NO_MANUAL_TRADES", "true").strip().lower() in ("1", "true", "yes", "on"):
+                msg = "Manual trades are blocked (No Manual Trades is enabled in Settings → Risk & Targets)."
+                self._send_json(403, {"ok": False, "error": msg, "message": msg})
+                return
             funds_cache = _BROKER_CACHE.get("funds") or {}
             avail_cap = float(funds_cache.get("available_equity_funds") or funds_cache.get("available_balance") or 0.0) if funds_cache.get("ok") else 0.0
             open_bal = _get_today_opening_balance()
@@ -1721,6 +1726,14 @@ class PanelHandler(BaseHTTPRequestHandler):
                 new_session_cookie = None
                 if env_updates:
                     clean_updates = {k: str(v) for k, v in env_updates.items() if str(v).strip() != ""}
+                    currently_blocked = os.getenv("NO_MANUAL_TRADES", "true").strip().lower() in ("1", "true", "yes", "on")
+                    if currently_blocked and clean_updates.get("NO_MANUAL_TRADES", "").strip().lower() == "false":
+                        if is_market_hours():
+                            self._send_json(403, {"ok": False, "message": "Locked during live market hours (09:14–15:35 IST). No Manual Trades cannot be disabled while market is open."})
+                            return
+                        if str(data.get("no_manual_unlock") or "").strip() != "ALLOW MANUAL TRADES":
+                            self._send_json(403, {"ok": False, "message": "To disable No Manual Trades, type exact confirmation: ALLOW MANUAL TRADES"})
+                            return
                     _update_env_file(clean_updates)
                     if any(k in clean_updates for k in ("NEO_MPIN", "PANEL_PIN", "WEB_PANEL_PIN", "KOTAK_MPIN")):
                         _PANEL_SESSIONS.clear()
@@ -2019,6 +2032,10 @@ class PanelHandler(BaseHTTPRequestHandler):
             opt_sym = str((scrip or {}).get("symbol") or req_sym or "").strip()
             if not opt_sym:
                 self._send_json(400, {"ok": False, "error": f"Contract not found for {idx} {strike} {opt_type}.", "message": f"Contract not found for {idx} {strike} {opt_type}."})
+                return
+            if os.getenv("NO_MANUAL_TRADES", "true").strip().lower() in ("1", "true", "yes", "on"):
+                msg = "Manual trades are blocked (No Manual Trades is enabled in Settings → Risk & Targets)."
+                self._send_json(403, {"ok": False, "error": msg, "message": msg})
                 return
             funds_cache = _BROKER_CACHE.get("funds") or {}
             avail_cap = float(funds_cache.get("available_equity_funds") or funds_cache.get("available_balance") or 0.0) if funds_cache.get("ok") else 0.0
