@@ -1910,6 +1910,95 @@ class PanelHandler(BaseHTTPRequestHandler):
                     return
                 send_telegram_message("✅ <b>Test Alert</b> from TrendRunner Control Panel.", blocking=True)
                 self._send_json(200, {"ok": True, "message": "Test alert sent to Telegram."})
+            elif action == "test_order_roundtrip":
+                from option_pricing import get_live_option_ltp, resolve_option_symbol
+                from telegram_notifier import notify_trade_entry, notify_trade_exit
+
+                tok = kotak_token_status()
+                funds_res = available_kotak_funds()
+                avail_funds = funds_res.get("available_equity_funds")
+                quotes = _get_latest_market_quotes()
+                spot = float(quotes.get("nifty_ltp") or 26000.0)
+                strike = int(round(spot / 50.0) * 50)
+                q = get_live_option_ltp("NIFTY", strike, "CE", bypass_cache=True)
+                opt_sym = str((q or {}).get("symbol") or "")
+                opt_exp = str((q or {}).get("expiry") or "")
+                if not opt_sym or " " in opt_sym:
+                    s_info = resolve_option_symbol("NIFTY", strike, "CE")
+                    opt_sym = str((s_info or {}).get("symbol") or f"NIFTY {strike} CE")
+                    opt_exp = opt_exp or str((s_info or {}).get("expiry") or "")
+                entry_px = float((q or {}).get("ltp") or 0.0)
+                if entry_px <= 0:
+                    entry_px = 120.0
+                exit_px = round(entry_px + 5.0, 2)
+                qty = 65
+                pnl_rs = round((exit_px - entry_px) * qty, 2)
+                ts_tag = datetime.now(IST).strftime("%H%M%S")
+                buy_id = f"MOCK-BUY-{ts_tag}"
+                sell_id = f"MOCK-SELL-{ts_tag}"
+                now_hm = datetime.now(IST).strftime("%H:%M")
+
+                _record_scalp_order_csv("BUY", opt_sym, qty, buy_id, entry_px, "MOCK_TEST_BUY", status="MOCK_FILLED")
+                _record_scalp_order_csv("SELL", opt_sym, qty, sell_id, exit_px, "MOCK_TEST_SELL", status="MOCK_FILLED")
+
+                if is_configured():
+                    try:
+                        notify_trade_entry(
+                            symbol="NIFTY",
+                            stage="MOCK_TEST",
+                            side="LONG",
+                            option_str=opt_sym,
+                            spot_entry=spot,
+                            sl_pts=30.0,
+                            initial_sl=spot - 30.0,
+                            lots=1,
+                            qty=qty,
+                            target_pts=90.0,
+                            option_symbol=opt_sym,
+                            option_entry_price=entry_px,
+                            order_id=buy_id,
+                            mode="MOCK_TEST",
+                            entry_time=now_hm,
+                            option_expiry=opt_exp or None,
+                            expiry_mode="WEEKLY",
+                        )
+                        notify_trade_exit(
+                            symbol="NIFTY",
+                            side="LONG",
+                            option_str=opt_sym,
+                            pnl_pts=5.0,
+                            pnl_rupees=pnl_rs,
+                            exit_reason="MOCK_TEST_SELL",
+                            entry_price=spot,
+                            exit_price=spot + 10.0,
+                            option_symbol=opt_sym,
+                            option_entry_price=entry_px,
+                            option_exit_price=exit_px,
+                            lots=1,
+                            qty=qty,
+                            order_id=sell_id,
+                            exit_time=now_hm,
+                            mode="MOCK_TEST",
+                        )
+                    except Exception as exc:
+                        logger.warning(f"Mock test Telegram warning: {exc}")
+
+                self._send_json(200, {
+                    "ok": True,
+                    "message": f"Mock BUY & SELL completed: {opt_sym} qty={qty} ₹{entry_px:.2f} → ₹{exit_px:.2f} (+₹{pnl_rs:,.2f})",
+                    "details": {
+                        "kotak_valid": bool(tok.get("valid")),
+                        "ucc": tok.get("ucc"),
+                        "available_funds": avail_funds,
+                        "contract": opt_sym,
+                        "qty": qty,
+                        "entry_px": entry_px,
+                        "exit_px": exit_px,
+                        "pnl_rs": pnl_rs,
+                        "buy_id": buy_id,
+                        "sell_id": sell_id,
+                    },
+                })
             elif action == "backup_github":
                 from github_backup import backup_client_data
                 res = backup_client_data("manual")

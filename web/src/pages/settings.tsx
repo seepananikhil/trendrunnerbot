@@ -842,12 +842,15 @@ export function SettingsPage() {
               <CardTitle className="text-sm font-bold">Diagnostics &amp; Reset</CardTitle>
             </CardHeader>
             <CardContent className="p-4 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("login")}>
                   Test Kotak
                 </Button>
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("test_telegram")}>
                   Test Telegram
+                </Button>
+                <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("test_order_roundtrip")}>
+                  Test Buy &amp; Sell (Mock)
                 </Button>
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("reset_risk")}>
                   Reset Risk Lock
