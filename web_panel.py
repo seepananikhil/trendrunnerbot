@@ -660,6 +660,31 @@ def _read_recent_logs(limit: int = 60) -> list[str]:
         return []
 
 
+def _read_telemetry_logs(limit: int = 50) -> list[dict]:
+    """Format recent engine.log lines into structured {time, symbol, level, message} dicts."""
+    out: list[dict] = []
+    for raw in reversed(_read_recent_logs(limit)):
+        s = raw.strip()
+        if not s:
+            continue
+        t_str, lvl, msg = "", "INFO", s
+        if s.startswith("[") and "] [" in s:
+            parts = s.split("] ", 3)
+            if len(parts) >= 4:
+                t_str = parts[0].lstrip("[")[-8:]
+                lvl = parts[1].lstrip("[").strip() or "INFO"
+                msg = parts[3]
+            elif len(parts) >= 2:
+                t_str = parts[0].lstrip("[")[-8:]
+                msg = "] ".join(parts[1:])
+        up = msg.upper()
+        sym = "SENSEX" if "SENSEX" in up else "NIFTY"
+        if "SIGNAL" in up or "TRIGGERED" in up or "ENTRY" in up or "EXIT" in up:
+            lvl = "SIGNAL" if ("SIGNAL" in up or "TRIGGERED" in up) else "ORDER"
+        out.append({"time": t_str or "--:--:--", "symbol": sym, "level": lvl, "message": msg})
+    return out
+
+
 def _format_open_broker_trades() -> list[dict]:
     """Format open Kotak Neo positions from _BROKER_CACHE for /api/trades & /live."""
     today_s = datetime.now(IST).strftime("%Y-%m-%d")
@@ -1459,8 +1484,10 @@ class PanelHandler(BaseHTTPRequestHandler):
 
         if parsed_path == "/api/strategy-telemetry":
             self._send_json(200, {
+                "now": datetime.now(IST).strftime("%H:%M:%S"),
                 "state": copy.deepcopy(_TELEMETRY_REF),
                 "dual_gate": {"armed": _DUAL_REF.get("armed", {}), "confirmed": _DUAL_REF.get("confirmed")},
+                "logs": _read_telemetry_logs(50),
             })
             return
 
