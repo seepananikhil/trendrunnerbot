@@ -90,6 +90,53 @@ class MarketDataStreamer:
         self.stop_event = threading.Event()
         self.day = now_ist().strftime("%Y-%m-%d")
         self._auth_alerted = False
+        self._idx_cur_bars: dict[str, dict] = {}
+
+    def _record_index_1m_quote(self, sym_key: str, day: str, ts: datetime, ltp: float) -> None:
+        """Build 1m OHLC bars from 3s quotes so strategy loops never stall on historical_data 429s."""
+        if ltp <= 0:
+            return
+        bar_ts = ts.strftime("%Y-%m-%d %H:%M:00")
+        cur = self._idx_cur_bars.get(sym_key)
+        rolled = False
+        if cur is None or cur["timestamp"] != bar_ts or cur["day"] != day:
+            if cur is not None and cur["day"] == day:
+                rolled = True
+            prev_closed = dict(cur) if (cur is not None and cur["day"] == day) else None
+            self._idx_cur_bars[sym_key] = {
+                "day": day, "timestamp": bar_ts,
+                "open": ltp, "high": ltp, "low": ltp, "close": ltp, "volume": 0.0,
+            }
+            if rolled and prev_closed is not None:
+                self._merge_bars_to_csv(
+                    LIVE_DIR / f"{sym_key}_1min_{day}.csv",
+                    day,
+                    [prev_closed, self._idx_cur_bars[sym_key]],
+                )
+        else:
+            if ltp > cur["high"]:
+                cur["high"] = ltp
+            if ltp < cur["low"]:
+                cur["low"] = ltp
+            cur["close"] = ltp
+
+    def _merge_bars_to_csv(self, target_file: Path, day: str, new_rows: list[dict]) -> None:
+        try:
+            existing = []
+            if target_file.exists() and target_file.stat().st_size > 0:
+                existing = pd.read_csv(target_file).to_dict("records")
+            clean_new = [
+                {k: r[k] for k in ("timestamp", "open", "high", "low", "close", "volume")}
+                for r in new_rows
+            ]
+            df = pd.DataFrame(existing + clean_new)
+            df = df.drop_duplicates("timestamp", keep="last").sort_values("timestamp")
+            df = ensure_continuous_1min_candles(df, day)
+            tmp_file = target_file.with_suffix(".csv.tmp")
+            df.to_csv(tmp_file, index=False)
+            os.replace(tmp_file, target_file)
+        except Exception as exc:
+            logger.debug(f"Live 1m bar merge error ({target_file.name}): {exc}")
 
     def _sync_instrument_candles(self, client, seg: str, tok: str, target_file: Path, day: str) -> bool:
         try:
@@ -117,7 +164,13 @@ class MarketDataStreamer:
                     })
 
             if rows:
-                df = pd.DataFrame(rows)
+                existing = []
+                if target_file.exists() and target_file.stat().st_size > 0:
+                    try:
+                        existing = pd.read_csv(target_file).to_dict("records")
+                    except Exception:
+                        existing = []
+                df = pd.DataFrame(existing + rows)
                 df = df.drop_duplicates("timestamp", keep="last").sort_values("timestamp")
                 df = ensure_continuous_1min_candles(df, day)
                 tmp_file = target_file.with_suffix(".csv.tmp")
@@ -139,9 +192,9 @@ class MarketDataStreamer:
             return False
         self._auth_alerted = False
         ok_nifty = self._sync_instrument_candles(client, "nse_cm", "Nifty 50", LIVE_DIR / f"nifty_1min_{day}.csv", day)
-        time.sleep(1.0)
+        time.sleep(1.5)
         ok_sensex = self._sync_instrument_candles(client, "bse_cm", "SENSEX", LIVE_DIR / f"sensex_1min_{day}.csv", day)
-        time.sleep(0.5)
+        time.sleep(1.0)
         self._sync_instrument_candles(client, "nse_cm", "INDIA VIX", LIVE_DIR / f"vix_1min_{day}.csv", day)
         return ok_nifty or ok_sensex
 
@@ -215,8 +268,10 @@ class MarketDataStreamer:
                         self._record_vix_1m_quote(day, ts, payload)
                     elif "nifty" in tok.lower():
                         quotes_data["nifty"] = payload
+                        self._record_index_1m_quote("nifty", day, ts, ltp)
                     elif "sensex" in tok.lower():
                         quotes_data["sensex"] = payload
+                        self._record_index_1m_quote("sensex", day, ts, ltp)
 
                 if quotes_data:
                     quotes_file = LIVE_DIR / f"quotes_{day}.json"
@@ -248,7 +303,7 @@ class MarketDataStreamer:
 
             self.poll_quotes_once(day)
             now_ts = time.time()
-            if now_ts - last_candle_sync >= 45.0:
+            if now_ts - last_candle_sync >= 60.0:
                 self.fetch_candles(day)
                 last_candle_sync = now_ts
 
