@@ -145,7 +145,7 @@ def midpoint_entry_signal(bars):
             if width <= 70 and (close - opening) / spread >= 0.50 and (far - close) / spread <= 0.15:
                 if buffer_confirmed(i, sign, midpoint):
                     return entry_at(i, sign, midpoint, "IMP_BO", end)
-            if width > 70 and (bars[0]["high"] - bars[0]["low"] > 70) and close - opening >= 15 and (far - close) / spread <= 0.10:
+            if width > 75 and (bars[0]["high"] - bars[0]["low"] > 75) and close - opening >= 15 and (far - close) / spread <= 0.10:
                 if buffer_confirmed(i, sign, midpoint):
                     return entry_at(i, sign, midpoint, "IMP_BO_GT70", end)
         if not broke and i <= start + 6 and close < min(mid - 6, opening):
