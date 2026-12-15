@@ -406,6 +406,11 @@ SENSEX_MIDPOINT_PARAMS = {
 }
 
 
+NIFTY_SL_FLIP_TARGET = 90.0
+NIFTY_SL_FLIP_TRAIL_ARM = 60.0
+NIFTY_SL_FLIP_TRAIL_GAP = 10.0
+
+
 def midpoint_day_state(
     bars,
     scale: float = 1.0,
@@ -484,7 +489,17 @@ def midpoint_day_state(
                 if not s2:
                     break
                 s2 = {**s2, "kind": "REENTRY" if s2["sign"] == psign else "REV2"}
-        ex2 = midpoint_trade_exit(work, s2, sl_pts=s_sl, target_pts=s_tgt, trail_arm=s_arm, trail_gap=s_gap)
+        if s2["kind"] == "SL_FLIP" and scale == 1.0:
+            ex2 = midpoint_trade_exit(
+                work,
+                s2,
+                sl_pts=s_sl,
+                target_pts=NIFTY_SL_FLIP_TARGET,
+                trail_arm=NIFTY_SL_FLIP_TRAIL_ARM,
+                trail_gap=NIFTY_SL_FLIP_TRAIL_GAP,
+            )
+        else:
+            ex2 = midpoint_trade_exit(work, s2, sl_pts=s_sl, target_pts=s_tgt, trail_arm=s_arm, trail_gap=s_gap)
         if not ex2:
             open_sig = s2
             break
