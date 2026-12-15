@@ -1967,18 +1967,17 @@ class PanelHandler(BaseHTTPRequestHandler):
                             side="LONG",
                             option_str=opt_sym,
                             pnl_pts=5.0,
+                            option_pnl_pts=5.0,
                             pnl_rupees=pnl_rs,
                             exit_reason="MOCK_TEST_SELL",
-                            entry_price=spot,
                             exit_price=spot + 10.0,
-                            option_symbol=opt_sym,
-                            option_entry_price=entry_px,
-                            option_exit_price=exit_px,
-                            lots=1,
+                            exit_time=now_hm,
+                            total_lots=1,
                             qty=qty,
                             order_id=sell_id,
-                            exit_time=now_hm,
                             mode="MOCK_TEST",
+                            option_exit_price=exit_px,
+                            strategy="MOCK_TEST",
                         )
                     except Exception as exc:
                         logger.warning(f"Mock test Telegram warning: {exc}")
