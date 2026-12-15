@@ -852,6 +852,9 @@ export function SettingsPage() {
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("test_order_roundtrip")}>
                   Test Buy &amp; Sell (Mock)
                 </Button>
+                <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("replay_today_midpoint", { interval_sec: 5, hit_broker: true })}>
+                  Replay Today (5s/bar)
+                </Button>
                 <Button variant="outline" size="sm" className="text-xs" onClick={() => void runAction("reset_risk")}>
                   Reset Risk Lock
                 </Button>

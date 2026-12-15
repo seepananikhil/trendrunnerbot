@@ -1998,6 +1998,160 @@ class PanelHandler(BaseHTTPRequestHandler):
                         "sell_id": sell_id,
                     },
                 })
+            elif action == "replay_today_midpoint":
+                import pandas as pd
+                from option_pricing import get_live_option_ltp, resolve_option_symbol
+                from strategies.midpoint_scalper import midpoint_day_state
+                from telegram_notifier import notify_trade_entry, notify_trade_exit
+
+                today_s = datetime.now(IST).strftime("%Y-%m-%d")
+                bars = []
+                cand_paths = [
+                    ROOT / "data" / "live" / f"nifty_1min_{today_s}.csv",
+                    ROOT.parent / "captured_data" / "dhan_nifty50" / "1min" / f"NIFTY_1min_{datetime.now(IST).year}.csv",
+                ]
+                for cp in cand_paths:
+                    if cp.exists():
+                        df_r = pd.read_csv(cp)
+                        ts_col = "Timestamp" if "Timestamp" in df_r.columns else "timestamp"
+                        df_r["d"] = df_r[ts_col].astype(str).str[:10]
+                        g_r = df_r[df_r["d"] == today_s]
+                        if len(g_r) >= 10:
+                            bars = [
+                                {
+                                    "hm": str(getattr(r, ts_col))[11:16],
+                                    "open": float(getattr(r, "Open", getattr(r, "open", 0.0))),
+                                    "high": float(getattr(r, "High", getattr(r, "high", 0.0))),
+                                    "low": float(getattr(r, "Low", getattr(r, "low", 0.0))),
+                                    "close": float(getattr(r, "Close", getattr(r, "close", 0.0))),
+                                }
+                                for r in g_r.itertuples()
+                                if "09:15" <= str(getattr(r, ts_col))[11:16] <= "10:15"
+                            ]
+                            break
+                if len(bars) < 10:
+                    self._send_json(200, {"ok": False, "message": f"Not enough NIFTY 1m bars found for {today_s}."})
+                    return
+
+                interval_sec = float(data.get("interval_sec") or 5.0)
+                hit_broker = bool(data.get("hit_broker", True))
+                now_hm = datetime.now(IST).strftime("%H:%M")
+                market_closed = now_hm >= "15:30" or now_hm < "09:15"
+
+                def _run_replay() -> None:
+                    entered_idx: set[int] = set()
+                    exited_idx: set[int] = set()
+                    active_pos: Optional[dict] = None
+                    eng_slot = _ENGINES_REF.setdefault("midpoint", {"active_position": None, "closed_trades": [], "lot_size": 65})
+                    tel_slot = _TELEMETRY_REF.setdefault("midpoint", {"status": "REPLAY", "spot": 0.0, "bar_time": "--:--", "trades_today": 0})
+                    logger.info(f"[REPLAY] Starting {today_s} NIFTY 50% Midpoint replay ({len(bars)} bars @ {interval_sec:.1f}s/bar, hit_broker={hit_broker and market_closed})")
+
+                    for k in range(1, len(bars) + 1):
+                        sub = bars[:k]
+                        cur_bar = sub[-1]
+                        st = midpoint_day_state(sub, scale=1.0)
+                        tel_slot["spot"] = cur_bar["close"]
+                        tel_slot["bar_time"] = cur_bar["hm"]
+                        tel_slot["trades_today"] = len(st["closed"])
+
+                        for sig, ex in st["closed"]:
+                            sidx = int(sig["index"])
+                            ex_idx, ex_px, ex_rsn = ex
+                            if sidx in entered_idx and sidx not in exited_idx and active_pos is not None:
+                                exited_idx.add(sidx)
+                                pnl_pts = round((ex_px - sig["entry"]) * sig["sign"], 2)
+                                opt_sym = active_pos["option_symbol"]
+                                exit_ltp = active_pos["option_entry_price"]
+                                status_lbl = "REPLAY_FILLED"
+                                oid = f"REPLAY-SELL-{cur_bar['hm'].replace(':', '')}"
+                                if hit_broker and market_closed:
+                                    try:
+                                        oid, fill_px = place_kotak_order(symbol=opt_sym, qty=65, side=-1, product="NRML", exchange_segment="nse_fo")
+                                        if fill_px > 0:
+                                            exit_ltp = fill_px
+                                        status_lbl = "FILLED"
+                                    except Exception as exc:
+                                        status_lbl = f"REJECTED_SIM: {exc}"
+                                        logger.info(f"[REPLAY] Kotak SELL API response ({opt_sym}): {exc}")
+                                pnl_rs = round((exit_ltp - active_pos["option_entry_price"]) * 65, 2)
+                                _record_scalp_order_csv("SELL", opt_sym, 65, oid, exit_ltp, f"REPLAY:{sig['kind']}:{ex_rsn}", status=status_lbl)
+                                if is_configured():
+                                    try:
+                                        notify_trade_exit(
+                                            symbol="NIFTY", side="LONG" if sig["sign"] == 1 else "SHORT", option_str=opt_sym,
+                                            pnl_pts=pnl_pts, option_pnl_pts=round(exit_ltp - active_pos["option_entry_price"], 2),
+                                            pnl_rupees=pnl_rs, exit_reason=f"{sig['kind']}:{ex_rsn}", exit_price=ex_px,
+                                            exit_time=cur_bar["hm"], total_lots=1, qty=65, order_id=oid,
+                                            mode="REPLAY", option_exit_price=exit_ltp, strategy=f"50% Midpoint ({sig['kind']})",
+                                        )
+                                    except Exception:
+                                        pass
+                                active_pos = None
+                                eng_slot["active_position"] = None
+
+                        osig = st["open"]
+                        if osig is not None and int(osig["index"]) not in entered_idx:
+                            sidx = int(osig["index"])
+                            entered_idx.add(sidx)
+                            opt_type = "CE" if osig["sign"] == 1 else "PE"
+                            strike = int(round(osig["entry"] / 50.0) * 50)
+                            q = get_live_option_ltp("NIFTY", strike, opt_type, bypass_cache=True)
+                            opt_sym = str((q or {}).get("symbol") or "")
+                            opt_exp = str((q or {}).get("expiry") or "")
+                            if not opt_sym or " " in opt_sym:
+                                s_info = resolve_option_symbol("NIFTY", strike, opt_type)
+                                opt_sym = str((s_info or {}).get("symbol") or f"NIFTY {strike} {opt_type}")
+                                opt_exp = opt_exp or str((s_info or {}).get("expiry") or "")
+                            en_ltp = float((q or {}).get("ltp") or 0.0) or 120.0
+                            status_lbl = "REPLAY_FILLED"
+                            oid = f"REPLAY-BUY-{osig['hm'].replace(':', '')}"
+                            if hit_broker and market_closed and opt_sym and " " not in opt_sym:
+                                try:
+                                    oid, fill_px = place_kotak_order(symbol=opt_sym, qty=65, side=1, product="NRML", exchange_segment="nse_fo")
+                                    if fill_px > 0:
+                                        en_ltp = fill_px
+                                    status_lbl = "FILLED"
+                                except Exception as exc:
+                                    status_lbl = f"REJECTED_SIM: {exc}"
+                                    logger.info(f"[REPLAY] Kotak BUY API response ({opt_sym}): {exc}")
+                            _record_scalp_order_csv("BUY", opt_sym, 65, oid, en_ltp, f"REPLAY:{osig['kind']}", status=status_lbl)
+                            active_pos = {
+                                "side": "LONG" if osig["sign"] == 1 else "SHORT",
+                                "opt_type": opt_type,
+                                "strike": strike,
+                                "option_symbol": opt_sym,
+                                "option_entry_price": en_ltp,
+                                "entry_price": osig["entry"],
+                                "entry_time": osig["hm"],
+                                "base_lots": 1,
+                            }
+                            eng_slot["active_position"] = active_pos
+                            tel_slot["status"] = f"IN_TRADE ({osig['kind']})"
+                            if is_configured():
+                                try:
+                                    notify_trade_entry(
+                                        symbol="NIFTY", stage=f"MIDPOINT_{osig['kind']}", side=active_pos["side"],
+                                        option_str=opt_sym, spot_entry=osig["entry"], sl_pts=30.0,
+                                        initial_sl=osig["entry"] - osig["sign"] * 30.0, lots=1, qty=65,
+                                        target_pts=90.0 if osig["kind"] == "SL_FLIP" else 100.0,
+                                        option_symbol=opt_sym, option_entry_price=en_ltp, order_id=oid,
+                                        mode="REPLAY", entry_time=osig["hm"], option_expiry=opt_exp or None, expiry_mode="WEEKLY",
+                                    )
+                                except Exception:
+                                    pass
+                        elif active_pos is None:
+                            tel_slot["status"] = "REPLAY_SCANNING"
+
+                        if k < len(bars):
+                            time.sleep(interval_sec)
+                    tel_slot["status"] = "REPLAY_DONE"
+                    logger.info(f"[REPLAY] Completed {today_s} NIFTY 50% Midpoint replay.")
+
+                threading.Thread(target=_run_replay, daemon=True, name="replay-today-midpoint").start()
+                self._send_json(200, {
+                    "ok": True,
+                    "message": f"Started {today_s} NIFTY 50% Midpoint replay ({len(bars)} bars @ {interval_sec:.0f}s/bar). Watch /live!",
+                })
             elif action == "backup_github":
                 from github_backup import backup_client_data
                 res = backup_client_data("manual")
