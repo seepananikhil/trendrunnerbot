@@ -654,12 +654,9 @@ export function LivePage() {
     if (raw && raw.length > 0) {
       lastKnownTradesRef.current = raw
     }
-    // Filter out midpoint strategy completely per user requirement
     return (raw || []).filter((t) => {
-      const strat = (t.strategy || "").toLowerCase()
       const mode = (t.mode || "").toLowerCase()
-      const trigger = (t.trigger_label || "").toLowerCase()
-      if (strat.includes("midpoint") || mode.includes("midpoint") || trigger.includes("midpoint") || mode === "paper") {
+      if (mode === "paper") {
         return false
       }
       return true
@@ -2284,6 +2281,47 @@ export function LivePage() {
                       {strategyTelemetry.data?.state?.nifty?.vix_chg ? `${strategyTelemetry.data.state.nifty.vix_chg > 0 ? "+" : ""}${strategyTelemetry.data.state.nifty.vix_chg}%` : "0.0%"}
                     </span>
                   </div>
+
+                  {/* 50% Midpoint Mini Card */}
+                  <div className="p-2.5 rounded-lg border bg-muted/30 space-y-1.5 text-xs font-mono">
+                    <div className="flex items-center justify-between font-sans">
+                      <span className="font-bold text-amber-400">50% MIDPOINT (NIFTY)</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                        {(strategyTelemetry.data?.state as any)?.midpoint?.status || "WAITING"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Bar / Trades:</span>
+                      <span className="text-foreground">
+                        {(strategyTelemetry.data?.state as any)?.midpoint?.bar_time || "--:--"} · {(strategyTelemetry.data?.state as any)?.midpoint?.trades_today ?? 0}T
+                      </span>
+                    </div>
+                    {(strategyTelemetry.data?.state as any)?.midpoint?.active_position && (
+                      <div className="flex justify-between text-emerald-400">
+                        <span>Active:</span>
+                        <span className="font-bold">
+                          {(strategyTelemetry.data?.state as any).midpoint.active_position.option_symbol}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {(strategyTelemetry.data?.state as any)?.midpoint_sensex && (
+                    <div className="p-2.5 rounded-lg border bg-muted/30 space-y-1.5 text-xs font-mono">
+                      <div className="flex items-center justify-between font-sans">
+                        <span className="font-bold text-amber-400">50% MIDPOINT (SENSEX)</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                          {(strategyTelemetry.data?.state as any)?.midpoint_sensex?.status || "WAITING"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Bar / Trades:</span>
+                        <span className="text-foreground">
+                          {(strategyTelemetry.data?.state as any)?.midpoint_sensex?.bar_time || "--:--"} · {(strategyTelemetry.data?.state as any)?.midpoint_sensex?.trades_today ?? 0}T
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Live Activity Log */}
                   <div className="space-y-1.5 pt-1">

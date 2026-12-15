@@ -245,6 +245,9 @@ def run_midpoint_loop(
                 "trades_today": trades_today,
                 "lot_size": lot_size,
             }
+            logger.info(
+                f"[MIDPOINT {sym_u}] [{latest_hm}] Spot {bars[-1]['close']:.2f} | {telemetry_dict[tel_key]['status']} | Trades: {trades_today}"
+            )
         except Exception as exc:
             logger.exception(f"Error in Midpoint runner loop: {exc}")
         time.sleep(1.5)
