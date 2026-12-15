@@ -977,32 +977,33 @@ class TrendRunnerPaperEngine:
             opt_symbol = opt_str
             opt_entry_px = 0.0
             opt_expiry = ""
-            # 1. Fetch live market option quote (or historical 1m close on replay)
+            # 1. Fetch live market option quote (or historical 1m close on replay) — never fabricate synthetic prices
             try:
-                from option_pricing import get_live_option_ltp, get_historical_option_price
-                q = get_live_option_ltp(self.symbol, strike, opt_type)
-                if q and q.get("ltp"):
+                from option_pricing import get_live_option_ltp, get_historical_option_price, resolve_option_symbol
+                q = get_live_option_ltp(self.symbol, strike, opt_type, bypass_cache=not is_replay_bar)
+                if q:
                     opt_symbol = q.get("symbol") or opt_str
                     opt_expiry = str(q.get("expiry") or "")
-                    if not is_replay_bar:
+                    if not is_replay_bar and q.get("ltp"):
                         opt_entry_px = float(q.get("ask") or q.get("ltp") or 0.0)
+                if not opt_symbol or " " in opt_symbol or "(" in opt_symbol:
+                    s_info = resolve_option_symbol(self.symbol, strike, opt_type)
+                    if s_info and s_info.get("symbol"):
+                        opt_symbol = s_info["symbol"]
+                        opt_expiry = opt_expiry or str(s_info.get("expiry") or "")
                 if is_replay_bar and opt_entry_px <= 0.0:
                     h_sym, h_px = get_historical_option_price(self.symbol, strike, opt_type, str(day_str or self.current_day_str), t_str)
                     if h_px > 0:
                         opt_entry_px = h_px
-                    if h_sym and (not opt_symbol or "(" in opt_symbol):
+                    elif q and q.get("ltp"):
+                        opt_entry_px = float(q.get("ltp") or 0.0)
+                    if h_sym and (not opt_symbol or "(" in opt_symbol or " " in opt_symbol):
                         opt_symbol = h_sym
             except Exception as exc:
                 print(f"  [Warning] Live option quote fetch failed: {exc}")
 
-            # 2. If broker is offline/after-hours, calculate realistic option market entry price
             if opt_entry_px <= 0.0:
-                if opt_type == "CE":
-                    intrinsic = max(0.0, entry_px - strike)
-                else:
-                    intrinsic = max(0.0, strike - entry_px)
-                base_extrinsic = 450.0 if self.symbol == "SENSEX" else 145.0
-                opt_entry_px = round(intrinsic + base_extrinsic, 1)
+                print(f"  [Warning] No real option quote available for {opt_symbol}; leaving option_entry_price=0.0")
 
             self.active_position = {
                 "trade_num": trade_num,
