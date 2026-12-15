@@ -28,20 +28,6 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "instruments": ["NIFTY", "SENSEX"],
         "default_enabled": True,
     },
-    {
-        "id": "vix_trap",
-        "name": "VIX Trap",
-        "description": "OR high/low VIX divergence reversal",
-        "instruments": ["NIFTY", "SENSEX"],
-        "default_enabled": False,
-    },
-    {
-        "id": "williams_fractal",
-        "name": "Williams Fractal",
-        "description": "Midday consolidation breakout fallback",
-        "instruments": ["NIFTY", "SENSEX"],
-        "default_enabled": False,
-    },
 ]
 
 
