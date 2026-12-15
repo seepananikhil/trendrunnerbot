@@ -412,8 +412,20 @@ export function SettingsPage() {
                     onChange={(e) => setEnv({ ...env, MAX_DAILY_LOSS: e.target.value })}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label>No Manual Trades</Label>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="flex items-center gap-1.5">
+                      <span>Manual Trade Setup (No Manual Trades)</span>
+                      <span className={cn(
+                        "text-[10px] px-1.5 py-0.5 rounded-md border font-semibold",
+                        String(env.NO_MANUAL_TRADES || "true").toLowerCase() === "false"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+                          : "border-amber-500/40 bg-amber-500/10 text-amber-500"
+                      )}>
+                        {String(env.NO_MANUAL_TRADES || "true").toLowerCase() === "false" ? "Allowed" : "Protected"}
+                      </span>
+                    </Label>
+                  </div>
                   <select
                     value={String(env.NO_MANUAL_TRADES || "true").toLowerCase() === "false" ? "false" : "true"}
                     onChange={(e) => {
@@ -439,10 +451,19 @@ export function SettingsPage() {
                     }}
                     className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
                   >
-                    <option value="true">Block &amp; Auto Square-Off (On)</option>
-                    <option value="false">Allowed (Off)</option>
+                    <option value="true">Block &amp; Auto Square-Off (Recommended Default)</option>
+                    <option value="false">Allowed (Manual Scalp Terminal Enabled)</option>
                   </select>
-                  <p className="text-[11px] text-muted-foreground">Locked during live market hours (09:14–15:35 IST).</p>
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] text-muted-foreground space-y-1">
+                    <p className="font-semibold text-amber-500">Why this guardrail exists (New User Caution):</p>
+                    <p>
+                      Enabled by default to prevent impulse/revenge trades or accidental Kotak Neo app orders from consuming your algo&apos;s daily loss budget.
+                      When <strong>On</strong>, orders on <code>/manual</code> are blocked and any non-algo position opened on Kotak is <strong>auto squared-off</strong> within seconds.
+                    </p>
+                    <p>
+                      <strong>To unlock Manual Trading:</strong> Switch to <em>Allowed</em> outside live market hours (before <code>09:14</code> or after <code>15:35 IST</code>) and type <code>ALLOW MANUAL TRADES</code>, then click <strong>Save</strong>.
+                    </p>
+                  </div>
                 </div>
               </div>
 

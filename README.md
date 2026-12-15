@@ -32,3 +32,14 @@ nano .env
 .venv/bin/python -u main.py
 ```
 To run as a background service, update paths/user in `trading-engine.service` and install it with `systemctl enable --now trading-engine`.
+
+## Manual Trade Setup & New User Cautions (`NO_MANUAL_TRADES`)
+
+- **Why `NO_MANUAL_TRADES=true` by default:** Protects new and live accounts from impulse/revenge trades or accidental orders placed in the Kotak Neo app that could drain your automated strategy's `MAX_DAILY_LOSS` budget.
+- **What happens when ON:** Orders on `/manual` are blocked, and `RiskGuardian` automatically squares off any non-algo open position detected on Kotak within seconds.
+- **How to enable Manual Scalp (`/manual`):**
+  1. Outside live market hours (before `09:14` or after `15:35 IST`), open **Settings → Risk & Targets → Manual Trade Setup**.
+  2. Switch **No Manual Trades** to **Allowed (Manual Scalp Terminal Enabled)** and enter the confirmation phrase `ALLOW MANUAL TRADES`, then click **Save**.
+- **Cautions when Manual Trading is enabled:**
+  - Manual P&L shares the same Kotak margin and `MAX_DAILY_LOSS` circuit breaker as your live algo strategies.
+  - Avoid manually trading the exact same option strike/side as an active algo position (Kotak nets identical symbols).

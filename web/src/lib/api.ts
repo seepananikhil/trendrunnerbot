@@ -38,6 +38,7 @@ export type Status = {
     per_trade_loss_limit?: number
     per_trade_loss_pct?: number
     per_trade_auto_cut?: boolean
+    no_manual_trades?: boolean
     max_allowed_lots?: number
     open_lots?: number
     capital_per_lot?: number
