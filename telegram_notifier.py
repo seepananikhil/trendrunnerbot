@@ -237,6 +237,8 @@ def notify_trade_entry(
         mode_lbl = (expiry_mode or "").strip().upper()
         exp_txt = f"{exp_lbl} ({mode_lbl})" if (exp_lbl and mode_lbl) else (exp_lbl or mode_lbl)
         exp_line = f"\n📅 <b>Expiry:</b> {_escape_html(exp_txt)}"
+    if raw_opt and raw_opt != clean_opt and " " not in raw_opt:
+        exp_line += f"\n🏷️ <b>Contract:</b> <code>{_escape_html(raw_opt)}</code>"
 
     msg = (
         f"{dot} <b>TRADE ENTRY · {_escape_html(symbol)}</b>\n\n"

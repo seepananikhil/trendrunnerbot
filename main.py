@@ -456,6 +456,14 @@ def make_exit_handler(symbol: str, lot_size: int):
             )
             latency_ms = (time.perf_counter() - t0) * 1000.0
             slippage = (signal_px - fill_px) if (fill_px > 0 and signal_px > 0) else 0.0
+            entry_fill_px = float(pos.get("option_entry_price") or 0.0)
+            if fill_px > 0:
+                trade_result["option_exit_price"] = fill_px
+                if entry_fill_px > 0:
+                    real_rs = round((fill_px - entry_fill_px) * qty, 2)
+                    trade_result["real_pnl_rs"] = real_rs
+                    trade_result["pnl_rupees"] = real_rs
+                    pnl_rs = real_rs
             log_live_order_event(
                 "SELL", opt_symbol, qty, order_id, fill_px, trade_result.get("exit_reason", "EXIT"), "LIVE",
                 pnl_rs=pnl_rs, signal_price=signal_px, slippage=slippage, latency_ms=latency_ms, status="FILLED",

@@ -1343,19 +1343,27 @@ class PanelHandler(BaseHTTPRequestHandler):
                 merged_orders = csv_orders
             locked, _ = is_risk_locked()
             env_safe = {k: os.getenv(k, "") for k in _ENV_SAFE_KEYS}
+            broker_pos_map = {
+                str(bp.get("symbol") or "").strip().upper(): bp
+                for bp in (positions or [])
+                if bp.get("symbol")
+            }
             running_strategy = []
             for sym_key, eng in _ENGINES_REF.items():
                 pos = eng.get("active_position") if isinstance(eng, dict) else getattr(eng, "active_position", None)
                 if pos:
                     lot_sz = getattr(eng, "lot_size", 65 if sym_key in ("nifty", "midpoint") else 20)
                     lots = int(pos.get("base_lots", 1)) + (1 if pos.get("pyramided") else 0)
+                    opt_sym = str(pos.get("option_symbol") or pos.get("option") or "")
+                    bp = broker_pos_map.get(opt_sym.strip().upper()) if is_live else None
+                    real_rs = float(bp["pnl"]) if (bp and bp.get("pnl") is not None) else pos.get("real_pnl_rs", 0.0)
                     running_strategy.append({
                         "index": sym_key.upper(),
                         "side": pos.get("side"),
-                        "option": pos.get("option_symbol") or pos.get("option"),
+                        "option": opt_sym,
                         "qty": lots * lot_sz,
-                        "entry_price": pos.get("option_entry_price") or pos.get("entry_price"),
-                        "pnl_rs": pos.get("real_pnl_rs", 0.0),
+                        "entry_price": float(bp.get("buy_avg") or 0) if (bp and float(bp.get("buy_avg") or 0) > 0) else (pos.get("option_entry_price") or pos.get("entry_price")),
+                        "pnl_rs": real_rs,
                         "sl": pos.get("current_sl"),
                     })
             self._send_json(200, {

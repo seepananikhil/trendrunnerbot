@@ -158,11 +158,14 @@ def run_midpoint_loop(
                             oid, fill_px = place_order_fn(
                                 symbol=opt_sym, qty=qty, side=-1, product=product, exchange_segment=ex_seg
                             )
-                            log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"MIDPOINT:{ex_reason}", "LIVE", status="FILLED")
+                            en_px = float(active_pos.get("option_entry_price") or 0.0)
+                            real_rs = round((fill_px - en_px) * qty, 2) if (fill_px > 0 and en_px > 0) else None
+                            rs_txt = f" | Real P&L ₹{real_rs:+,.2f}" if real_rs is not None else ""
+                            log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"MIDPOINT:{ex_reason}", "LIVE", pnl_rs=real_rs or 0.0, status="FILLED")
                             notify_fn(
                                 f"Midpoint {sym_u} EXIT ({sig['kind']}:{ex_reason})",
-                                f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts",
-                                level="OK" if pnl_pts >= 0 else "WARN",
+                                f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts{rs_txt}",
+                                level="OK" if (real_rs >= 0 if real_rs is not None else pnl_pts >= 0) else "WARN",
                             )
                         except Exception as exc:
                             log_order_fn("SELL", opt_sym, qty, "", 0.0, f"MIDPOINT:{ex_reason}", "LIVE", status=f"ERR: {exc}")
@@ -198,11 +201,14 @@ def run_midpoint_loop(
                         opt_sym = str((q or {}).get("symbol") or "")
                         sig_ltp = float((q or {}).get("ltp") or 0.0)
 
+                        entry_fill_px = sig_ltp
                         if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
                             try:
                                 oid, fill_px = place_order_fn(
                                     symbol=opt_sym, qty=qty, side=1, product=product, exchange_segment=ex_seg
                                 )
+                                if fill_px > 0:
+                                    entry_fill_px = fill_px
                                 log_order_fn("BUY", opt_sym, qty, oid, fill_px, f"MIDPOINT:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
                                 notify_fn(
                                     f"Midpoint {sym_u} ENTRY {side_str} ({open_sig['kind']})",
@@ -224,6 +230,7 @@ def run_midpoint_loop(
                             "strike": strike,
                             "opt_type": opt_type,
                             "option_symbol": opt_sym or f"{sym_u} {strike} {opt_type}",
+                            "option_entry_price": entry_fill_px,
                             "entry_spot": open_sig["entry"],
                             "midpoint": open_sig["midpoint"],
                             "entry_time": open_sig["hm"],
