@@ -110,6 +110,8 @@ def _get_or_search_scrip(
             strike_price=str(strike),
             option_type=opt_type,
         )
+        if isinstance(res, dict) and isinstance(res.get("data"), list):
+            res = res["data"]
         if isinstance(res, list):
             now = datetime.now()
             valid: List[Tuple[datetime, Dict[str, Any]]] = []

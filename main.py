@@ -180,7 +180,7 @@ def check_dual_activation_gate(sym: str, sig: str, t_str: str) -> bool:
 
         if inst in ("BOTH", "PARALLEL_FIRST_TRIGGERED", "SENSEX", "NIFTY", "SENSEX_ONLY", "NIFTY_ONLY") and cross_mode in ("FIRST_TRIGGERED", "DUAL_ACTIVATION_FIRST_TRIGGERED"):
             other_eng = LIVE_ENGINES.get(other_key)
-            if other_eng and other_eng.active_position is not None:
+            if other_eng and other_eng.active_position is not None and _is_execution_allowed_for_symbol(other_sym):
                 logger.info(f"[{t_str}] [{sym} RACE GATE] {other_sym} already in trade; {sym} blocked.")
                 return False
 
@@ -217,7 +217,8 @@ def check_dual_activation_gate(sym: str, sig: str, t_str: str) -> bool:
                 return False
 
             conf = DUAL_CONFLUENCE_STATE.get("confirmed")
-            if conf and cross_mode == "CONCURRENT" and conf.get("side") == sig and sym.upper() in (conf.get("first_symbol"), conf.get("confirming_symbol")):
+            conf_shadow_ok = bool(conf) and _is_execution_allowed_for_symbol(sym) and (not _is_execution_allowed_for_symbol(str(conf.get("confirming_symbol") or "")))
+            if conf and (cross_mode == "CONCURRENT" or conf_shadow_ok) and conf.get("side") == sig and sym.upper() in (conf.get("first_symbol"), conf.get("confirming_symbol")):
                 try:
                     c_diff = abs((datetime.strptime(t_str, "%H:%M") - datetime.strptime(conf["time"], "%H:%M")).total_seconds()) / 60.0
                     if c_diff <= window_mins:
@@ -241,7 +242,9 @@ def get_pending_dual_entry(sym: str, t_str: str) -> Optional[str]:
             return None
         port_cfg = load_portfolio_config()
         cross_mode = port_cfg.get("cross_instrument_concurrency", "FIRST_TRIGGERED")
-        if cross_mode != "CONCURRENT":
+        confirming_sym = str(conf.get("confirming_symbol") or "")
+        shadow_confirmed = _is_execution_allowed_for_symbol(sym) and (not _is_execution_allowed_for_symbol(confirming_sym))
+        if cross_mode != "CONCURRENT" and (not shadow_confirmed):
             return None
         if sym.upper() != str(conf.get("first_symbol") or "").upper():
             return None
@@ -360,15 +363,7 @@ def make_entry_handler(symbol: str, lot_size: int):
                 opt_symbol = q["symbol"]
                 pos["option_symbol"] = opt_symbol
             if (not opt_symbol or " " in opt_symbol) and pos.get("strike"):
-                from option_pricing import _get_or_search_scrip
-                from broker_kotak import get_kotak_client as _gk
-                _kc = _gk()
-                _si = _get_or_search_scrip(_kc, symbol, int(pos["strike"]), pos["opt_type"]) if _kc else None
-                if _si and _si.get("symbol"):
-                    opt_symbol = _si["symbol"]
-                    pos["option_symbol"] = opt_symbol
-            else:
-                s_info = resolve_option_symbol(symbol, pos["strike"], pos["opt_type"])
+                s_info = resolve_option_symbol(symbol, int(pos["strike"]), pos["opt_type"])
                 if s_info and s_info.get("symbol"):
                     opt_symbol = s_info["symbol"]
                     pos["option_symbol"] = opt_symbol
@@ -434,14 +429,7 @@ def make_exit_handler(symbol: str, lot_size: int):
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
             if not opt_symbol or " " in opt_symbol:
-                from option_pricing import _get_or_search_scrip
-                from broker_kotak import get_kotak_client as _gk
-                _kc = _gk()
-                _si = _get_or_search_scrip(_kc, symbol, int(pos["strike"]), pos.get("opt_type", "CE")) if _kc else None
-                if _si and _si.get("symbol"):
-                    opt_symbol = _si["symbol"]
-            else:
-                s_info = resolve_option_symbol(symbol, pos["strike"], pos.get("opt_type", "CE"))
+                s_info = resolve_option_symbol(symbol, int(pos["strike"]), pos.get("opt_type", "CE"))
                 if s_info and s_info.get("symbol"):
                     opt_symbol = s_info["symbol"]
 
@@ -653,6 +641,10 @@ def strategy_runner_loop(symbol: str) -> None:
                     engine.last_1m_ema200 = seed_ema
                     logger.info(f"[{sym_upper}] Seeded continuous 1m 200-EMA from prior sessions: {seed_ema:.2f}")
                 LIVE_ENGINES[sym_lower] = engine
+
+            live_now = is_live_mode()
+            engine.live_trading = live_now
+            engine.track_paper_variants = not live_now
 
             if engine.active_position is None:
                 base_cap = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
