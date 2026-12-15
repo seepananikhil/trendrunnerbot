@@ -595,6 +595,7 @@ export function SettingsPage() {
       )}
 
       {tab === "broker" && (
+        <div className="space-y-4">
         <Card>
           <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between">
             <CardTitle className="text-sm font-bold">Broker &amp; Telegram Credentials</CardTitle>
@@ -668,6 +669,146 @@ export function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        <Card className="border-amber-500/30">
+          <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm font-bold">New User Onboarding — Essential Settings &amp; Cautions</CardTitle>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Confirm your safety limits, active strategies, and manual-trade protection right after adding Broker &amp; Telegram.
+              </p>
+            </div>
+            <Button size="sm" onClick={() => void save()} disabled={saving} className="h-8 text-xs font-bold shrink-0">
+              {saving ? "Saving..." : "Save Onboarding Settings"}
+            </Button>
+          </CardHeader>
+          <CardContent className="p-4 space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label>Trading Mode</Label>
+                <select
+                  value={env.TRADING_MODE || "paper"}
+                  onChange={(e) => setEnv({ ...env, TRADING_MODE: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="paper">Paper (Recommended First)</option>
+                  <option value="live">Live (Real Money)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Trading Instruments</Label>
+                <select
+                  value={instruments}
+                  onChange={(e) => setInstruments(e.target.value)}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="NIFTY">NIFTY</option>
+                  <option value="SENSEX">SENSEX</option>
+                  <option value="BOTH">BOTH (NIFTY + SENSEX)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Per-Lot SL Auto-Cut</Label>
+                <select
+                  value={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false" ? "false" : "true"}
+                  onChange={(e) => setEnv({ ...env, PER_TRADE_AUTO_CUT: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="true">Enabled (Recommended)</option>
+                  <option value="false">Disabled (Off)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Max Daily Loss (₹)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={env.MAX_DAILY_LOSS ?? "0"}
+                  onChange={(e) => setEnv({ ...env, MAX_DAILY_LOSS: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Capital Per Lot (₹)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={5000}
+                  value={env.CAPITAL_PER_LOT ?? "50000"}
+                  onChange={(e) => setEnv({ ...env, CAPITAL_PER_LOT: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Active Strategies</Label>
+                <div className="flex flex-wrap gap-3 pt-1.5">
+                  {strategyCatalog.map((item) => (
+                    <label key={item.id} className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(setups[item.id])}
+                        onChange={(e) => setSetups({ ...setups, [item.id]: e.target.checked })}
+                        className="h-3.5 w-3.5 accent-emerald-500 cursor-pointer"
+                      />
+                      <span>{item.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-border/50 pt-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="flex items-center gap-1.5">
+                  <span>Manual Trade Setup (No Manual Trades)</span>
+                  <span className={cn(
+                    "text-[10px] px-1.5 py-0.5 rounded-md border font-semibold",
+                    String(env.NO_MANUAL_TRADES || "true").toLowerCase() === "false"
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+                      : "border-amber-500/40 bg-amber-500/10 text-amber-500"
+                  )}>
+                    {String(env.NO_MANUAL_TRADES || "true").toLowerCase() === "false" ? "Allowed" : "Protected"}
+                  </span>
+                </Label>
+              </div>
+              <select
+                value={String(env.NO_MANUAL_TRADES || "true").toLowerCase() === "false" ? "false" : "true"}
+                onChange={(e) => {
+                  const next = e.target.value
+                  if (next === "false") {
+                    const istNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }))
+                    const day = istNow.getDay()
+                    const mins = istNow.getHours() * 60 + istNow.getMinutes()
+                    if (day >= 1 && day <= 5 && mins >= 9 * 60 + 14 && mins <= 15 * 60 + 35) {
+                      toast.error("Locked during live market hours (09:14–15:35 IST) — cannot disable while market is open.")
+                      return
+                    }
+                    const typed = window.prompt("Disabling No Manual Trades removes auto square-off protection.\nType exact phrase to confirm: ALLOW MANUAL TRADES")
+                    if ((typed || "").trim() !== "ALLOW MANUAL TRADES") {
+                      toast.error("Confirmation mismatch — No Manual Trades remains active.")
+                      return
+                    }
+                    setNoManualUnlock("ALLOW MANUAL TRADES")
+                  } else {
+                    setNoManualUnlock("")
+                  }
+                  setEnv({ ...env, NO_MANUAL_TRADES: next })
+                }}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="true">Block &amp; Auto Square-Off (Recommended Default)</option>
+                <option value="false">Allowed (Manual Scalp Terminal Enabled)</option>
+              </select>
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] text-muted-foreground space-y-1">
+                <p className="font-semibold text-amber-500">Caution &amp; Why This Exists:</p>
+                <p>
+                  <strong>No Manual Trades</strong> is ON by default so impulse/revenge trades or accidental Kotak Neo app orders cannot drain your algo&apos;s daily loss budget — any non-algo position on Kotak is <strong>auto squared-off</strong> within seconds.
+                  It locks during market hours (<code>09:14–15:35 IST</code>) and requires typing <code>ALLOW MANUAL TRADES</code> to disable.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        </div>
       )}
 
       {tab === "system" && (

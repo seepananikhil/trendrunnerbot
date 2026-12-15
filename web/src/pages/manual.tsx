@@ -93,8 +93,6 @@ export function ManualTradingPage() {
 
   // Live market open status (IST 09:15 - 15:50 Mon-Fri)
   const isMarketOpen = Boolean(status?.market_open_day ?? isMarketHoursNow())
-  const manualBlocked = status?.risk_guardian?.no_manual_trades ?? true
-  const [showManualGuide, setShowManualGuide] = useState(false)
 
   // Theme support (Light / Dark)
   const { resolvedTheme, setTheme } = useTheme()
@@ -822,53 +820,6 @@ export function ManualTradingPage() {
             >
               Reset & Unlock
             </Button>
-          </div>
-        )}
-
-        {/* MANUAL TRADE PROTECTION / ONBOARDING CAUTION BANNER */}
-        {manualBlocked ? (
-          <div className="p-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex flex-col gap-1.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-amber-500 font-bold">
-                <Shield className="size-4 shrink-0" />
-                <span>Manual Trading Protected (No Manual Trades is ON)</span>
-              </div>
-              <a
-                href="/settings"
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 font-bold text-[11px] shrink-0 transition-colors"
-              >
-                Open Settings
-              </a>
-            </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              <strong>Why this is on by default:</strong> Prevents impulse trades or accidental Kotak Neo app orders from draining your algo&apos;s daily loss budget. While active, manual orders here are blocked and any non-algo Kotak position is <strong>auto squared-off</strong>.
-            </p>
-            <p className="text-[11px] text-foreground/85 leading-relaxed">
-              <strong>To enable Manual Scalp:</strong> Go to <strong>Settings → Risk &amp; Targets → Manual Trade Setup</strong> outside live market hours (before <code>09:14</code> or after <code>15:35 IST</code>), switch to <em>Allowed</em>, and type <code>ALLOW MANUAL TRADES</code>.
-            </p>
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-border/60 bg-card/70 px-3 py-2 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-emerald-500 font-semibold text-[11px]">
-                <Shield className="size-3.5 shrink-0" />
-                <span>Manual Scalp Active — Risk Guardian daily loss &amp; per-lot SL limits still apply</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowManualGuide((v) => !v)}
-                className="text-[11px] font-semibold text-muted-foreground hover:text-foreground underline shrink-0 cursor-pointer"
-              >
-                {showManualGuide ? "Hide Cautions" : "New User Guide & Cautions"}
-              </button>
-            </div>
-            {showManualGuide && (
-              <ul className="mt-2 pt-2 border-t border-border/50 space-y-1 text-[11px] text-muted-foreground list-disc pl-4">
-                <li><strong>Shared Risk Budget:</strong> Manual P&amp;L counts toward your account&apos;s <code>MAX_DAILY_LOSS</code> circuit breaker alongside live algo strategies.</li>
-                <li><strong>Avoid Same-Strike Overlap:</strong> Kotak nets identical option symbols; avoid manually trading the exact strike/side an algo already holds.</li>
-                <li><strong>Live SL / TP Management:</strong> Entry SL/TP (in option points) are monitored live; use <strong>B/E</strong> on an open position to lock breakeven, and re-enable <em>No Manual Trades</em> in Settings whenever you want impulse protection back on.</li>
-              </ul>
-            )}
           </div>
         )}
 
@@ -1625,7 +1576,7 @@ export function ManualTradingPage() {
               {/* CALL BUTTON */}
               <button
                 type="button"
-                disabled={!strike || actionBusy || Boolean(status?.risk_guardian?.is_locked) || manualBlocked}
+                disabled={!strike || actionBusy || Boolean(status?.risk_guardian?.is_locked)}
                 onClick={() => hitOrder("CE")}
                 className="h-16 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-white flex flex-col justify-between p-2.5 shadow-md transition-all cursor-pointer text-left"
               >
@@ -1648,7 +1599,7 @@ export function ManualTradingPage() {
               {/* PUT BUTTON */}
               <button
                 type="button"
-                disabled={!strike || actionBusy || Boolean(status?.risk_guardian?.is_locked) || manualBlocked}
+                disabled={!strike || actionBusy || Boolean(status?.risk_guardian?.is_locked)}
                 onClick={() => hitOrder("PE")}
                 className="h-16 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-white flex flex-col justify-between p-2.5 shadow-md transition-all cursor-pointer text-left"
               >
