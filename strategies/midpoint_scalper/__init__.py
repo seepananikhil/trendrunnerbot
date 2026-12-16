@@ -123,8 +123,27 @@ def midpoint_entry_signal(bars):
         return None
     midpoint = (high + low) / 2
     mid = sign * midpoint
-    edge = high if sign == 1 else -low
     broke = False
+
+    def check_imp(idx, cand_sign):
+        b = bars[idx]
+        if b["hm"] > "09:35":
+            return None
+        cand_edge = high if cand_sign == 1 else -low
+        cand_far = b["high"] if cand_sign == 1 else -b["low"]
+        cand_near = b["low"] if cand_sign == 1 else -b["high"]
+        cand_open, cand_close = cand_sign * b["open"], cand_sign * b["close"]
+        cand_spread = max(0.01, cand_far - cand_near)
+        if cand_close <= max(cand_edge - IMP_BO_EDGE_TOL, cand_open):
+            return None
+        if width <= 70 and (cand_close - cand_open) / cand_spread >= 0.50 and (cand_far - cand_close) / cand_spread <= 0.15:
+            if buffer_confirmed(idx, cand_sign, midpoint):
+                return entry_at(idx, cand_sign, midpoint, "IMP_BO", end)
+        if width > 75 and (bars[0]["high"] - bars[0]["low"] > 75) and cand_close - cand_open >= 14.5 and (cand_far - cand_close) / cand_spread <= 0.10:
+            if buffer_confirmed(idx, cand_sign, midpoint):
+                return entry_at(idx, cand_sign, midpoint, "IMP_BO_GT70", end)
+        return None
+
     for i in range(start, len(bars)):
         bar, previous = bars[i], bars[i - 1]
         if bar["hm"] > "10:00":
@@ -138,13 +157,10 @@ def midpoint_entry_signal(bars):
             if not buffer_confirmed(i, sign, midpoint):
                 return None  # late weak close inside buffer -> setup invalidated (Dec-10 case)
             return entry_at(i, sign, midpoint, "BOUNCE", end)
-        if not broke and bar["hm"] <= "09:35" and close > max(edge - IMP_BO_EDGE_TOL, opening):
-            if width <= 70 and (close - opening) / spread >= 0.50 and (far - close) / spread <= 0.15:
-                if buffer_confirmed(i, sign, midpoint):
-                    return entry_at(i, sign, midpoint, "IMP_BO", end)
-            if width > 75 and (bars[0]["high"] - bars[0]["low"] > 75) and close - opening >= 14.5 and (far - close) / spread <= 0.10:
-                if buffer_confirmed(i, sign, midpoint):
-                    return entry_at(i, sign, midpoint, "IMP_BO_GT70", end)
+        if not broke:
+            imp_sig = check_imp(i, sign)
+            if imp_sig:
+                return imp_sig
         if not broke and i <= start + 6 and close < min(mid - 6, opening):
             broke = True
             continue
@@ -153,6 +169,10 @@ def midpoint_entry_signal(bars):
                 if buffer_confirmed(i, -sign, midpoint):
                     return entry_at(i, -sign, midpoint, "BRK_RETEST_REV", end)
                 return None  # late reverse entry did not close beyond buffer -> invalidated
+        if broke:
+            imp_sig = check_imp(i, -sign)
+            if imp_sig:
+                return imp_sig
     return None
 
 
