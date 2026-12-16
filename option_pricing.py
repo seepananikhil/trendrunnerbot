@@ -170,6 +170,9 @@ def _get_or_search_scrip(
                         "exchange_segment": exch_seg,
                     }
                 return target_info
+            logger.warning(f"[SCRIP] No valid expiry for {cache_key} (raw len={len(res)} sample={str(res[0])[:180] if res else None})")
+        else:
+            logger.warning(f"[SCRIP] Unexpected search_scrip payload for {cache_key}: {str(res)[:180]}")
     except Exception as exc:
         logger.warning(f"Error searching scrip for {cache_key}: {exc}")
     return None

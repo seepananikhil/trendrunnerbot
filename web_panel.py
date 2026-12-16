@@ -2545,28 +2545,18 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
         if action == "check":
             logger.info(f"[PLAYGROUND] Calling get_live_option_ltp for {sym} {strike} CE/PE")
             try:
-                ce_q = _run_with_timeout(get_live_option_ltp, sym, strike, "CE", bypass_cache=True, timeout_s=8.0)
+                ce_q = _run_with_timeout(get_live_option_ltp, sym, strike, "CE", bypass_cache=True, timeout_s=6.0)
             except FuturesTimeout:
                 ce_q = None
-                logger.error(f"[PLAYGROUND] Timeout (8s) in get_live_option_ltp {sym} {strike} CE")
+                logger.error(f"[PLAYGROUND] Timeout (6s) in get_live_option_ltp {sym} {strike} CE")
             try:
-                pe_q = _run_with_timeout(get_live_option_ltp, sym, strike, "PE", bypass_cache=True, timeout_s=8.0)
+                pe_q = _run_with_timeout(get_live_option_ltp, sym, strike, "PE", bypass_cache=True, timeout_s=6.0)
             except FuturesTimeout:
                 pe_q = None
-                logger.error(f"[PLAYGROUND] Timeout (8s) in get_live_option_ltp {sym} {strike} PE")
+                logger.error(f"[PLAYGROUND] Timeout (6s) in get_live_option_ltp {sym} {strike} PE")
 
-            if not ce_q:
-                try:
-                    ce_info = _run_with_timeout(resolve_option_symbol, sym, strike, "CE", timeout_s=6.0)
-                except FuturesTimeout:
-                    ce_info = None
-                ce_q = {"symbol": (ce_info or {}).get("symbol"), "ltp": 0.0}
-            if not pe_q:
-                try:
-                    pe_info = _run_with_timeout(resolve_option_symbol, sym, strike, "PE", timeout_s=6.0)
-                except FuturesTimeout:
-                    pe_info = None
-                pe_q = {"symbol": (pe_info or {}).get("symbol"), "ltp": 0.0}
+            ce_q = ce_q or {"symbol": None, "ltp": 0.0}
+            pe_q = pe_q or {"symbol": None, "ltp": 0.0}
             return 200, {
                 "ok": True,
                 "action": "check",
