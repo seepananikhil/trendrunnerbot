@@ -369,7 +369,7 @@ def _latest_live_spot(symbol: str) -> float:
 
 
 def _is_cold_start_favourable_catchup(symbol: str, pos: dict, max_age_mins: int = 10) -> tuple[bool, str]:
-    """Allow missed live entry after a cold start within max_age_mins if spot is still favourable and no order exists."""
+    """Allow missed live entry after a cold start within max_age_mins only at trigger price or better (never chase)."""
     entry_time = str(pos.get("entry_time", ""))
     if not _is_realtime_bar(entry_time, max_age_mins=max_age_mins):
         return False, f"outside {max_age_mins}m catch-up window"
@@ -383,14 +383,16 @@ def _is_cold_start_favourable_catchup(symbol: str, pos: dict, max_age_mins: int 
     sl_dist = abs(entry_spot - sl_spot) if sl_spot > 0.0 else (220.0 if symbol.upper() == "SENSEX" else 60.0)
     side = str(pos.get("side") or "").upper()
     if side in ("LONG", "CALL"):
-        ok = (entry_spot - sl_dist * 0.25) <= cur_spot <= (entry_spot + sl_dist * 0.75)
+        eff_sl = sl_spot if sl_spot > 0.0 else (entry_spot - sl_dist)
+        ok = eff_sl < cur_spot <= entry_spot
     elif side in ("SHORT", "PUT"):
-        ok = (entry_spot - sl_dist * 0.75) <= cur_spot <= (entry_spot + sl_dist * 0.25)
+        eff_sl = sl_spot if sl_spot > 0.0 else (entry_spot + sl_dist)
+        ok = entry_spot <= cur_spot < eff_sl
     else:
         ok = False
     if not ok:
-        return False, f"spot {cur_spot:.2f} no longer favourable vs entry {entry_spot:.2f} (SL dist {sl_dist:.1f})"
-    return True, f"cold-start catch-up within {max_age_mins}m (spot {cur_spot:.2f} vs entry {entry_spot:.2f})"
+        return False, f"spot {cur_spot:.2f} not at/better than trigger {entry_spot:.2f} (SL {eff_sl:.2f})"
+    return True, f"cold-start catch-up within {max_age_mins}m (spot {cur_spot:.2f} <=/>= trigger {entry_spot:.2f})"
 
 
 def make_entry_handler(symbol: str, lot_size: int):
