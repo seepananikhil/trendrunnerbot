@@ -2507,9 +2507,12 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
     from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 
     def _run_with_timeout(fn, *args, timeout_s: float = 8.0, **kwargs):
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            fut = pool.submit(fn, *args, **kwargs)
+        pool = ThreadPoolExecutor(max_workers=1)
+        fut = pool.submit(fn, *args, **kwargs)
+        try:
             return fut.result(timeout=timeout_s)
+        finally:
+            pool.shutdown(wait=False)
 
     try:
         action = str(data.get("action") or "check").strip().lower()

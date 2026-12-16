@@ -104,12 +104,14 @@ def _get_or_search_scrip(
 
     try:
         exch_seg = "bse_fo" if symbol_name.upper() == "SENSEX" else "nse_fo"
+        logger.info(f"[SCRIP] Calling search_scrip {exch_seg} {symbol_name} {strike} {opt_type}")
         res = client.search_scrip(
             exchange_segment=exch_seg,
             symbol=symbol_name,
             strike_price=str(strike),
             option_type=opt_type,
         )
+        logger.info(f"[SCRIP] search_scrip returned type={type(res).__name__}")
         if isinstance(res, dict) and isinstance(res.get("data"), list):
             res = res["data"]
         if isinstance(res, list):
@@ -305,10 +307,12 @@ def get_live_option_ltp(
     seg = scrip_info.get("exchange_segment", "nse_fo")
     for attempt in range(2):
         try:
+            logger.info(f"[QUOTE] Calling client.quotes {scrip_info['symbol']} ({seg}|{scrip_info['token']})")
             q = client.quotes(
                 [{"instrument_token": scrip_info["token"], "exchange_segment": seg}],
                 quote_type="ltp",
             )
+            logger.info(f"[QUOTE] client.quotes returned {q}")
             if q and isinstance(q, list) and len(q) > 0:
                 ltp = float(q[0].get("ltp") or 0.0)
                 if ltp > 0:
