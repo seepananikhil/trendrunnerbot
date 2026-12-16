@@ -349,10 +349,12 @@ def _wide_range_delayed_signal(bars):
 
 
 def _immediate_flip_signal(bars, exit_index, sign, midpoint, range_high, range_low, kind):
-    """Opposite-side entry at the exit bar's close, or None if the late buffer
-    guard (>09:35 must close beyond MIDPOINT_BUFFER_POINTS) rejects it."""
+    """Opposite-side entry at the exit bar's close, requiring close on the flip
+    side of midpoint (and > MIDPOINT_BUFFER_POINTS beyond it after 09:35)."""
     bar = bars[exit_index]
     if bar["hm"] > SL_FLIP_MAX_HM:
+        return None
+    if -sign * bar["close"] <= -sign * midpoint:
         return None
     buf = midpoint_strategy.MIDPOINT_BUFFER_POINTS
     if bar["hm"] > "09:35" and not (-sign * bar["close"] + sign * midpoint > buf):
