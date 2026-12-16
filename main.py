@@ -717,6 +717,7 @@ def strategy_runner_loop(symbol: str) -> None:
             live_now = is_live_mode()
             engine.live_trading = live_now
             engine.track_paper_variants = not live_now
+            engine.notify_telegram = _is_execution_allowed_for_symbol(sym_upper)
 
             if engine.active_position is None:
                 base_cap = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
