@@ -2587,14 +2587,9 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
             return 400, {"ok": False, "error": f"Could not resolve real contract for {sym} {strike} {opt_type}."}
 
         logger.info(f"[PLAYGROUND] Placing BUY {opt_sym} qty={lot_size}")
-        try:
-            from risk_guardian import _MANUAL_CUT_COOLDOWN
-            _MANUAL_CUT_COOLDOWN[opt_sym.upper()] = time.time() + 30.0
-        except Exception:
-            pass
         t0 = time.perf_counter()
         buy_oid, buy_px = _run_with_timeout(
-            place_kotak_order, symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg, timeout_s=20.0
+            place_kotak_order, symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg, timeout_s=10.0
         )
         buy_ms = (time.perf_counter() - t0) * 1000.0
         if buy_px <= 0:
@@ -2612,7 +2607,7 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
         logger.info(f"[PLAYGROUND] Placing SELL {opt_sym} qty={lot_size}")
         t1 = time.perf_counter()
         sell_oid, sell_px = _run_with_timeout(
-            place_kotak_order, symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg, timeout_s=20.0
+            place_kotak_order, symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg, timeout_s=10.0
         )
         sell_ms = (time.perf_counter() - t1) * 1000.0
         if sell_px <= 0:
