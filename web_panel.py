@@ -1689,47 +1689,6 @@ class PanelHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if parsed_path == "/api/debug-logs":
-            import re
-            qs = parse_qs(parsed.query)
-            try:
-                limit = max(10, min(500, int((qs.get("lines") or ["150"])[0])))
-            except Exception:
-                limit = 150
-            filt = str((qs.get("filter") or [""])[0]).strip().lower()
-
-            raw_lines = _read_recent_logs(limit=max(limit, 400))
-            if filt:
-                raw_lines = [ln for ln in raw_lines if filt in ln.lower()]
-            raw_lines = raw_lines[-limit:]
-            secret_re = re.compile(r"(token|mpin|totp|secret|password|authorization)\s*[:=]\s*\S+", re.IGNORECASE)
-            safe_lines = [secret_re.sub(r"\1=***", ln) for ln in raw_lines]
-
-            tok = kotak_token_status(auto_login=False)
-            from kotak_ws import get_ws_index_quotes, get_ws_status
-            today_s = datetime.now(IST).strftime("%Y-%m-%d")
-
-            def _tail_csv(p: Path, n: int = 5) -> list[str]:
-                if not p.exists():
-                    return []
-                try:
-                    return p.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
-                except Exception:
-                    return []
-
-            self._send_json(200, {
-                "ok": True,
-                "time_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                "token": {"valid": bool(tok.get("valid")), "ucc": tok.get("ucc"), "logged_in_at": tok.get("logged_in_at")},
-                "ws": get_ws_status(),
-                "ws_quotes": get_ws_index_quotes(),
-                "telemetry": _STRATEGY_TELEMETRY,
-                "nifty_csv_tail": _tail_csv(ROOT / "data" / "live" / f"nifty_1min_{today_s}.csv", 6),
-                "orders_csv_tail": _tail_csv(ROOT / "data" / "live" / f"live_orders_{today_s}.csv", 6),
-                "logs": safe_lines,
-            })
-            return
-
         if not self._is_authorized():
             self._send_json(401, {"ok": False, "locked": True, "error": "Kotak Neo PIN required"})
             return
