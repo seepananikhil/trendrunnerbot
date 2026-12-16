@@ -1349,7 +1349,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                     "token": {"valid": bool(tok.get("valid")), "ucc": tok.get("ucc"), "logged_in_at": tok.get("logged_in_at")},
                     "ws": get_ws_status(),
                     "ws_quotes": get_ws_index_quotes(),
-                    "telemetry": _STRATEGY_TELEMETRY,
+                    "telemetry": copy.deepcopy(_TELEMETRY_REF),
                     "nifty_csv_tail": _tail_csv(ROOT / "data" / "live" / f"nifty_1min_{today_s}.csv", 6),
                     "orders_csv_tail": _tail_csv(ROOT / "data" / "live" / f"live_orders_{today_s}.csv", 6),
                     "logs": safe_lines,
