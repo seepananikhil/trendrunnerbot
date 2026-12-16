@@ -654,13 +654,7 @@ export function LivePage() {
     if (raw && raw.length > 0) {
       lastKnownTradesRef.current = raw
     }
-    return (raw || []).filter((t) => {
-      const mode = (t.mode || "").toLowerCase()
-      if (mode === "paper") {
-        return false
-      }
-      return true
-    })
+    return raw || []
   }, [liveTradesPoll.data])
 
   const isLiveTrade = useCallback((t: OptionTrade) => {

@@ -178,7 +178,7 @@ export function SettingsPage() {
     }
   }
 
-  const runAction = async (action: string, extra?: Record<string, string>) => {
+  const runAction = async (action: string, extra?: Record<string, unknown>) => {
     try {
       const res = await fetch("/api/action", {
         method: "POST",
