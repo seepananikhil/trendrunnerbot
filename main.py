@@ -820,6 +820,7 @@ def scheduler_loop() -> None:
     """Handle pre-market auth refresh (08:55), EOD summary (15:30), and midnight rollover."""
     last_day = today_str()
     premarket_tag = ""
+    prewarm_tag = ""
     eod_tag = ""
 
     while not STOP_EVENT.is_set():
@@ -849,6 +850,19 @@ def scheduler_loop() -> None:
                         )
                     else:
                         notify_system("Pre-Market Login Failed", str(res.get("error")), level="ERROR")
+
+                # 09:00-09:10 IST: Pre-warm all NIFTY/SENSEX option contracts into _SCRIP_CACHE
+                if (9, 0) <= (now.hour, now.minute) <= (9, 10) and prewarm_tag != cur_day:
+                    prewarm_tag = cur_day
+                    try:
+                        from option_pricing import prewarm_option_scrips
+                        threading.Thread(
+                            target=lambda: (prewarm_option_scrips("NIFTY"), prewarm_option_scrips("SENSEX")),
+                            daemon=True,
+                            name="scrip-prewarm-0900",
+                        ).start()
+                    except Exception as exc:
+                        logger.warning(f"Scheduled scrip pre-warm failed: {exc}")
 
                 # 15:30 IST: Daily EOD P&L summary (live engine only)
                 if (now.hour, now.minute) == (15, 30) and eod_tag != cur_day:
