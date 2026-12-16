@@ -1594,110 +1594,8 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/test-roundtrip":
-            try:
-                action = str(data.get("action") or "check").strip().lower()
-                sym = str(data.get("symbol") or "NIFTY").strip().upper()
-                if sym not in ("NIFTY", "SENSEX"):
-                    sym = "NIFTY"
-                opt_type = str(data.get("opt_type") or "CE").strip().upper()
-                if opt_type not in ("CE", "PE"):
-                    opt_type = "CE"
-                hold_sec = max(0.5, min(10.0, float(data.get("hold_sec") or 2.0)))
-
-                from broker_kotak import get_kotak_client, kotak_token_status, place_kotak_order
-                from kotak_ws import get_ws_index_quotes, get_ws_status
-                from option_pricing import get_live_option_ltp, resolve_option_symbol
-                from telegram_notifier import notify_system
-                from test_live_pipeline import _append_live_order, _resolve_live_spot
-
-                tok = kotak_token_status(auto_login=False)
-                client = get_kotak_client()
-                if not client or not tok.get("valid"):
-                    self._send_json(400, {"ok": False, "error": "Kotak Neo session is offline. Log in first."})
-                    return
-
-                spot = _resolve_live_spot(sym, client)
-                if spot <= 0:
-                    self._send_json(400, {"ok": False, "error": f"Live spot unavailable for {sym}."})
-                    return
-
-                step = 100 if sym == "SENSEX" else 50
-                strike = int(round(spot / float(step)) * step)
-
-                if action == "check":
-                    ce_q = get_live_option_ltp(sym, strike, "CE", bypass_cache=True)
-                    pe_q = get_live_option_ltp(sym, strike, "PE", bypass_cache=True)
-                    if not ce_q:
-                        ce_info = resolve_option_symbol(sym, strike, "CE")
-                        ce_q = {"symbol": (ce_info or {}).get("symbol"), "ltp": 0.0}
-                    if not pe_q:
-                        pe_info = resolve_option_symbol(sym, strike, "PE")
-                        pe_q = {"symbol": (pe_info or {}).get("symbol"), "ltp": 0.0}
-                    self._send_json(200, {
-                        "ok": True,
-                        "action": "check",
-                        "symbol": sym,
-                        "spot": round(spot, 2),
-                        "strike": strike,
-                        "ce": {"symbol": ce_q.get("symbol"), "ltp": ce_q.get("ltp")},
-                        "pe": {"symbol": pe_q.get("symbol"), "ltp": pe_q.get("ltp")},
-                        "ws": get_ws_status(),
-                        "ws_quotes": list(get_ws_index_quotes().keys()),
-                    })
-                    return
-
-                lot_size = 20 if sym == "SENSEX" else 65
-                ex_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
-                product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
-                q = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
-                opt_sym = str((q or {}).get("symbol") or "")
-                sig_ltp = float((q or {}).get("ltp") or 0.0)
-                if not opt_sym or " " in opt_sym:
-                    info = resolve_option_symbol(sym, strike, opt_type)
-                    opt_sym = str((info or {}).get("symbol") or "")
-                if not opt_sym or " " in opt_sym:
-                    self._send_json(400, {"ok": False, "error": f"Could not resolve real contract for {sym} {strike} {opt_type}."})
-                    return
-
-                t0 = time.perf_counter()
-                buy_oid, buy_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg)
-                buy_ms = (time.perf_counter() - t0) * 1000.0
-                if buy_px <= 0:
-                    buy_px = sig_ltp
-                _append_live_order("BUY", opt_sym, lot_size, buy_oid, sig_ltp, buy_px, buy_ms, "ENGINE_TEST_ROUNDTRIP")
-                notify_system("ENGINE TEST BUY", f"{opt_sym} qty={lot_size} @ ₹{buy_px:.2f} | Spot {spot:.2f} (oid={buy_oid})", level="OK")
-
-                time.sleep(hold_sec)
-
-                q_ex = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
-                ex_sig_ltp = float((q_ex or {}).get("ltp") or buy_px)
-                t1 = time.perf_counter()
-                sell_oid, sell_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg)
-                sell_ms = (time.perf_counter() - t1) * 1000.0
-                if sell_px <= 0:
-                    sell_px = ex_sig_ltp
-                pnl_rs = round((sell_px - buy_px) * lot_size, 2)
-                _append_live_order("SELL", opt_sym, lot_size, sell_oid, ex_sig_ltp, sell_px, sell_ms, "ENGINE_TEST_ROUNDTRIP", pnl_rs=pnl_rs)
-                notify_system("ENGINE TEST SELL", f"{opt_sym} qty={lot_size} @ ₹{sell_px:.2f} | Real P&L ₹{pnl_rs:+,.2f} (oid={sell_oid})", level="OK" if pnl_rs >= 0 else "WARN")
-
-                self._send_json(200, {
-                    "ok": True,
-                    "action": "roundtrip",
-                    "symbol": sym,
-                    "spot": round(spot, 2),
-                    "strike": strike,
-                    "opt_sym": opt_sym,
-                    "qty": lot_size,
-                    "buy_oid": buy_oid,
-                    "buy_px": round(buy_px, 2),
-                    "buy_ms": round(buy_ms, 0),
-                    "sell_oid": sell_oid,
-                    "sell_px": round(sell_px, 2),
-                    "sell_ms": round(sell_ms, 0),
-                    "pnl_rs": pnl_rs,
-                })
-            except Exception as exc:
-                self._send_json(500, {"ok": False, "error": str(exc)})
+            code, payload = _handle_test_roundtrip(data)
+            self._send_json(code, payload)
             return
 
         self._send_json(404, {"error": "Not found"})
@@ -2554,113 +2452,114 @@ class PanelHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/test-roundtrip":
-            try:
-                action = str(data.get("action") or "check").strip().lower()
-                sym = str(data.get("symbol") or "NIFTY").strip().upper()
-                if sym not in ("NIFTY", "SENSEX"):
-                    sym = "NIFTY"
-                opt_type = str(data.get("opt_type") or "CE").strip().upper()
-                if opt_type not in ("CE", "PE"):
-                    opt_type = "CE"
-                hold_sec = max(0.5, min(10.0, float(data.get("hold_sec") or 2.0)))
-
-                from broker_kotak import get_kotak_client, kotak_token_status, place_kotak_order
-                from kotak_ws import get_ws_index_quotes, get_ws_status
-                from option_pricing import get_live_option_ltp, resolve_option_symbol
-                from telegram_notifier import notify_system
-                from test_live_pipeline import _append_live_order, _resolve_live_spot
-
-                tok = kotak_token_status(auto_login=False)
-                client = get_kotak_client()
-                if not client or not tok.get("valid"):
-                    self._send_json(400, {"ok": False, "error": "Kotak Neo session is offline. Log in first."})
-                    return
-
-                spot = _resolve_live_spot(sym, client)
-                if spot <= 0:
-                    self._send_json(400, {"ok": False, "error": f"Live spot unavailable for {sym}."})
-                    return
-
-                step = 100 if sym == "SENSEX" else 50
-                strike = int(round(spot / float(step)) * step)
-
-                if action == "check":
-                    ce_q = get_live_option_ltp(sym, strike, "CE", bypass_cache=True)
-                    pe_q = get_live_option_ltp(sym, strike, "PE", bypass_cache=True)
-                    if not ce_q:
-                        ce_info = resolve_option_symbol(sym, strike, "CE")
-                        ce_q = {"symbol": (ce_info or {}).get("symbol"), "ltp": 0.0}
-                    if not pe_q:
-                        pe_info = resolve_option_symbol(sym, strike, "PE")
-                        pe_q = {"symbol": (pe_info or {}).get("symbol"), "ltp": 0.0}
-                    self._send_json(200, {
-                        "ok": True,
-                        "action": "check",
-                        "symbol": sym,
-                        "spot": round(spot, 2),
-                        "strike": strike,
-                        "ce": {"symbol": ce_q.get("symbol"), "ltp": ce_q.get("ltp")},
-                        "pe": {"symbol": pe_q.get("symbol"), "ltp": pe_q.get("ltp")},
-                        "ws": get_ws_status(),
-                        "ws_quotes": list(get_ws_index_quotes().keys()),
-                    })
-                    return
-
-                lot_size = 20 if sym == "SENSEX" else 65
-                ex_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
-                product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
-                q = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
-                opt_sym = str((q or {}).get("symbol") or "")
-                sig_ltp = float((q or {}).get("ltp") or 0.0)
-                if not opt_sym or " " in opt_sym:
-                    info = resolve_option_symbol(sym, strike, opt_type)
-                    opt_sym = str((info or {}).get("symbol") or "")
-                if not opt_sym or " " in opt_sym:
-                    self._send_json(400, {"ok": False, "error": f"Could not resolve real contract for {sym} {strike} {opt_type}."})
-                    return
-
-                t0 = time.perf_counter()
-                buy_oid, buy_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg)
-                buy_ms = (time.perf_counter() - t0) * 1000.0
-                if buy_px <= 0:
-                    buy_px = sig_ltp
-                _append_live_order("BUY", opt_sym, lot_size, buy_oid, sig_ltp, buy_px, buy_ms, "ENGINE_TEST_ROUNDTRIP")
-                notify_system("ENGINE TEST BUY", f"{opt_sym} qty={lot_size} @ ₹{buy_px:.2f} | Spot {spot:.2f} (oid={buy_oid})", level="OK")
-
-                time.sleep(hold_sec)
-
-                q_ex = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
-                ex_sig_ltp = float((q_ex or {}).get("ltp") or buy_px)
-                t1 = time.perf_counter()
-                sell_oid, sell_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg)
-                sell_ms = (time.perf_counter() - t1) * 1000.0
-                if sell_px <= 0:
-                    sell_px = ex_sig_ltp
-                pnl_rs = round((sell_px - buy_px) * lot_size, 2)
-                _append_live_order("SELL", opt_sym, lot_size, sell_oid, ex_sig_ltp, sell_px, sell_ms, "ENGINE_TEST_ROUNDTRIP", pnl_rs=pnl_rs)
-                notify_system("ENGINE TEST SELL", f"{opt_sym} qty={lot_size} @ ₹{sell_px:.2f} | Real P&L ₹{pnl_rs:+,.2f} (oid={sell_oid})", level="OK" if pnl_rs >= 0 else "WARN")
-
-                self._send_json(200, {
-                    "ok": True,
-                    "action": "roundtrip",
-                    "symbol": sym,
-                    "spot": round(spot, 2),
-                    "strike": strike,
-                    "opt_sym": opt_sym,
-                    "qty": lot_size,
-                    "buy_oid": buy_oid,
-                    "buy_px": round(buy_px, 2),
-                    "buy_ms": round(buy_ms, 0),
-                    "sell_oid": sell_oid,
-                    "sell_px": round(sell_px, 2),
-                    "sell_ms": round(sell_ms, 0),
-                    "pnl_rs": pnl_rs,
-                })
-            except Exception as exc:
-                self._send_json(500, {"ok": False, "error": str(exc)})
+            code, payload = _handle_test_roundtrip(data)
+            self._send_json(code, payload)
             return
 
         self._send_json(404, {"error": "Not found"})
+
+def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
+    """Run read-only option/WS check or real 1-lot Kotak BUY->SELL roundtrip."""
+    try:
+        action = str(data.get("action") or "check").strip().lower()
+        sym = str(data.get("symbol") or "NIFTY").strip().upper()
+        if sym not in ("NIFTY", "SENSEX"):
+            sym = "NIFTY"
+        opt_type = str(data.get("opt_type") or "CE").strip().upper()
+        if opt_type not in ("CE", "PE"):
+            opt_type = "CE"
+        hold_sec = max(0.5, min(10.0, float(data.get("hold_sec") or 2.0)))
+
+        from kotak_ws import get_ws_index_quotes, get_ws_status
+        from option_pricing import resolve_option_symbol
+        from test_live_pipeline import _append_live_order, _resolve_live_spot
+
+        tok = kotak_token_status(auto_login=False)
+        client = get_kotak_client()
+        if not client or not tok.get("valid"):
+            return 400, {"ok": False, "error": "Kotak Neo session is offline. Log in first."}
+
+        spot = _resolve_live_spot(sym, client)
+        if spot <= 0:
+            return 400, {"ok": False, "error": f"Live spot unavailable for {sym}."}
+
+        step = 100 if sym == "SENSEX" else 50
+        strike = int(round(spot / float(step)) * step)
+
+        if action == "check":
+            ce_q = get_live_option_ltp(sym, strike, "CE", bypass_cache=True)
+            pe_q = get_live_option_ltp(sym, strike, "PE", bypass_cache=True)
+            if not ce_q:
+                ce_info = resolve_option_symbol(sym, strike, "CE")
+                ce_q = {"symbol": (ce_info or {}).get("symbol"), "ltp": 0.0}
+            if not pe_q:
+                pe_info = resolve_option_symbol(sym, strike, "PE")
+                pe_q = {"symbol": (pe_info or {}).get("symbol"), "ltp": 0.0}
+            return 200, {
+                "ok": True,
+                "action": "check",
+                "symbol": sym,
+                "spot": round(spot, 2),
+                "strike": strike,
+                "ce": {"symbol": ce_q.get("symbol"), "ltp": ce_q.get("ltp")},
+                "pe": {"symbol": pe_q.get("symbol"), "ltp": pe_q.get("ltp")},
+                "ws": get_ws_status(),
+                "ws_quotes": list(get_ws_index_quotes().keys()),
+            }
+
+        lot_size = 20 if sym == "SENSEX" else 65
+        ex_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
+        product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
+        q = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
+        opt_sym = str((q or {}).get("symbol") or "")
+        sig_ltp = float((q or {}).get("ltp") or 0.0)
+        if not opt_sym or " " in opt_sym:
+            info = resolve_option_symbol(sym, strike, opt_type)
+            opt_sym = str((info or {}).get("symbol") or "")
+        if not opt_sym or " " in opt_sym:
+            return 400, {"ok": False, "error": f"Could not resolve real contract for {sym} {strike} {opt_type}."}
+
+        t0 = time.perf_counter()
+        buy_oid, buy_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg)
+        buy_ms = (time.perf_counter() - t0) * 1000.0
+        if buy_px <= 0:
+            buy_px = sig_ltp
+        _append_live_order("BUY", opt_sym, lot_size, buy_oid, sig_ltp, buy_px, buy_ms, "ENGINE_TEST_ROUNDTRIP")
+        notify_system("ENGINE TEST BUY", f"{opt_sym} qty={lot_size} @ ₹{buy_px:.2f} | Spot {spot:.2f} (oid={buy_oid})", level="OK")
+
+        time.sleep(hold_sec)
+
+        q_ex = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
+        ex_sig_ltp = float((q_ex or {}).get("ltp") or buy_px)
+        t1 = time.perf_counter()
+        sell_oid, sell_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg)
+        sell_ms = (time.perf_counter() - t1) * 1000.0
+        if sell_px <= 0:
+            sell_px = ex_sig_ltp
+        pnl_rs = round((sell_px - buy_px) * lot_size, 2)
+        _append_live_order("SELL", opt_sym, lot_size, sell_oid, ex_sig_ltp, sell_px, sell_ms, "ENGINE_TEST_ROUNDTRIP", pnl_rs=pnl_rs)
+        notify_system("ENGINE TEST SELL", f"{opt_sym} qty={lot_size} @ ₹{sell_px:.2f} | Real P&L ₹{pnl_rs:+,.2f} (oid={sell_oid})", level="OK" if pnl_rs >= 0 else "WARN")
+
+        return 200, {
+            "ok": True,
+            "action": "roundtrip",
+            "symbol": sym,
+            "spot": round(spot, 2),
+            "strike": strike,
+            "opt_sym": opt_sym,
+            "qty": lot_size,
+            "buy_oid": buy_oid,
+            "buy_px": round(buy_px, 2),
+            "buy_ms": round(buy_ms, 0),
+            "sell_oid": sell_oid,
+            "sell_px": round(sell_px, 2),
+            "sell_ms": round(sell_ms, 0),
+            "pnl_rs": pnl_rs,
+        }
+    except Exception as exc:
+        logger.exception(f"Test roundtrip error: {exc}")
+        return 500, {"ok": False, "error": str(exc)}
+
 
     def log_message(self, fmt: str, *args) -> None:
         pass
