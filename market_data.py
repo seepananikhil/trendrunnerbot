@@ -93,11 +93,18 @@ class MarketDataStreamer:
         self._idx_cur_bars: dict[str, dict] = {}
 
     def _record_index_1m_quote(self, sym_key: str, day: str, ts: datetime, ltp: float) -> None:
-        """Build 1m OHLC bars from 3s quotes so strategy loops never stall on historical_data 429s."""
+        """Build 1m OHLC bars from live ticks so strategy loops never stall on historical_data 429s."""
         if ltp <= 0:
+            return
+        if sym_key == "nifty" and not (5000.0 <= ltp <= 60000.0):
+            return
+        if sym_key == "sensex" and not (20000.0 <= ltp <= 200000.0):
             return
         bar_ts = ts.strftime("%Y-%m-%d %H:%M:00")
         cur = self._idx_cur_bars.get(sym_key)
+        if cur is not None and cur["day"] == day and cur["close"] > 0:
+            if abs(ltp - cur["close"]) / cur["close"] > 0.05:
+                return
         rolled = False
         if cur is None or cur["timestamp"] != bar_ts or cur["day"] != day:
             if cur is not None and cur["day"] == day:

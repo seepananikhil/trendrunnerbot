@@ -860,6 +860,18 @@ def main() -> None:
     streamer.stop_event = STOP_EVENT
     threading.Thread(target=streamer.run_forever, daemon=True, name="market-data").start()
 
+    def _boot_prewarm() -> None:
+        try:
+            from option_pricing import prewarm_option_scrips
+            from test_live_pipeline import _resolve_live_spot
+            cl = get_kotak_client()
+            sp = _resolve_live_spot("NIFTY", cl) if cl else 0.0
+            prewarm_option_scrips("NIFTY", sp)
+        except Exception as exc:
+            logger.debug(f"Boot scrip pre-warm skipped: {exc}")
+
+    threading.Thread(target=_boot_prewarm, daemon=True, name="scrip-prewarm-boot").start()
+
     start_risk_guardian(STOP_EVENT)
     start_telegram_bot(STOP_EVENT, status_provider=get_status_summary)
     start_web_panel(STOP_EVENT, engines=LIVE_ENGINES, telemetry=BOT_TELEMETRY, dual_state=DUAL_CONFLUENCE_STATE)

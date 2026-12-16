@@ -212,11 +212,29 @@ def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
 
 
 def prewarm_option_scrips(symbol_name: str = "NIFTY", spot: float = 0.0) -> int:
-    """Pre-warm all active CE/PE contracts for symbol_name into _SCRIP_CACHE."""
+    """Pre-warm all active CE/PE contracts into _SCRIP_CACHE and pre-subscribe ATM +/- 5 strikes on WS."""
+    sym_u = symbol_name.strip().upper()
     client = get_kotak_client()
     if not client:
         return 0
-    return _load_segment_scrips_fast(client, symbol_name)
+    cnt = _load_segment_scrips_fast(client, sym_u)
+    if spot > 0 and cnt > 0:
+        try:
+            from kotak_ws import request_ws_scrip
+            step = 100 if sym_u == "SENSEX" else 50
+            center = int(round(spot / float(step)) * step)
+            sub_cnt = 0
+            for offset in range(-5, 6):
+                st = center + offset * step
+                for opt_t in ("CE", "PE"):
+                    info = _SCRIP_CACHE.get(f"{sym_u}_{st}_{opt_t}_{_expiry_cache_tag(None, None)}")
+                    if info and info.get("token"):
+                        request_ws_scrip(info.get("exchange_segment", "nse_fo"), str(info["token"]))
+                        sub_cnt += 1
+            logger.info(f"[SCRIP] Pre-subscribed {sub_cnt} {sym_u} ATM+/-5 option tokens on WebSocket (center={center})")
+        except Exception as exc:
+            logger.debug(f"[SCRIP] WS pre-subscribe skipped: {exc}")
+    return cnt
 
 
 def _get_or_search_scrip(
