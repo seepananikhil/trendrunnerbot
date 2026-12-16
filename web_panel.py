@@ -2504,6 +2504,13 @@ class PanelHandler(BaseHTTPRequestHandler):
 
 def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
     """Run read-only option/WS check or real 1-lot Kotak BUY->SELL roundtrip."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+
+    def _run_with_timeout(fn, *args, timeout_s: float = 8.0, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(fn, *args, **kwargs)
+            return fut.result(timeout=timeout_s)
+
     try:
         action = str(data.get("action") or "check").strip().lower()
         sym = str(data.get("symbol") or "NIFTY").strip().upper()
@@ -2518,12 +2525,14 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
         from option_pricing import resolve_option_symbol
         from test_live_pipeline import _append_live_order, _resolve_live_spot
 
+        logger.info(f"[PLAYGROUND] Start action={action} sym={sym} opt={opt_type}")
         tok = kotak_token_status(auto_login=False)
         client = get_kotak_client()
         if not client or not tok.get("valid"):
             return 400, {"ok": False, "error": "Kotak Neo session is offline. Log in first."}
 
-        spot = _resolve_live_spot(sym, client)
+        spot = _run_with_timeout(_resolve_live_spot, sym, client, timeout_s=6.0)
+        logger.info(f"[PLAYGROUND] Resolved spot={spot}")
         if spot <= 0:
             return 400, {"ok": False, "error": f"Live spot unavailable for {sym}."}
 
@@ -2531,13 +2540,29 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
         strike = int(round(spot / float(step)) * step)
 
         if action == "check":
-            ce_q = get_live_option_ltp(sym, strike, "CE", bypass_cache=True)
-            pe_q = get_live_option_ltp(sym, strike, "PE", bypass_cache=True)
+            logger.info(f"[PLAYGROUND] Calling get_live_option_ltp for {sym} {strike} CE/PE")
+            try:
+                ce_q = _run_with_timeout(get_live_option_ltp, sym, strike, "CE", bypass_cache=True, timeout_s=8.0)
+            except FuturesTimeout:
+                ce_q = None
+                logger.error(f"[PLAYGROUND] Timeout (8s) in get_live_option_ltp {sym} {strike} CE")
+            try:
+                pe_q = _run_with_timeout(get_live_option_ltp, sym, strike, "PE", bypass_cache=True, timeout_s=8.0)
+            except FuturesTimeout:
+                pe_q = None
+                logger.error(f"[PLAYGROUND] Timeout (8s) in get_live_option_ltp {sym} {strike} PE")
+
             if not ce_q:
-                ce_info = resolve_option_symbol(sym, strike, "CE")
+                try:
+                    ce_info = _run_with_timeout(resolve_option_symbol, sym, strike, "CE", timeout_s=6.0)
+                except FuturesTimeout:
+                    ce_info = None
                 ce_q = {"symbol": (ce_info or {}).get("symbol"), "ltp": 0.0}
             if not pe_q:
-                pe_info = resolve_option_symbol(sym, strike, "PE")
+                try:
+                    pe_info = _run_with_timeout(resolve_option_symbol, sym, strike, "PE", timeout_s=6.0)
+                except FuturesTimeout:
+                    pe_info = None
                 pe_q = {"symbol": (pe_info or {}).get("symbol"), "ltp": 0.0}
             return 200, {
                 "ok": True,
@@ -2554,17 +2579,25 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
         lot_size = 20 if sym == "SENSEX" else 65
         ex_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
         product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
-        q = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
+        logger.info(f"[PLAYGROUND] Resolving {sym} {strike} {opt_type}...")
+        try:
+            q = _run_with_timeout(get_live_option_ltp, sym, strike, opt_type, bypass_cache=True, timeout_s=8.0)
+        except FuturesTimeout:
+            q = None
+            logger.error(f"[PLAYGROUND] Timeout (8s) in get_live_option_ltp {sym} {strike} {opt_type}")
         opt_sym = str((q or {}).get("symbol") or "")
         sig_ltp = float((q or {}).get("ltp") or 0.0)
         if not opt_sym or " " in opt_sym:
-            info = resolve_option_symbol(sym, strike, opt_type)
+            info = _run_with_timeout(resolve_option_symbol, sym, strike, opt_type, timeout_s=6.0)
             opt_sym = str((info or {}).get("symbol") or "")
         if not opt_sym or " " in opt_sym:
             return 400, {"ok": False, "error": f"Could not resolve real contract for {sym} {strike} {opt_type}."}
 
+        logger.info(f"[PLAYGROUND] Placing BUY {opt_sym} qty={lot_size}")
         t0 = time.perf_counter()
-        buy_oid, buy_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg)
+        buy_oid, buy_px = _run_with_timeout(
+            place_kotak_order, symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg, timeout_s=10.0
+        )
         buy_ms = (time.perf_counter() - t0) * 1000.0
         if buy_px <= 0:
             buy_px = sig_ltp
@@ -2573,10 +2606,16 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
 
         time.sleep(hold_sec)
 
-        q_ex = get_live_option_ltp(sym, strike, opt_type, bypass_cache=True)
+        try:
+            q_ex = _run_with_timeout(get_live_option_ltp, sym, strike, opt_type, bypass_cache=True, timeout_s=5.0)
+        except FuturesTimeout:
+            q_ex = None
         ex_sig_ltp = float((q_ex or {}).get("ltp") or buy_px)
+        logger.info(f"[PLAYGROUND] Placing SELL {opt_sym} qty={lot_size}")
         t1 = time.perf_counter()
-        sell_oid, sell_px = place_kotak_order(symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg)
+        sell_oid, sell_px = _run_with_timeout(
+            place_kotak_order, symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg, timeout_s=10.0
+        )
         sell_ms = (time.perf_counter() - t1) * 1000.0
         if sell_px <= 0:
             sell_px = ex_sig_ltp
@@ -2600,6 +2639,9 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
             "sell_ms": round(sell_ms, 0),
             "pnl_rs": pnl_rs,
         }
+    except FuturesTimeout:
+        logger.error("[PLAYGROUND] Timed out waiting on Kotak Neo API")
+        return 504, {"ok": False, "error": "Kotak Neo API timed out (>8s). Check /api/debug-logs."}
     except Exception as exc:
         logger.exception(f"Test roundtrip error: {exc}")
         return 500, {"ok": False, "error": str(exc)}
