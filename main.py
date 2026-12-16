@@ -332,6 +332,67 @@ def _is_execution_allowed_for_symbol(symbol: str) -> bool:
     return True
 
 
+def _has_live_buy_order_today(symbol: str) -> bool:
+    """Return True if a live FILLED BUY order for this index already exists in today's live_orders CSV."""
+    path = LIVE_DIR / f"live_orders_{today_str()}.csv"
+    if not path.exists():
+        return False
+    sym_u = symbol.strip().upper()
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if str(row.get("mode", "")).strip().upper() != "LIVE":
+                    continue
+                if str(row.get("status", "")).strip().upper() != "FILLED":
+                    continue
+                if str(row.get("action", "")).strip().upper() != "BUY":
+                    continue
+                if str(row.get("symbol", "")).strip().upper().startswith(sym_u):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def _latest_live_spot(symbol: str) -> float:
+    """Read latest recorded spot close from today's 1m live CSV (0.0 if unavailable)."""
+    p = LIVE_DIR / f"{symbol.strip().lower()}_1min_{today_str()}.csv"
+    if not p.exists():
+        return 0.0
+    try:
+        df = pd.read_csv(p)
+        if not df.empty and "close" in df.columns:
+            return float(df.iloc[-1]["close"])
+    except Exception:
+        pass
+    return 0.0
+
+
+def _is_cold_start_favourable_catchup(symbol: str, pos: dict, max_age_mins: int = 10) -> tuple[bool, str]:
+    """Allow missed live entry after a cold start within max_age_mins if spot is still favourable and no order exists."""
+    entry_time = str(pos.get("entry_time", ""))
+    if not _is_realtime_bar(entry_time, max_age_mins=max_age_mins):
+        return False, f"outside {max_age_mins}m catch-up window"
+    if pos.get("live_order_id") or _has_live_buy_order_today(symbol):
+        return False, "live BUY order already recorded today"
+    cur_spot = _latest_live_spot(symbol)
+    entry_spot = float(pos.get("entry_price") or 0.0)
+    sl_spot = float(pos.get("initial_sl") or 0.0)
+    if cur_spot <= 0.0 or entry_spot <= 0.0:
+        return False, "missing current/entry spot"
+    sl_dist = abs(entry_spot - sl_spot) if sl_spot > 0.0 else (220.0 if symbol.upper() == "SENSEX" else 60.0)
+    side = str(pos.get("side") or "").upper()
+    if side in ("LONG", "CALL"):
+        ok = (entry_spot - sl_dist * 0.25) <= cur_spot <= (entry_spot + sl_dist * 0.75)
+    elif side in ("SHORT", "PUT"):
+        ok = (entry_spot - sl_dist * 0.75) <= cur_spot <= (entry_spot + sl_dist * 0.25)
+    else:
+        ok = False
+    if not ok:
+        return False, f"spot {cur_spot:.2f} no longer favourable vs entry {entry_spot:.2f} (SL dist {sl_dist:.1f})"
+    return True, f"cold-start catch-up within {max_age_mins}m (spot {cur_spot:.2f} vs entry {entry_spot:.2f})"
+
+
 def make_entry_handler(symbol: str, lot_size: int):
     def _on_entry(pos: dict) -> None:
         if not is_live_mode():
@@ -340,8 +401,11 @@ def make_entry_handler(symbol: str, lot_size: int):
             logger.info(f"[{symbol}] Dual-confluence shadow leg only (live execution restricted to selected index).")
             return
         if not _is_realtime_bar(str(pos.get("entry_time", ""))):
-            logger.info(f"[{symbol}] Skipping live entry on historical replay bar ({pos.get('entry_time')}).")
-            return
+            catch_ok, catch_reason = _is_cold_start_favourable_catchup(symbol, pos, max_age_mins=10)
+            if not catch_ok:
+                logger.info(f"[{symbol}] Skipping live entry on historical replay bar ({pos.get('entry_time')}): {catch_reason}.")
+                return
+            logger.info(f"[{symbol}] Executing {catch_reason} for {pos.get('entry_time')} signal.")
         locked, _ = is_risk_locked()
         if locked or STOP_FILE.exists():
             logger.warning(f"[{symbol}] Live entry skipped: Risk Lock or STOP_TRADING active.")
