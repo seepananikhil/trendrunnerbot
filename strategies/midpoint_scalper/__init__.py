@@ -350,14 +350,25 @@ def _wide_range_delayed_signal(bars):
 
 def _immediate_flip_signal(bars, exit_index, sign, midpoint, range_high, range_low, kind):
     """Opposite-side entry at the exit bar's close. If still on the wrong side
-    of midpoint, require >= 15 pts of room to midpoint; after 09:35, require
-    closing beyond MIDPOINT_BUFFER_POINTS on the flip side."""
+    of midpoint with < 15 pts of room, delay until close crosses midpoint
+    (<= SL_FLIP_MAX_HM); after 09:35, require > MIDPOINT_BUFFER_POINTS."""
     bar = bars[exit_index]
     if bar["hm"] > SL_FLIP_MAX_HM:
         return None
-    if -sign * bar["close"] <= -sign * midpoint and abs(bar["close"] - midpoint) < 15.0:
-        return None
     buf = midpoint_strategy.MIDPOINT_BUFFER_POINTS
+    if -sign * bar["close"] <= -sign * midpoint and abs(bar["close"] - midpoint) < 15.0:
+        for k in range(exit_index + 1, len(bars)):
+            bk = bars[k]
+            if bk["hm"] > SL_FLIP_MAX_HM:
+                return None
+            if (-sign * bk["close"] > -sign * midpoint) and (
+                bk["hm"] <= "09:35" or -sign * bk["close"] + sign * midpoint > buf
+            ):
+                return {"index": k, "sign": -sign, "entry": bk["close"], "midpoint": midpoint,
+                        "hm": bk["hm"], "kind": kind,
+                        "range_high": range_high, "range_low": range_low,
+                        "range_fixed_at": bars[0]["hm"]}
+        return None
     if bar["hm"] > "09:35" and not (-sign * bar["close"] + sign * midpoint > buf):
         return None
     return {"index": exit_index, "sign": -sign, "entry": bar["close"], "midpoint": midpoint,
