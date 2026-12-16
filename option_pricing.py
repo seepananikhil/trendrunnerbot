@@ -87,24 +87,135 @@ def select_target_expiry(
     return valid[0]
 
 
-def prewarm_option_scrips(symbol_name: str = "NIFTY", spot: float = 0.0) -> int:
-    """Pre-warm ATM +/- 3 strikes (7 strikes x CE/PE) into _SCRIP_CACHE without downloading the full chain."""
+_SCRIP_LOAD_LOCK = threading.Lock()
+_SEGMENT_LOADED: Dict[str, str] = {}  # symbol_name -> YYYY-MM-DD
+
+
+def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
+    """Load all active CE/PE contracts for symbol_name directly from Kotak's scrip_master CSV in <0.5s."""
+    import csv as _csv
+    import io as _io
+
     sym_u = symbol_name.strip().upper()
-    if spot <= 0:
-        return 0
-    step = 100 if sym_u == "SENSEX" else 50
-    center = int(round(spot / float(step)) * step)
+    today_s = datetime.now().strftime("%Y-%m-%d")
+    if _SEGMENT_LOADED.get(sym_u) == today_s:
+        return 1
+
+    with _SCRIP_LOAD_LOCK:
+        if _SEGMENT_LOADED.get(sym_u) == today_s:
+            return 1
+        exch_seg = "bse_fo" if sym_u == "SENSEX" else "nse_fo"
+        csv_bytes = None
+        try:
+            from neo_api_client.utils import scrip_cache
+            csv_bytes = scrip_cache.read_csv(exch_seg)
+        except Exception:
+            scrip_cache = None  # type: ignore[assignment]
+
+        if csv_bytes is None:
+            try:
+                import httpx
+                csv_url = client.scrip_master(exchange_segment=exch_seg)
+                if isinstance(csv_url, str) and csv_url.startswith("http"):
+                    resp = httpx.get(csv_url, timeout=25, follow_redirects=True)
+                    resp.raise_for_status()
+                    csv_bytes = resp.content
+                    if scrip_cache is not None:
+                        try:
+                            scrip_cache.write_csv(exch_seg, csv_bytes)
+                        except Exception:
+                            pass
+            except Exception as exc:
+                logger.warning(f"[SCRIP] scrip_master download failed for {exch_seg}: {exc}")
+                return 0
+
+        if not csv_bytes:
+            return 0
+
+        text = csv_bytes.decode("utf-8", errors="replace")
+        reader = _csv.reader(_io.StringIO(text))
+        header = next(reader, None)
+        if not header:
+            return 0
+        col = {h.strip(): idx for idx, h in enumerate(header)}
+        i_sym_name = col.get("pSymbolName")
+        i_trd = col.get("pTrdSymbol")
+        i_tok = col.get("pSymbol")
+        i_opt = col.get("pOptionType")
+        i_exp = col.get("pExpiryDate")
+        i_strk = col.get("dStrikePrice;") if "dStrikePrice;" in col else col.get("dStrikePrice")
+        if None in (i_sym_name, i_trd, i_tok, i_opt, i_exp, i_strk):
+            logger.warning(f"[SCRIP] Unexpected CSV columns in {exch_seg}: {header[:15]}")
+            return 0
+
+        now_d = datetime.now().date()
+        is_nse_fo = exch_seg == "nse_fo"
+        grouped: Dict[Tuple[int, str], List[Tuple[datetime, Dict[str, Any]]]] = {}
+        for row in reader:
+            if len(row) <= max(i_sym_name, i_trd, i_tok, i_opt, i_exp, i_strk):
+                continue
+            if row[i_sym_name].strip().upper() != sym_u:
+                continue
+            opt_t = row[i_opt].strip().upper()
+            if opt_t not in ("CE", "PE"):
+                continue
+            trd = row[i_trd].strip()
+            if not trd.upper().startswith(sym_u):
+                continue
+            try:
+                st_f = float(row[i_strk].strip()) / 100.0
+                strike_i = int(round(st_f))
+                if strike_i <= 0:
+                    continue
+                exp_epoch = float(row[i_exp].strip())
+                if is_nse_fo:
+                    exp_epoch += 315511200.0
+                exp_dt = datetime.utcfromtimestamp(exp_epoch)
+                if exp_dt.date() < now_d:
+                    continue
+            except Exception:
+                continue
+            item = {
+                "pSymbol": row[i_tok].strip(),
+                "pTrdSymbol": trd,
+                "pSymbolName": sym_u,
+                "pExpiryDate": exp_dt.strftime("%d%b%Y"),
+            }
+            grouped.setdefault((strike_i, opt_t), []).append((exp_dt, item))
+
+        cached_count = 0
+        for (strike_i, opt_t), valid in grouped.items():
+            valid.sort(key=lambda x: x[0])
+            for mode_tag, emode in ((_expiry_cache_tag(None, None), None), (_expiry_cache_tag(None, "monthly"), "monthly")):
+                target_exp, target_item = select_target_expiry(valid, now_d, expiry_date=None, expiry_mode=emode)
+                _SCRIP_CACHE[f"{sym_u}_{strike_i}_{opt_t}_{mode_tag}"] = {
+                    "token": str(target_item["pSymbol"]),
+                    "symbol": str(target_item["pTrdSymbol"]),
+                    "expiry": target_exp.strftime("%Y-%m-%d"),
+                    "exchange_segment": exch_seg,
+                }
+            for exp_dt, item in valid:
+                exp_iso = exp_dt.strftime("%Y-%m-%d")
+                _SCRIP_CACHE[f"{sym_u}_{strike_i}_{opt_t}_{exp_iso}"] = {
+                    "token": str(item["pSymbol"]),
+                    "symbol": str(item["pTrdSymbol"]),
+                    "expiry": exp_iso,
+                    "exchange_segment": exch_seg,
+                }
+            cached_count += 1
+
+        if cached_count > 0:
+            _SEGMENT_LOADED[sym_u] = today_s
+        logger.info(f"[SCRIP] Fast-loaded {cached_count} {sym_u} strike/type pairs from {exch_seg} CSV")
+        return cached_count
+
+
+def prewarm_option_scrips(symbol_name: str = "NIFTY", spot: float = 0.0) -> int:
+    """Pre-warm all active CE/PE contracts for symbol_name into _SCRIP_CACHE."""
     client = get_kotak_client()
     if not client:
         return 0
-    cached_count = 0
-    for offset in range(-3, 4):
-        st = center + offset * step
-        for opt_t in ("CE", "PE"):
-            if _get_or_search_scrip(client, sym_u, st, opt_t):
-                cached_count += 1
-    logger.info(f"[SCRIP] Pre-warmed {cached_count} {sym_u} contracts around ATM {center}")
-    return cached_count
+    return _load_segment_scrips_fast(client, symbol_name)
 
 
 def _get_or_search_scrip(
@@ -121,6 +232,12 @@ def _get_or_search_scrip(
     scrip_info = _SCRIP_CACHE.get(cache_key)
     if scrip_info:
         return scrip_info
+
+    # Fast in-memory load from Kotak scrip_master CSV (avoids 10-20s search_scrip & FINNIFTY substring bug)
+    if _load_segment_scrips_fast(client, symbol_name) > 0:
+        scrip_info = _SCRIP_CACHE.get(cache_key)
+        if scrip_info:
+            return scrip_info
 
     try:
         exch_seg = "bse_fo" if symbol_name.upper() == "SENSEX" else "nse_fo"
