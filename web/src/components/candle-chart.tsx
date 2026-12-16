@@ -922,8 +922,8 @@ export function CandleChart({
         add(currentPrice, "rgba(249, 115, 22, 0.7)", LineStyle.Dotted, false, "", 1)
       }
 
-      // Midpoint levels (ONLY for Midpoint strategy)
-      if (strategy === "midpoint") {
+      // Midpoint levels (when on Midpoint or combined live view)
+      if ((strategy === "midpoint" || !strategy || strategy === "all") && setup?.mid != null) {
         add(setup?.range_high, "rgba(56, 189, 248, 0.65)", LineStyle.Dashed, false, "HIGH", 1)
         add(setup?.range_low, "rgba(56, 189, 248, 0.65)", LineStyle.Dashed, false, "LOW", 1)
         add(setup?.mid, "#fbbf24", LineStyle.Solid, true, "MID", 2)

@@ -383,21 +383,36 @@ def _read_day_candles(symbol: str, date_str: str) -> dict:
                     else:
                         hhmm = t_raw[:5]
                     c_px = float(row.get("close") or row.get("Close") or 0.0)
+                    o_px = float(row.get("open") or row.get("Open") or 0.0)
+                    h_px = float(row.get("high") or row.get("High") or 0.0)
+                    l_px = float(row.get("low") or row.get("Low") or 0.0)
+                    if sym == "NIFTY" and not (5000.0 <= c_px <= 60000.0):
+                        continue
+                    if sym == "SENSEX" and not (20000.0 <= c_px <= 200000.0):
+                        continue
+                    if l_px <= 0 or h_px / max(1.0, l_px) > 1.05:
+                        continue
                     ema = c_px if ema is None else (c_px * k + ema * (1.0 - k))
                     candles.append({
                         "time": hhmm,
-                        "open": float(row.get("open") or row.get("Open") or 0.0),
-                        "high": float(row.get("high") or row.get("High") or 0.0),
-                        "low": float(row.get("low") or row.get("Low") or 0.0),
+                        "open": o_px,
+                        "high": h_px,
+                        "low": l_px,
                         "close": c_px,
                         "volume": 0.0,
                         "ema200": round(ema, 2),
                     })
                 or_bars = [c for c in candles if "09:15" <= c["time"] < "09:30"]
                 if or_bars:
+                    rh0 = or_bars[0]["high"]
+                    rl0 = or_bars[0]["low"]
                     setup = {
                         "or_high": max(c["high"] for c in or_bars),
                         "or_low": min(c["low"] for c in or_bars),
+                        "range_high": rh0,
+                        "range_low": rl0,
+                        "mid": round((rh0 + rl0) / 2.0, 2),
+                        "buffer": 15.0 if sym == "SENSEX" else 5.0,
                     }
         except Exception as exc:
             logger.debug(f"Failed reading {p}: {exc}")
