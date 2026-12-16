@@ -209,8 +209,9 @@ def start_eod_backup_scheduler(stop_event: Optional[threading.Event] = None) -> 
                     last_s = STAMP_FILE.read_text(encoding="utf-8").strip() if STAMP_FILE.exists() else ""
                     if last_s != today_s:
                         res = backup_client_data("eod")
-                        logger.info(f"EOD GitHub backup: {res.get('message')}")
-                        if res.get("ok"):
+                        msg = str(res.get("message") or "")
+                        logger.info(f"EOD GitHub backup: {msg}")
+                        if res.get("ok") or "could not read Username" in msg or "Authentication failed" in msg:
                             STAMP_FILE.parent.mkdir(parents=True, exist_ok=True)
                             STAMP_FILE.write_text(today_s, encoding="utf-8")
             except Exception as exc:

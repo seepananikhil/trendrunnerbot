@@ -483,6 +483,29 @@ def enforce_per_trade_stops(open_positions: list[dict], cfg: dict) -> list[dict]
 
 
 _MANUAL_CUT_COOLDOWN: dict[str, float] = {}
+_ALGO_REG_LOCK = threading.Lock()
+_PENDING_ALGO_SYMBOLS: dict[str, float] = {}
+
+
+def register_algo_symbol(symbol: str, ttl_sec: float = 60.0) -> None:
+    """Register an option trading symbol BEFORE placing a live algo BUY so Risk Guardian never races with it."""
+    sym = str(symbol or "").strip().upper()
+    if not sym:
+        return
+    with _ALGO_REG_LOCK:
+        _PENDING_ALGO_SYMBOLS[sym] = time.time() + max(5.0, float(ttl_sec))
+
+
+def _is_pending_algo_symbol(symbol: str) -> bool:
+    sym = str(symbol or "").strip().upper()
+    now = time.time()
+    with _ALGO_REG_LOCK:
+        exp = _PENDING_ALGO_SYMBOLS.get(sym, 0.0)
+        if exp > now:
+            return True
+        if sym in _PENDING_ALGO_SYMBOLS:
+            del _PENDING_ALGO_SYMBOLS[sym]
+    return False
 
 
 def _get_algo_open_symbols_today() -> dict[str, int]:
@@ -525,7 +548,7 @@ def enforce_no_manual_trades(open_positions: list[dict], cfg: dict) -> list[dict
         net_qty = int(pos.get("net_qty") or 0)
         if not sym or net_qty == 0:
             continue
-        if algo_open.get(sym, 0) > 0:
+        if algo_open.get(sym, 0) > 0 or _is_pending_algo_symbol(sym):
             continue
         last_try = _MANUAL_CUT_COOLDOWN.get(sym, 0.0)
         if (now - last_try) < 10.0:

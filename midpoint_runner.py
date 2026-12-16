@@ -436,6 +436,11 @@ def run_midpoint_loop(
                         entry_fill_px = sig_ltp
                         if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
                             try:
+                                from risk_guardian import register_algo_symbol
+                                register_algo_symbol(opt_sym, ttl_sec=60.0)
+                            except Exception:
+                                pass
+                            try:
                                 oid, fill_px = place_order_fn(
                                     symbol=opt_sym, qty=qty, side=1, product=product, exchange_segment=ex_seg
                                 )

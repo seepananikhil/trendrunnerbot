@@ -378,6 +378,11 @@ def make_entry_handler(symbol: str, lot_size: int):
         product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
         ex_seg = "bse_fo" if symbol.upper() == "SENSEX" else "nse_fo"
         signal_px = float(pos.get("option_entry_price") or 0.0)
+        try:
+            from risk_guardian import register_algo_symbol
+            register_algo_symbol(opt_symbol, ttl_sec=60.0)
+        except Exception:
+            pass
         t0 = time.perf_counter()
         try:
             order_id, fill_px = place_kotak_order(
