@@ -747,7 +747,17 @@ class TrendRunnerPaperEngine:
                 if self.log_trades:
                     self._print_exit(trade_result)
                     self._log_trade(trade_result)
-                if self.notify_telegram and notify_trade_exit:
+                is_replay_exit = False
+                try:
+                    bar_day = str(day_str or self.current_day_str or "").strip()
+                    if bar_day and ":" in t_str:
+                        bar_dt = datetime.strptime(f"{bar_day} {t_str}", "%Y-%m-%d %H:%M")
+                        now_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).replace(tzinfo=None)
+                        if (now_ist - bar_dt).total_seconds() > 150:
+                            is_replay_exit = True
+                except Exception:
+                    pass
+                if self.notify_telegram and notify_trade_exit and (not is_replay_exit):
                     try:
                         notify_trade_exit(
                             symbol=self.symbol,
@@ -1073,7 +1083,7 @@ class TrendRunnerPaperEngine:
         print(f"  Confluence Check      : {or_desc} (Range: {or_range:.1f} pts) | VIX Chg: {vix:+.2f}%")
         print("=" * 70 + "\n")
         self._log_signal(pos, sl_pts, vix)
-        if self.notify_telegram and notify_trade_entry:
+        if self.notify_telegram and notify_trade_entry and (not is_replay_bar):
             try:
                 notify_trade_entry(
                     symbol=self.symbol,
