@@ -175,7 +175,7 @@ async def _market_ws_loop(stop_event: Optional[threading.Event]) -> None:
     ]
 
     while not (stop_event and stop_event.is_set()):
-        tok_status = kotak_token_status(auto_login=False)
+        tok_status = kotak_token_status(auto_login=True)
         client = get_kotak_client() if tok_status.get("valid") else None
         if not client or not getattr(client.configuration, "edit_token", None):
             with _LOCK:
@@ -231,7 +231,7 @@ async def _order_ws_loop(stop_event: Optional[threading.Event]) -> None:
     global _ORDER_WS_CONNECTED, _ORDER_DIRTY
 
     while not (stop_event and stop_event.is_set()):
-        tok_status = kotak_token_status(auto_login=False)
+        tok_status = kotak_token_status(auto_login=True)
         client = get_kotak_client() if tok_status.get("valid") else None
         if not client or not getattr(client.configuration, "edit_token", None):
             with _LOCK:

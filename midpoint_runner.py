@@ -6,6 +6,7 @@ using Muse's shipped strategies.midpoint_scalper engine (1,291 trades / +8,224.1
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -24,7 +25,13 @@ if (REPO_ROOT / "strategies" / "midpoint_scalper").exists() and str(REPO_ROOT) n
     sys.path.insert(0, str(REPO_ROOT))
 
 import midpoint_strategy
-from strategies.midpoint_scalper import SENSEX_MIDPOINT_PARAMS, midpoint_day_state
+from strategies.midpoint_scalper import (
+    NIFTY_SL_FLIP_TARGET,
+    NIFTY_SL_FLIP_TRAIL_ARM,
+    NIFTY_SL_FLIP_TRAIL_GAP,
+    SENSEX_MIDPOINT_PARAMS,
+    midpoint_day_state,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 logger = logging.getLogger("engine.midpoint")
@@ -56,6 +63,88 @@ def step_midpoint_state(bars: list[dict], symbol: str = "NIFTY", scale: float = 
     if symbol.strip().upper() == "SENSEX":
         return midpoint_day_state(bars, **SENSEX_MIDPOINT_PARAMS)
     return midpoint_day_state(bars, scale=scale)
+
+
+def _get_live_spot_ltp(sym_l: str, live_dir: Path, cur_day: str) -> float:
+    """Fetch freshest spot LTP from Kotak SFeedWebSocket, falling back to quotes_<day>.json."""
+    try:
+        from kotak_ws import get_ws_index_quotes
+
+        ws_q = get_ws_index_quotes()
+        ltp = float((ws_q.get(sym_l) or {}).get("ltp") or 0.0)
+        if ltp > 0:
+            return ltp
+    except Exception:
+        pass
+    try:
+        qf = live_dir / f"quotes_{cur_day}.json"
+        if qf.exists():
+            data = json.loads(qf.read_text(encoding="utf-8"))
+            ltp = float((data.get(sym_l) or {}).get("ltp") or 0.0)
+            if ltp > 0:
+                return ltp
+    except Exception:
+        pass
+    return 0.0
+
+
+def _midpoint_exit_params(sym_u: str, kind: str, scale: float) -> tuple[float, float, float, float, float]:
+    """Return (sl_pts, target_pts, trail_arm, trail_gap, floor_pts) matching midpoint_scalper."""
+    if sym_u == "SENSEX":
+        return (
+            float(SENSEX_MIDPOINT_PARAMS["sl_pts"]),
+            float(SENSEX_MIDPOINT_PARAMS["target_pts"]),
+            float(SENSEX_MIDPOINT_PARAMS["trail_arm"]),
+            float(SENSEX_MIDPOINT_PARAMS["trail_gap"]),
+            5.0 * float(SENSEX_MIDPOINT_PARAMS["scale"]),
+        )
+    if kind == "SL_FLIP" and scale == 1.0:
+        return 30.0, float(NIFTY_SL_FLIP_TARGET), float(NIFTY_SL_FLIP_TRAIL_ARM), float(NIFTY_SL_FLIP_TRAIL_GAP), 5.0
+    return 30.0, 100.0, 45.0, 4.0, 5.0 * scale
+
+
+def _execute_midpoint_exit(
+    active_pos: dict,
+    sym_u: str,
+    ex_seg: str,
+    qty: int,
+    product: str,
+    live_on: bool,
+    ex_reason: str,
+    pnl_pts: float,
+    get_option_ltp_fn: Callable[..., Optional[dict]],
+    place_order_fn: Callable[..., tuple[str, float]],
+    log_order_fn: Callable[..., None],
+    notify_fn: Callable[..., None],
+) -> None:
+    """Place live SELL or paper exit notification for an active midpoint position."""
+    kind = str(active_pos.get("kind") or "BOUNCE")
+    opt_sym = str(active_pos.get("option_symbol") or "")
+    if live_on:
+        try:
+            oid, fill_px = place_order_fn(
+                symbol=opt_sym, qty=qty, side=-1, product=product, exchange_segment=ex_seg
+            )
+            en_px = float(active_pos.get("option_entry_price") or 0.0)
+            real_rs = round((fill_px - en_px) * qty, 2) if (fill_px > 0 and en_px > 0) else None
+            rs_txt = f" | Real P&L ₹{real_rs:+,.2f}" if real_rs is not None else ""
+            log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"MIDPOINT:{ex_reason}", "LIVE", pnl_rs=real_rs or 0.0, status="FILLED")
+            notify_fn(
+                f"Midpoint {sym_u} EXIT ({kind}:{ex_reason})",
+                f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts{rs_txt}",
+                level="OK" if (real_rs >= 0 if real_rs is not None else pnl_pts >= 0) else "WARN",
+            )
+        except Exception as exc:
+            log_order_fn("SELL", opt_sym, qty, "", 0.0, f"MIDPOINT:{ex_reason}", "LIVE", status=f"ERR: {exc}")
+            notify_fn(f"Midpoint {sym_u} Exit Error", f"{opt_sym}: {exc}", level="ERROR")
+    else:
+        q_ex = get_option_ltp_fn(sym_u, active_pos["strike"], active_pos["opt_type"], bypass_cache=True)
+        ex_ltp = float((q_ex or {}).get("ltp") or 0.0)
+        notify_fn(
+            f"Midpoint {sym_u} [PAPER] EXIT ({kind}:{ex_reason})",
+            f"{opt_sym} qty={qty} @ ₹{ex_ltp:.2f} | Spot {pnl_pts:+.2f} pts",
+            level="OK" if pnl_pts >= 0 else "WARN",
+        )
 
 
 def run_midpoint_loop(
@@ -98,6 +187,8 @@ def run_midpoint_loop(
         try:
             now = datetime.now(IST)
             day = now.strftime("%Y-%m-%d")
+            hm_now = now.strftime("%H:%M")
+            fast_poll = active_pos is not None or ("09:15" <= hm_now <= "10:30")
             if day != cur_day:
                 cur_day = day
                 live_file = live_dir / f"{sym_l}_1min_{cur_day}.csv"
@@ -112,14 +203,69 @@ def run_midpoint_loop(
                 time.sleep(3)
                 continue
 
+            # 0. Real-time WebSocket spot monitoring for active positions (exact-second SL / Trail / Target exit)
+            if active_pos is not None:
+                live_spot = _get_live_spot_ltp(sym_l, live_dir, cur_day)
+                if live_spot > 0:
+                    s_sign = int(active_pos["sign"])
+                    signed_spot = s_sign * live_spot
+                    signed_entry = s_sign * float(active_pos["entry_spot"])
+                    ex_reason = ""
+                    if signed_spot <= float(active_pos["stop_level"]):
+                        ex_reason = "TRAIL_STOP" if active_pos.get("trailing") else "STOP"
+                    elif signed_spot >= float(active_pos["target_level"]):
+                        ex_reason = "TARGET"
+                    if ex_reason:
+                        lots = max(1, int(os.getenv(lot_env, os.getenv("MIDPOINT_LOTS", os.getenv("TRADING_LOTS", "1"))) or 1))
+                        qty = lots * lot_size
+                        product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
+                        pnl_pts = round(signed_spot - signed_entry, 2)
+                        exited_keys.add(tuple(active_pos["tkey"]))
+                        _execute_midpoint_exit(
+                            active_pos=active_pos,
+                            sym_u=sym_u,
+                            ex_seg=ex_seg,
+                            qty=qty,
+                            product=product,
+                            live_on=is_live_fn(),
+                            ex_reason=ex_reason,
+                            pnl_pts=pnl_pts,
+                            get_option_ltp_fn=get_option_ltp_fn,
+                            place_order_fn=place_order_fn,
+                            log_order_fn=log_order_fn,
+                            notify_fn=notify_fn,
+                        )
+                        logger.info(
+                            f"[MIDPOINT {sym_u}] [WS-TICK] Exit {ex_reason} @ spot {live_spot:.2f} ({pnl_pts:+.2f} pts)"
+                        )
+                        active_pos = None
+                        if tel_key in telemetry_dict:
+                            telemetry_dict[tel_key]["status"] = "SCANNING"
+                            telemetry_dict[tel_key]["in_position"] = False
+                            telemetry_dict[tel_key]["active_position"] = None
+                            telemetry_dict[tel_key]["spot"] = round(live_spot, 2)
+                        if tel_key in engines_dict:
+                            engines_dict[tel_key]["active_position"] = None
+                    else:
+                        if signed_spot > float(active_pos["best_spot"]):
+                            active_pos["best_spot"] = signed_spot
+                        if float(active_pos["best_spot"]) - signed_entry >= float(active_pos["trail_arm"]):
+                            active_pos["trailing"] = True
+                            cand = float(active_pos["best_spot"]) - float(active_pos["trail_gap"])
+                            active_pos["stop_level"] = max(
+                                float(active_pos["stop_level"]),
+                                signed_entry + float(active_pos["floor_pts"]),
+                                cand,
+                            )
+
             try:
                 mtime = live_file.stat().st_mtime
             except OSError:
-                time.sleep(2)
+                time.sleep(0.25 if fast_poll else 2.0)
                 continue
 
             if mtime == last_mtime:
-                time.sleep(1.5)
+                time.sleep(0.25 if fast_poll else 1.5)
                 continue
 
             df = pd.read_csv(live_file)
@@ -135,7 +281,7 @@ def run_midpoint_loop(
 
             latest_hm = bars[-1]["hm"]
             if latest_hm == last_bar_hm:
-                time.sleep(1.5)
+                time.sleep(0.25 if fast_poll else 1.5)
                 continue
             last_bar_hm = latest_hm
 
@@ -152,37 +298,42 @@ def run_midpoint_loop(
                 if tkey in entered_keys and tkey not in exited_keys and active_pos is not None:
                     exited_keys.add(tkey)
                     pnl_pts = round((ex_px - sig["entry"]) * sig["sign"], 2)
-                    if live_on and is_realtime_bar_fn(bars[ex_idx]["hm"]):
-                        opt_sym = active_pos["option_symbol"]
-                        try:
-                            oid, fill_px = place_order_fn(
-                                symbol=opt_sym, qty=qty, side=-1, product=product, exchange_segment=ex_seg
-                            )
-                            en_px = float(active_pos.get("option_entry_price") or 0.0)
-                            real_rs = round((fill_px - en_px) * qty, 2) if (fill_px > 0 and en_px > 0) else None
-                            rs_txt = f" | Real P&L ₹{real_rs:+,.2f}" if real_rs is not None else ""
-                            log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"MIDPOINT:{ex_reason}", "LIVE", pnl_rs=real_rs or 0.0, status="FILLED")
-                            notify_fn(
-                                f"Midpoint {sym_u} EXIT ({sig['kind']}:{ex_reason})",
-                                f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts{rs_txt}",
-                                level="OK" if (real_rs >= 0 if real_rs is not None else pnl_pts >= 0) else "WARN",
-                            )
-                        except Exception as exc:
-                            log_order_fn("SELL", opt_sym, qty, "", 0.0, f"MIDPOINT:{ex_reason}", "LIVE", status=f"ERR: {exc}")
-                            notify_fn(f"Midpoint {sym_u} Exit Error", f"{opt_sym}: {exc}", level="ERROR")
-                    elif is_realtime_bar_fn(bars[ex_idx]["hm"]):
-                        q_ex = get_option_ltp_fn(sym_u, active_pos["strike"], active_pos["opt_type"], bypass_cache=True)
-                        ex_ltp = float((q_ex or {}).get("ltp") or 0.0)
-                        notify_fn(
-                            f"Midpoint {sym_u} [PAPER] EXIT ({sig['kind']}:{ex_reason})",
-                            f"{active_pos['option_symbol']} qty={qty} @ ₹{ex_ltp:.2f} | Spot {pnl_pts:+.2f} pts",
-                            level="OK" if pnl_pts >= 0 else "WARN",
+                    if is_realtime_bar_fn(bars[ex_idx]["hm"]):
+                        _execute_midpoint_exit(
+                            active_pos=active_pos,
+                            sym_u=sym_u,
+                            ex_seg=ex_seg,
+                            qty=qty,
+                            product=product,
+                            live_on=live_on,
+                            ex_reason=ex_reason,
+                            pnl_pts=pnl_pts,
+                            get_option_ltp_fn=get_option_ltp_fn,
+                            place_order_fn=place_order_fn,
+                            log_order_fn=log_order_fn,
+                            notify_fn=notify_fn,
                         )
                     active_pos = None
                 elif tkey not in entered_keys:
                     # Historical replay bar before engine started — mark as seen so we don't fire stale orders
                     entered_keys.add(tkey)
                     exited_keys.add(tkey)
+
+            # Sync closed-bar high/low into active_pos trail state in case a wick peaked between WS polls
+            if active_pos is not None and len(bars) > 0:
+                s_sign = int(active_pos["sign"])
+                signed_entry = s_sign * float(active_pos["entry_spot"])
+                fav = float(bars[-1]["high"]) if s_sign == 1 else -float(bars[-1]["low"])
+                if fav > float(active_pos["best_spot"]):
+                    active_pos["best_spot"] = fav
+                if float(active_pos["best_spot"]) - signed_entry >= float(active_pos["trail_arm"]):
+                    active_pos["trailing"] = True
+                    cand = float(active_pos["best_spot"]) - float(active_pos["trail_gap"])
+                    active_pos["stop_level"] = max(
+                        float(active_pos["stop_level"]),
+                        signed_entry + float(active_pos["floor_pts"]),
+                        cand,
+                    )
 
             # 2. Check for a newly opened position on the latest closed bar
             enabled = is_enabled_fn() if is_enabled_fn is not None else True
@@ -224,7 +375,12 @@ def run_midpoint_loop(
                                 f"{opt_sym or f'{sym_u} {strike} {opt_type}'} qty={qty} @ ₹{sig_ltp:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
                                 level="INFO",
                             )
+                        sl_pts, tgt_pts, trail_arm, trail_gap, floor_pts = _midpoint_exit_params(sym_u, open_sig["kind"], scale)
+                        s_sign = int(open_sig["sign"])
+                        s_entry = s_sign * float(open_sig["entry"])
                         active_pos = {
+                            "tkey": tkey,
+                            "sign": s_sign,
                             "side": side_str,
                             "kind": open_sig["kind"],
                             "strike": strike,
@@ -234,6 +390,13 @@ def run_midpoint_loop(
                             "entry_spot": open_sig["entry"],
                             "midpoint": open_sig["midpoint"],
                             "entry_time": open_sig["hm"],
+                            "best_spot": s_entry,
+                            "trailing": False,
+                            "stop_level": s_entry - sl_pts,
+                            "target_level": s_entry + tgt_pts,
+                            "trail_arm": trail_arm,
+                            "trail_gap": trail_gap,
+                            "floor_pts": floor_pts,
                         }
                         trades_today += 1
                     else:
@@ -257,4 +420,4 @@ def run_midpoint_loop(
             )
         except Exception as exc:
             logger.exception(f"Error in Midpoint runner loop: {exc}")
-        time.sleep(1.5)
+        time.sleep(0.25 if fast_poll else 1.5)

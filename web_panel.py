@@ -1428,10 +1428,6 @@ class PanelHandler(BaseHTTPRequestHandler):
             locked, lock_info = is_risk_locked()
             from risk_guardian import get_guardian_config
             rg_cfg = get_guardian_config()
-            if os.getenv("NO_MANUAL_TRADES", "true").strip().lower() in ("1", "true", "yes", "on"):
-                msg = "Manual trades are blocked (No Manual Trades is enabled in Settings → Risk & Targets)."
-                self._send_json(403, {"ok": False, "error": msg, "message": msg})
-                return
             funds_cache = _BROKER_CACHE.get("funds") or {}
             avail_cap = float(funds_cache.get("available_equity_funds") or funds_cache.get("available_balance") or 0.0) if funds_cache.get("ok") else 0.0
             open_bal = _get_today_opening_balance()

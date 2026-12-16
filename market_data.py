@@ -281,10 +281,34 @@ class MarketDataStreamer:
         except Exception as exc:
             logger.debug(f"Quote poll error: {exc}")
 
+    def _ingest_ws_quotes(self, day: str, ts: datetime) -> None:
+        """Feed real-time Kotak WebSocket index ticks into 1m bar builder for sub-second rollovers."""
+        try:
+            from kotak_ws import get_ws_index_quotes
+
+            ws_q = get_ws_index_quotes()
+            if not ws_q:
+                return
+            for sym_key in ("nifty", "sensex"):
+                ltp = float((ws_q.get(sym_key) or {}).get("ltp") or 0.0)
+                if ltp > 0:
+                    self._record_index_1m_quote(sym_key, day, ts, ltp)
+        except Exception:
+            pass
+
     def run_forever(self) -> None:
         """Continuously stream market data during market hours, sleeping cleanly off-hours."""
         logger.info("MarketDataStreamer started (NIFTY, SENSEX, INDIA VIX).")
         last_candle_sync = 0.0
+        last_rest_poll = 0.0
+        candle_sync_busy = threading.Event()
+
+        def _bg_sync(sync_day: str) -> None:
+            try:
+                self.fetch_candles(sync_day)
+            finally:
+                candle_sync_busy.clear()
+
         while not self.stop_event.is_set():
             now = now_ist()
             day = now.strftime("%Y-%m-%d")
@@ -301,10 +325,14 @@ class MarketDataStreamer:
                 time.sleep(15)
                 continue
 
-            self.poll_quotes_once(day)
+            self._ingest_ws_quotes(day, now)
             now_ts = time.time()
-            if now_ts - last_candle_sync >= 60.0:
-                self.fetch_candles(day)
+            if now_ts - last_rest_poll >= 3.0:
+                self.poll_quotes_once(day)
+                last_rest_poll = now_ts
+            if now_ts - last_candle_sync >= 60.0 and not candle_sync_busy.is_set():
+                candle_sync_busy.set()
                 last_candle_sync = now_ts
+                threading.Thread(target=_bg_sync, args=(day,), daemon=True, name="candle-sync").start()
 
-            time.sleep(3)
+            time.sleep(0.25)

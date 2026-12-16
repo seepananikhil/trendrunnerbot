@@ -67,16 +67,13 @@ def midpoint_entry_signal(bars):
 
     if high - low >= 20:
         # Wick-retest entry: bar 3 must touch the midpoint zone (within 3pts) and
-        # CLOSE back beyond midpoint. The old green/red-close rule (close beyond
-        # own open) is intentionally dropped — a long lower wick through midpoint
-        # that closes back above it already shows buyers defending the level
-        # (Dec-7: 09:17 low -5.45 through mid, close +8.65 above -> entry).
-        # Far-entry guard lives in midpoint_day_trades (early BOUNCE dist cap).
+        # CLOSE back beyond midpoint, without a heavy (>45%) adverse rejection wick.
+        t_spread = max(0.01, third["high"] - third["low"])
         if second["close"] > opening_mid and third["low"] <= opening_mid + 3:
-            if third["close"] > opening_mid:
+            if third["close"] > opening_mid and (third["high"] - max(third["open"], third["close"])) / t_spread <= 0.45:
                 return entry_at(2, 1, opening_mid, "BOUNCE")
         elif second["close"] < opening_mid and third["high"] >= opening_mid - 3:
-            if third["close"] < opening_mid:
+            if third["close"] < opening_mid and (min(third["open"], third["close"]) - third["low"]) / t_spread <= 0.45:
                 return entry_at(2, -1, opening_mid, "BOUNCE")
 
     end, sign = None, None
@@ -137,7 +134,7 @@ def midpoint_entry_signal(bars):
         prev_near = previous["low"] if sign == 1 else -previous["high"]
         opening, close = sign * bar["open"], sign * bar["close"]
         spread = max(0.01, far - near)
-        if close > max(mid, opening) and (near <= mid + BOUNCE_TOUCH_TOL or mid - 10 <= prev_near <= mid + BOUNCE_TOUCH_TOL) and ((close - opening) / spread >= BOUNCE_MIN_BODY_RATIO):
+        if close > max(mid, opening) and (near <= mid + BOUNCE_TOUCH_TOL or mid - 10 <= prev_near <= mid + BOUNCE_TOUCH_TOL) and ((close - opening) / spread >= BOUNCE_MIN_BODY_RATIO) and ((far - max(opening, close)) / spread <= 0.45):
             if not buffer_confirmed(i, sign, midpoint):
                 return None  # late weak close inside buffer -> setup invalidated (Dec-10 case)
             return entry_at(i, sign, midpoint, "BOUNCE", end)
@@ -145,7 +142,7 @@ def midpoint_entry_signal(bars):
             if width <= 70 and (close - opening) / spread >= 0.50 and (far - close) / spread <= 0.15:
                 if buffer_confirmed(i, sign, midpoint):
                     return entry_at(i, sign, midpoint, "IMP_BO", end)
-            if width > 75 and (bars[0]["high"] - bars[0]["low"] > 75) and close - opening >= 15 and (far - close) / spread <= 0.10:
+            if width > 75 and (bars[0]["high"] - bars[0]["low"] > 75) and close - opening >= 14.5 and (far - close) / spread <= 0.10:
                 if buffer_confirmed(i, sign, midpoint):
                     return entry_at(i, sign, midpoint, "IMP_BO_GT70", end)
         if not broke and i <= start + 6 and close < min(mid - 6, opening):
@@ -265,7 +262,9 @@ def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_t
         prev_near = prev["low"] if sign == 1 else -prev["high"]
         opening, close = sign * bar["open"], sign * bar["close"]
         smid = sign * midpoint
-        if close > max(smid, opening) and (near <= smid + touch_tol or smid - 10 <= prev_near <= smid + touch_tol):
+        far_s = bar["high"] if sign == 1 else -bar["low"]
+        spread_s = max(0.01, far_s - near)
+        if close > max(smid, opening) and (near <= smid + touch_tol or smid - 10 <= prev_near <= smid + touch_tol) and ((far_s - max(opening, close)) / spread_s <= 0.45):
             if bar["hm"] > "09:35" and not (sign * bar["close"] - sign * midpoint > buf):
                 return None
             return {"index": i, "sign": sign, "entry": bar["close"], "midpoint": midpoint,
