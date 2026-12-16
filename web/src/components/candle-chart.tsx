@@ -244,9 +244,42 @@ export function CandleChart({
   const viewKey = useRef("")
   const { resolvedTheme } = useTheme()
 
-  // Feature toggles: Levels, Volume, 50 EMA, 200 EMA (Clean defaults: OFF to prevent clutter)
+  // Feature toggles: Levels (Midpoint/S&R/Trades) & Key Levels ON by default; Volume & 50 EMA OFF
   const [showVolume, setShowVolume] = useState<boolean>(false)
-  const [showLevelsState, setShowLevelsState] = useState<boolean>(false)
+  const [showLevelsState, setShowLevelsState] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem("chart_show_levels")
+      return v !== "false"
+    } catch {
+      return true
+    }
+  })
+  const [showKeyLevelsState, setShowKeyLevelsState] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem("chart_show_key_levels")
+      return v !== "false"
+    } catch {
+      return true
+    }
+  })
+  const toggleLevels = () => {
+    setShowLevelsState((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem("chart_show_levels", String(next))
+      } catch {}
+      return next
+    })
+  }
+  const toggleKeyLevels = () => {
+    setShowKeyLevelsState((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem("chart_show_key_levels", String(next))
+      } catch {}
+      return next
+    })
+  }
   const [showEMA50, setShowEMA50] = useState<boolean>(() => {
     try {
       const v = localStorage.getItem("chart_show_ema50")
@@ -939,57 +972,6 @@ export function CandleChart({
         }
       }
 
-      // Key levels (ONLY when explicitly enabled AND on Key Levels strategy or explicit zone)
-      if (showKeyLevels && (strategy?.includes("key_level") || keyLevelZone)) {
-        const step = 500
-        const defaultBuffer = keyLevelZone?.buffer ?? setup?.key_level_zone?.buffer ?? 10
-        const levelSet = new Set<number>()
-        if (Number.isFinite(sessionLow) && Number.isFinite(sessionHigh)) {
-          const startLevel = Math.floor((sessionLow - defaultBuffer) / step) * step
-          const endLevel = Math.ceil((sessionHigh + defaultBuffer) / step) * step
-          for (let lvl = startLevel; lvl <= endLevel; lvl += step) levelSet.add(lvl)
-        }
-        for (const level of setup?.key_levels ?? []) {
-          if (Number.isFinite(level.price)) levelSet.add(level.price)
-        }
-        const explicitZone = keyLevelZone ?? setup?.key_level_zone ?? null
-        if (explicitZone && Number.isFinite(explicitZone.level)) levelSet.add(explicitZone.level)
-
-        const allLevels = [...levelSet].sort((a, b) => a - b)
-        const lastClose = data.at(-1)?.close ?? 0
-        const distToSession = (lvl: number) =>
-          Number.isFinite(sessionLow) && Number.isFinite(sessionHigh)
-            ? Math.max(sessionLow - lvl, 0, lvl - sessionHigh)
-            : Infinity
-        const primaryLevel =
-          explicitZone?.level ??
-          (allLevels.length
-            ? [...allLevels].sort((a, b) => distToSession(a) - distToSession(b) || Math.abs(lastClose - a) - Math.abs(lastClose - b))[0]
-            : null)
-
-        for (const lvl of allLevels) {
-          const isPrimary = lvl === primaryLevel
-          const nearSession = distToSession(lvl) <= 150
-          if (!isPrimary && !nearSession) continue
-
-          add(
-            lvl,
-            isPrimary ? "#06b6d4" : "rgba(6, 182, 212, 0.45)",
-            isPrimary ? LineStyle.Solid : LineStyle.Dashed,
-            isPrimary,
-            isPrimary ? "KEY" : "",
-            isPrimary ? 2 : 1
-          )
-          bands.push({
-            top: lvl + defaultBuffer,
-            bottom: lvl - defaultBuffer,
-            fill: "rgba(6, 182, 212, 0.06)",
-            edge: "rgba(6, 182, 212, 0.25)",
-            autoscale: false,
-          })
-        }
-      }
-
       if (strategy === "midpoint" && setup?.armed) {
         add(setup.armed.level, "#c084fc", LineStyle.Solid, true, "ARMED", 2)
       }
@@ -1103,6 +1085,43 @@ export function CandleChart({
       })
     }
 
+    if (showKeyLevelsState && (showKeyLevels || strategy?.includes("key_level") || keyLevelZone)) {
+      const step = 500
+      const defaultBuffer = keyLevelZone?.buffer ?? setup?.key_level_zone?.buffer ?? 10
+      const levelSet = new Set<number>()
+      if (Number.isFinite(sessionLow) && Number.isFinite(sessionHigh)) {
+        const startLevel = Math.floor((sessionLow - defaultBuffer) / step) * step
+        const endLevel = Math.ceil((sessionHigh + defaultBuffer) / step) * step
+        for (let lvl = startLevel; lvl <= endLevel; lvl += step) levelSet.add(lvl)
+      }
+      for (const level of setup?.key_levels ?? []) {
+        if (Number.isFinite(level.price)) levelSet.add(level.price)
+      }
+      const explicitZone = keyLevelZone ?? setup?.key_level_zone ?? null
+      if (explicitZone && Number.isFinite(explicitZone.level)) levelSet.add(explicitZone.level)
+
+      const allLevels = [...levelSet].sort((a, b) => a - b)
+      for (const lvl of allLevels) {
+        const isPrimary = explicitZone != null && lvl === explicitZone.level
+        const is1000 = lvl % 1000 === 0
+        add(
+          lvl,
+          is1000 || isPrimary ? "#06b6d4" : "rgba(6, 182, 212, 0.55)",
+          is1000 || isPrimary ? LineStyle.Solid : LineStyle.Dashed,
+          true,
+          isPrimary ? "KEY" : is1000 ? "1K" : "500",
+          is1000 || isPrimary ? 2 : 1
+        )
+        bands.push({
+          top: lvl + defaultBuffer,
+          bottom: lvl - defaultBuffer,
+          fill: is1000 ? "rgba(6, 182, 212, 0.08)" : "rgba(6, 182, 212, 0.04)",
+          edge: is1000 ? "rgba(6, 182, 212, 0.30)" : "rgba(6, 182, 212, 0.18)",
+          autoscale: false,
+        })
+      }
+    }
+
     if (boxes && boxes.length > 0 && showLevelsState && strategy?.includes("compression")) {
       for (const b of boxes) {
         if (b.touch_times) {
@@ -1185,6 +1204,7 @@ export function CandleChart({
     boxes,
     showVolume,
     showLevelsState,
+    showKeyLevelsState,
     showEMA50,
     effectiveShowEMA200,
     strategy,
@@ -1558,18 +1578,35 @@ export function CandleChart({
       <div className="flex items-center gap-1">
         <button
           type="button"
-          onClick={() => setShowLevelsState(!showLevelsState)}
+          onClick={toggleLevels}
           className={cn(
             "h-6 px-2 rounded text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer",
             showLevelsState
               ? "bg-sky-500/15 text-sky-500 dark:text-sky-400 border-sky-500/40 shadow-2xs"
               : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
           )}
-          title="Toggle S&R Key Levels & Trade Targets"
+          title="Toggle Midpoint, S&R & Trade Levels"
         >
           <Layers className="h-3 w-3" />
           <span>Levels</span>
         </button>
+
+        {(showKeyLevels || strategy?.includes("key_level") || keyLevelZone) && (
+          <button
+            type="button"
+            onClick={toggleKeyLevels}
+            className={cn(
+              "h-6 px-2 rounded text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer",
+              showKeyLevelsState
+                ? "bg-cyan-500/15 text-cyan-500 dark:text-cyan-400 border-cyan-500/40 shadow-2xs"
+                : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground"
+            )}
+            title="Toggle 500 & 1000 Key Levels"
+          >
+            <span className="w-2 h-0.5 bg-cyan-500 rounded-full inline-block" />
+            <span>Key Lvls</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -1728,7 +1765,13 @@ export function CandleChart({
         {showLevelsState && (
           <span className="flex items-center gap-1.5 font-medium text-sky-600 dark:text-sky-400">
             <span className="w-2.5 h-0.5 bg-sky-500 border-b border-dashed inline-block" />
-            Key Levels &amp; S&amp;R
+            Mid &amp; S&amp;R
+          </span>
+        )}
+        {showKeyLevelsState && (showKeyLevels || strategy?.includes("key_level") || keyLevelZone) && (
+          <span className="flex items-center gap-1.5 font-medium text-cyan-600 dark:text-cyan-400">
+            <span className="w-2.5 h-0.5 bg-cyan-500 inline-block" />
+            Key Levels (500/1000)
           </span>
         )}
         {drawings.length > 0 && (
