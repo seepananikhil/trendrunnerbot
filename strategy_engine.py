@@ -1412,6 +1412,11 @@ class TrendRunnerPaperEngine:
                             & (existing["symbol"].astype(str) == str(res["symbol"]))
                             & (existing["trade_num"].astype(str) == str(res["trade_num"]))
                         ]
+                    elif "trade_num" in existing.columns:
+                        match = existing[
+                            (existing["date"].astype(str) == str(res["date"]))
+                            & (existing["trade_num"].astype(str) == str(res["trade_num"]))
+                        ]
                     else:
                         match = existing[
                             (existing["date"].astype(str) == str(res["date"]))

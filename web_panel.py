@@ -761,7 +761,10 @@ def _read_today_trades() -> list[dict]:
                 for r in csv.DictReader(f):
                     if default_sym and not r.get("symbol"):
                         r["symbol"] = default_sym
-                    k = (r.get("date"), r.get("symbol"), r.get("entry_time"), r.get("side"), r.get("option"))
+                    if r.get("trade_num") and r.get("stage"):
+                        k = (r.get("date"), r.get("symbol"), str(r.get("trade_num")), str(r.get("stage")))
+                    else:
+                        k = (r.get("date"), r.get("symbol"), r.get("entry_time"), r.get("side"), r.get("option"))
                     if k in seen:
                         continue
                     seen.add(k)
