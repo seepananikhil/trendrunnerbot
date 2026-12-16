@@ -852,16 +852,21 @@ def scheduler_loop() -> None:
                     else:
                         notify_system("Pre-Market Login Failed", str(res.get("error")), level="ERROR")
 
-                # 09:00-09:10 IST: Pre-warm all NIFTY/SENSEX option contracts into _SCRIP_CACHE
+                # 09:00-09:10 IST: Pre-warm NIFTY ATM +/- 3 strikes into _SCRIP_CACHE
                 if (9, 0) <= (now.hour, now.minute) <= (9, 10) and prewarm_tag != cur_day:
                     prewarm_tag = cur_day
                     try:
                         from option_pricing import prewarm_option_scrips
-                        threading.Thread(
-                            target=lambda: (prewarm_option_scrips("NIFTY"), prewarm_option_scrips("SENSEX")),
-                            daemon=True,
-                            name="scrip-prewarm-0900",
-                        ).start()
+                        from test_live_pipeline import _resolve_live_spot
+                        cl = get_kotak_client()
+                        sp = _resolve_live_spot("NIFTY", cl) if cl else 0.0
+                        if sp > 0:
+                            threading.Thread(
+                                target=prewarm_option_scrips,
+                                args=("NIFTY", sp),
+                                daemon=True,
+                                name="scrip-prewarm-0900",
+                            ).start()
                     except Exception as exc:
                         logger.warning(f"Scheduled scrip pre-warm failed: {exc}")
 
@@ -918,12 +923,6 @@ def main() -> None:
     streamer = MarketDataStreamer()
     streamer.stop_event = STOP_EVENT
     threading.Thread(target=streamer.run_forever, daemon=True, name="market-data").start()
-
-    try:
-        from option_pricing import prewarm_option_scrips
-        threading.Thread(target=lambda: (prewarm_option_scrips("NIFTY"), prewarm_option_scrips("SENSEX")), daemon=True, name="scrip-prewarm").start()
-    except Exception:
-        pass
 
     start_risk_guardian(STOP_EVENT)
     start_telegram_bot(STOP_EVENT, status_provider=get_status_summary)
