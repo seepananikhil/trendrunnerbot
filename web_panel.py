@@ -732,6 +732,7 @@ def _read_today_trades() -> list[dict]:
         (ROOT / "data" / "performance" / "trend_runner_paper_trades.csv", "NIFTY"),
         (ROOT / "data" / "performance" / "trend_runner_sensex_paper_trades.csv", "SENSEX"),
         (ROOT / "data" / "performance" / "trend_runner_trades.csv", ""),
+        (ROOT / "data" / "performance" / "midpoint_paper_trades.csv", ""),
         (ROOT / "paper" / "performance" / "trend_runner_trades.csv", ""),
     ]
     today_s = datetime.now(IST).strftime("%Y-%m-%d")

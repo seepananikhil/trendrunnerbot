@@ -6,6 +6,7 @@ using Muse's shipped strategies.midpoint_scalper engine (1,291 trades / +8,224.1
 
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import os
@@ -103,6 +104,52 @@ def _midpoint_exit_params(sym_u: str, kind: str, scale: float) -> tuple[float, f
     return 30.0, 100.0, 45.0, 4.0, 5.0 * scale
 
 
+def _record_midpoint_paper_trade(
+    perf_dir: Path,
+    cur_day: str,
+    sym_u: str,
+    active_pos: dict,
+    ex_time: str,
+    ex_spot: float,
+    ex_ltp: float,
+    ex_reason: str,
+    pnl_pts: float,
+    qty: int,
+) -> None:
+    """Persist closed 50% Midpoint paper trade so /live Apex Duo (Paper) displays it."""
+    perf_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = perf_dir / "midpoint_paper_trades.csv"
+    is_new = not csv_path.exists()
+    en_opt = float(active_pos.get("option_entry_price") or 0.0)
+    opt_pnl_pts = round(ex_ltp - en_opt, 2) if (ex_ltp > 0 and en_opt > 0) else 0.0
+    opt_pnl_rs = round(opt_pnl_pts * qty, 2) if (ex_ltp > 0 and en_opt > 0) else round(pnl_pts * 0.5 * qty, 2)
+    kind = str(active_pos.get("kind") or "BOUNCE")
+    opt_sym = str(active_pos.get("option_symbol") or f"{sym_u} {active_pos.get('strike', '')} {active_pos.get('opt_type', '')}")
+    cols = [
+        "date", "symbol", "side", "option", "option_symbol",
+        "entry_time", "entry_price", "exit_time", "exit_price", "exit_reason",
+        "pnl_points", "option_entry_price", "option_exit_price",
+        "option_pnl_points", "option_pnl_rupees", "pnl_rupees",
+        "mode", "trigger_label", "qty",
+    ]
+    row = [
+        cur_day, sym_u, str(active_pos.get("side") or ""), opt_sym, opt_sym,
+        str(active_pos.get("entry_time") or ""), round(float(active_pos.get("entry_spot") or 0.0), 2),
+        ex_time, round(ex_spot, 2), f"MIDPOINT:{ex_reason}",
+        round(pnl_pts, 2), round(en_opt, 2), round(ex_ltp, 2),
+        opt_pnl_pts, opt_pnl_rs, opt_pnl_rs,
+        "PAPER", f"50% Midpoint ({kind})", qty,
+    ]
+    try:
+        with csv_path.open("a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if is_new:
+                w.writerow(cols)
+            w.writerow(row)
+    except Exception as exc:
+        logger.warning(f"[MIDPOINT {sym_u}] Failed to record paper trade CSV: {exc}")
+
+
 def _execute_midpoint_exit(
     active_pos: dict,
     sym_u: str,
@@ -116,6 +163,10 @@ def _execute_midpoint_exit(
     place_order_fn: Callable[..., tuple[str, float]],
     log_order_fn: Callable[..., None],
     notify_fn: Callable[..., None],
+    ex_time: str = "",
+    ex_spot: float = 0.0,
+    perf_dir: Optional[Path] = None,
+    cur_day: str = "",
 ) -> None:
     """Place live SELL or paper exit notification for an active midpoint position."""
     kind = str(active_pos.get("kind") or "BOUNCE")
@@ -140,6 +191,10 @@ def _execute_midpoint_exit(
     else:
         q_ex = get_option_ltp_fn(sym_u, active_pos["strike"], active_pos["opt_type"], bypass_cache=True)
         ex_ltp = float((q_ex or {}).get("ltp") or 0.0)
+        if perf_dir is not None and cur_day:
+            _record_midpoint_paper_trade(
+                perf_dir, cur_day, sym_u, active_pos, ex_time, ex_spot, ex_ltp, ex_reason, pnl_pts, qty
+            )
         notify_fn(
             f"Midpoint {sym_u} [PAPER] EXIT ({kind}:{ex_reason})",
             f"{opt_sym} qty={qty} @ ₹{ex_ltp:.2f} | Spot {pnl_pts:+.2f} pts",
@@ -234,6 +289,10 @@ def run_midpoint_loop(
                             place_order_fn=place_order_fn,
                             log_order_fn=log_order_fn,
                             notify_fn=notify_fn,
+                            ex_time=datetime.now(IST).strftime("%H:%M"),
+                            ex_spot=float(live_spot),
+                            perf_dir=live_dir.parent / "performance",
+                            cur_day=cur_day,
                         )
                         logger.info(
                             f"[MIDPOINT {sym_u}] [WS-TICK] Exit {ex_reason} @ spot {live_spot:.2f} ({pnl_pts:+.2f} pts)"
@@ -312,6 +371,10 @@ def run_midpoint_loop(
                             place_order_fn=place_order_fn,
                             log_order_fn=log_order_fn,
                             notify_fn=notify_fn,
+                            ex_time=str(bars[ex_idx]["hm"]),
+                            ex_spot=float(ex_px),
+                            perf_dir=live_dir.parent / "performance",
+                            cur_day=cur_day,
                         )
                     active_pos = None
                 elif tkey not in entered_keys:
