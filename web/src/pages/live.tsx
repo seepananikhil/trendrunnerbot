@@ -721,6 +721,11 @@ export function LivePage() {
   // Current market LTPs
   const niftyLtp = status?.last_tick?.ltp ?? (niftyDay.data?.candles?.at(-1)?.close ?? 24540)
   const sensexLtp = status?.sensex_last_tick?.ltp ?? (sensexDay.data?.candles?.at(-1)?.close ?? 74385)
+  const niftyQuote = (status as any)?.quotes?.nifty
+  const sensexQuote = (status as any)?.quotes?.sensex
+  const vixQuote = (status as any)?.quotes?.vix
+  const vixClose = niftyDay.data?.vix?.close ?? sensexDay.data?.vix?.close ?? (vixQuote?.ltp != null ? Number(vixQuote.ltp) : null)
+  const vixPct = niftyDay.data?.vix?.change_pct ?? sensexDay.data?.vix?.change_pct ?? (vixQuote?.per_change != null ? Number(vixQuote.per_change) : (strategyTelemetry.data?.state?.nifty?.vix_chg != null ? Number(strategyTelemetry.data.state.nifty.vix_chg) : null))
 
   // Compute ATM strikes for scalp widget
   const currentAtmStrike = useMemo(() => {
@@ -1823,22 +1828,24 @@ export function LivePage() {
                     <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-muted-foreground font-mono shrink-0">1m</span>
                     <span className="text-muted-foreground font-mono text-[11px] shrink-0">
                       Spot: <span className="font-bold text-foreground">{niftyLtp.toLocaleString("en-IN", { maximumFractionDigits: 1 })}</span>
+                      {niftyQuote?.change != null && (
+                        <span className={cn("ml-1.5 font-semibold", Number(niftyQuote.change) >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                          {Number(niftyQuote.change) >= 0 ? "+" : ""}{Number(niftyQuote.change).toFixed(1)}
+                          {niftyQuote?.per_change != null ? ` (${Number(niftyQuote.per_change) >= 0 ? "+" : ""}${Number(niftyQuote.per_change).toFixed(2)}%)` : ""}
+                        </span>
+                      )}
                     </span>
-                    {(niftyDay.data?.vix?.close != null || sensexDay.data?.vix?.close != null) && (() => {
-                      const vx = niftyDay.data?.vix ?? sensexDay.data?.vix
-                      if (!vx?.close) return null
-                      return (
-                        <div className="flex items-baseline gap-1 px-1.5 py-0.5 rounded border border-border/60 bg-muted/40 font-mono text-xs shrink-0" title={`India VIX: ${vx.close.toFixed(2)}`}>
-                          <span className="text-[10px] font-bold text-muted-foreground uppercase">VIX</span>
-                          <span className="text-xs font-bold text-foreground">{vx.close.toFixed(2)}</span>
-                          {vx.change_pct != null && (
-                            <span className={cn("text-[10px] font-semibold", vx.change_pct > 0 ? "text-amber-500" : "text-sky-500")}>
-                              {vx.change_pct >= 0 ? "+" : ""}{vx.change_pct.toFixed(2)}%
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })()}
+                    {(vixClose != null || vixPct != null) && (
+                      <div className="flex items-baseline gap-1 px-1.5 py-0.5 rounded border border-border/60 bg-muted/40 font-mono text-xs shrink-0" title={`India VIX${vixClose != null ? `: ${vixClose.toFixed(2)}` : ""}`}>
+                        <span className="text-[10px] font-bold text-muted-foreground uppercase">VIX</span>
+                        {vixClose != null && <span className="text-xs font-bold text-foreground">{vixClose.toFixed(2)}</span>}
+                        {vixPct != null && (
+                          <span className={cn("text-[10px] font-semibold", vixPct > 0 ? "text-amber-500" : "text-sky-500")}>
+                            {vixPct >= 0 ? "+" : ""}{vixPct.toFixed(2)}%
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Right: Side Panel Toggle Button */}
@@ -1886,22 +1893,24 @@ export function LivePage() {
                     <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-muted-foreground font-mono shrink-0">1m</span>
                     <span className="text-muted-foreground font-mono text-[11px] shrink-0">
                       Spot: <span className="font-bold text-foreground">{sensexLtp.toLocaleString("en-IN", { maximumFractionDigits: 1 })}</span>
+                      {sensexQuote?.change != null && (
+                        <span className={cn("ml-1.5 font-semibold", Number(sensexQuote.change) >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                          {Number(sensexQuote.change) >= 0 ? "+" : ""}{Number(sensexQuote.change).toFixed(1)}
+                          {sensexQuote?.per_change != null ? ` (${Number(sensexQuote.per_change) >= 0 ? "+" : ""}${Number(sensexQuote.per_change).toFixed(2)}%)` : ""}
+                        </span>
+                      )}
                     </span>
-                    {(sensexDay.data?.vix?.close != null || niftyDay.data?.vix?.close != null) && (() => {
-                      const vx = sensexDay.data?.vix ?? niftyDay.data?.vix
-                      if (!vx?.close) return null
-                      return (
-                        <div className="flex items-baseline gap-1 px-1.5 py-0.5 rounded border border-border/60 bg-muted/40 font-mono text-xs shrink-0" title={`India VIX: ${vx.close.toFixed(2)}`}>
-                          <span className="text-[10px] font-bold text-muted-foreground uppercase">VIX</span>
-                          <span className="text-xs font-bold text-foreground">{vx.close.toFixed(2)}</span>
-                          {vx.change_pct != null && (
-                            <span className={cn("text-[10px] font-semibold", vx.change_pct > 0 ? "text-amber-500" : "text-sky-500")}>
-                              {vx.change_pct >= 0 ? "+" : ""}{vx.change_pct.toFixed(2)}%
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })()}
+                    {(vixClose != null || vixPct != null) && (
+                      <div className="flex items-baseline gap-1 px-1.5 py-0.5 rounded border border-border/60 bg-muted/40 font-mono text-xs shrink-0" title={`India VIX${vixClose != null ? `: ${vixClose.toFixed(2)}` : ""}`}>
+                        <span className="text-[10px] font-bold text-muted-foreground uppercase">VIX</span>
+                        {vixClose != null && <span className="text-xs font-bold text-foreground">{vixClose.toFixed(2)}</span>}
+                        {vixPct != null && (
+                          <span className={cn("text-[10px] font-semibold", vixPct > 0 ? "text-amber-500" : "text-sky-500")}>
+                            {vixPct >= 0 ? "+" : ""}{vixPct.toFixed(2)}%
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Integrated In-Trade Pill removed — active position shown in /paper only */}
                   </div>
