@@ -471,7 +471,7 @@ def midpoint_day_state(
             else:
                 s2 = c_opp or c_same
             if not s2:
-                s2 = _scan_same_range(work, st_idx, -psign, mid, range_high, range_low, allow_imp=True, imp_max_hm="10:00", imp_only=True)
+                s2 = _scan_same_range(work, st_idx, -psign, mid, range_high, range_low, allow_imp=True, imp_max_hm="09:45", imp_only=True)
             if not s2:
                 break
             s2 = {**s2, "kind": "MWS_IMP_OPP" if s2["kind"] in ("IMP_BO", "IMP_BO_GT70") else "MWS_COOL"}
