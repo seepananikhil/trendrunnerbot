@@ -250,7 +250,7 @@ def _exit_index(bars, signal, sl_pts=30.0, target_pts=100.0):
     return i
 
 
-def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_tol=3, allow_imp=True):
+def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_tol=3, allow_imp=True, imp_max_hm="09:35", imp_only=False):
     """Next BOUNCE/IMP trigger in the already-fixed range for follow-up phases."""
     buf = midpoint_strategy.MIDPOINT_BUFFER_POINTS
     for i in range(start, len(bars)):
@@ -264,7 +264,7 @@ def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_t
         smid = sign * midpoint
         far_s = bar["high"] if sign == 1 else -bar["low"]
         spread_s = max(0.01, far_s - near)
-        if close > max(smid, opening) and (near <= smid + touch_tol or smid - 10 <= prev_near <= smid + touch_tol) and ((far_s - max(opening, close)) / spread_s <= 0.45):
+        if not imp_only and close > max(smid, opening) and (near <= smid + touch_tol or smid - 10 <= prev_near <= smid + touch_tol) and ((far_s - max(opening, close)) / spread_s <= 0.45):
             if bar["hm"] > "09:35" and not (sign * bar["close"] - sign * midpoint > buf):
                 return None
             return {"index": i, "sign": sign, "entry": bar["close"], "midpoint": midpoint,
@@ -273,7 +273,7 @@ def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_t
                     "range_fixed_at": bars[0]["hm"]}
         spread = max(0.01, bar["high"] - bar["low"])
         edge = range_high if sign == 1 else -range_low
-        if allow_imp and bar["hm"] <= "09:35" and close > max(edge, opening):
+        if allow_imp and bar["hm"] <= imp_max_hm and close > max(edge, opening):
             width = range_high - range_low
             if width <= 70 and (close - opening) / spread >= 0.50 and (edge - close) / spread <= 0.15:
                 if bar["hm"] > "09:35" and not (sign * bar["close"] - sign * midpoint > buf):
@@ -471,8 +471,10 @@ def midpoint_day_state(
             else:
                 s2 = c_opp or c_same
             if not s2:
+                s2 = _scan_same_range(work, st_idx, -psign, mid, range_high, range_low, allow_imp=True, imp_max_hm="09:45", imp_only=True)
+            if not s2:
                 break
-            s2 = {**s2, "kind": "MWS_COOL"}
+            s2 = {**s2, "kind": "MWS_IMP_OPP" if s2["kind"] in ("IMP_BO", "IMP_BO_GT70") else "MWS_COOL"}
         elif preason != "TRAIL_STOP":
             break
         else:
