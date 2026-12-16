@@ -416,8 +416,8 @@ def place_kotak_order(
     traded_price = 0.0
     last_status = "pending"
     last_rej = ""
-    for _ in range(15):
-        time.sleep(0.5)
+    for attempt in range(8):
+        time.sleep(0.15 if attempt < 3 else 0.35)
         try:
             hist = client.order_history(order_id=order_id)
             if isinstance(hist, dict):

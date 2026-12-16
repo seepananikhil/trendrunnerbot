@@ -348,17 +348,27 @@ def run_midpoint_loop(
                         strike = int(round(open_sig["entry"] / float(strike_step)) * strike_step)
                         from strategy_registry import resolve_non_conflicting_strike
                         strike = resolve_non_conflicting_strike(tel_key, sym_u, strike, opt_type, engines_dict)
-                        q = get_option_ltp_fn(sym_u, strike, opt_type, bypass_cache=True)
-                        opt_sym = str((q or {}).get("symbol") or "")
-                        sig_ltp = float((q or {}).get("ltp") or 0.0)
+                        opt_sym = ""
+                        sig_ltp = 0.0
+                        try:
+                            from option_pricing import resolve_option_symbol
+                            from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
+                            info = resolve_option_symbol(sym_u, strike, opt_type)
+                            if info and info.get("symbol"):
+                                opt_sym = str(info["symbol"])
+                                tok = str(info.get("token") or "")
+                                seg = str(info.get("exchange_segment") or ex_seg)
+                                if tok:
+                                    request_ws_scrip(seg, tok)
+                                    wt = get_ws_scrip_ltp(tok, seg)
+                                    if wt and float(wt.get("ltp") or 0.0) > 0:
+                                        sig_ltp = float(wt["ltp"])
+                        except Exception as exc:
+                            logger.warning(f"[MIDPOINT {sym_u}] resolve_option_symbol failed: {exc}")
                         if not opt_sym or " " in opt_sym:
-                            try:
-                                from option_pricing import resolve_option_symbol
-                                info = resolve_option_symbol(sym_u, strike, opt_type)
-                                if info and info.get("symbol"):
-                                    opt_sym = str(info["symbol"])
-                            except Exception as exc:
-                                logger.warning(f"[MIDPOINT {sym_u}] resolve_option_symbol failed: {exc}")
+                            q = get_option_ltp_fn(sym_u, strike, opt_type, bypass_cache=True)
+                            opt_sym = str((q or {}).get("symbol") or "")
+                            sig_ltp = float((q or {}).get("ltp") or 0.0)
 
                         entry_fill_px = sig_ltp
                         if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
