@@ -87,6 +87,81 @@ def select_target_expiry(
     return valid[0]
 
 
+def prewarm_option_scrips(symbol_name: str = "NIFTY") -> int:
+    """Bulk-load all active CE/PE contracts for symbol_name into _SCRIP_CACHE in one search_scrip call."""
+    sym_u = symbol_name.strip().upper()
+    exch_seg = "bse_fo" if sym_u == "SENSEX" else "nse_fo"
+    client = get_kotak_client()
+    if not client:
+        return 0
+    try:
+        logger.info(f"[SCRIP] Pre-warming all {sym_u} ({exch_seg}) option contracts...")
+        res = client.search_scrip(exchange_segment=exch_seg, symbol=sym_u, option_type="CE,PE")
+        if isinstance(res, dict) and isinstance(res.get("data"), list):
+            res = res["data"]
+        if not isinstance(res, list):
+            return 0
+        now = datetime.now()
+        grouped: Dict[Tuple[int, str], List[Tuple[datetime, Dict[str, Any]]]] = {}
+        for item in res:
+            if str(item.get("pSymbolName", "")).upper() != sym_u:
+                continue
+            trd = str(item.get("pTrdSymbol", "")).upper()
+            if not trd.startswith(sym_u):
+                continue
+            opt_t = str(item.get("pOptionType", "")).upper()
+            if opt_t not in ("CE", "PE"):
+                if trd.endswith("CE"):
+                    opt_t = "CE"
+                elif trd.endswith("PE"):
+                    opt_t = "PE"
+                else:
+                    continue
+            raw_strike = item.get("dStrikePrice;") or item.get("pStrikePrice") or item.get("strike_price") or 0
+            try:
+                st_f = float(raw_strike)
+                if st_f > 200000:  # Kotak dStrikePrice; is in paise (x100)
+                    st_f /= 100.0
+                strike_i = int(round(st_f))
+            except Exception:
+                continue
+            if strike_i <= 0:
+                continue
+            exp_str = item.get("pExpiryDate")
+            try:
+                exp_dt = datetime.strptime(str(exp_str), "%d%b%Y")
+                if exp_dt.date() >= now.date():
+                    grouped.setdefault((strike_i, opt_t), []).append((exp_dt, item))
+            except Exception:
+                continue
+
+        cached_count = 0
+        for (strike_i, opt_t), valid in grouped.items():
+            valid.sort(key=lambda x: x[0])
+            for mode_tag, emode in ((_expiry_cache_tag(None, None), None), (_expiry_cache_tag(None, "monthly"), "monthly")):
+                target_exp, target_item = select_target_expiry(valid, now.date(), expiry_date=None, expiry_mode=emode)
+                _SCRIP_CACHE[f"{sym_u}_{strike_i}_{opt_t}_{mode_tag}"] = {
+                    "token": str(target_item.get("pSymbol")),
+                    "symbol": str(target_item.get("pTrdSymbol")),
+                    "expiry": target_exp.strftime("%Y-%m-%d"),
+                    "exchange_segment": exch_seg,
+                }
+            for exp_dt, item in valid:
+                exp_iso = exp_dt.strftime("%Y-%m-%d")
+                _SCRIP_CACHE[f"{sym_u}_{strike_i}_{opt_t}_{exp_iso}"] = {
+                    "token": str(item.get("pSymbol")),
+                    "symbol": str(item.get("pTrdSymbol")),
+                    "expiry": exp_iso,
+                    "exchange_segment": exch_seg,
+                }
+            cached_count += 1
+        logger.info(f"[SCRIP] Pre-warmed {cached_count} {sym_u} strike/type pairs into _SCRIP_CACHE")
+        return cached_count
+    except Exception as exc:
+        logger.warning(f"[SCRIP] Pre-warm error for {sym_u}: {exc}")
+        return 0
+
+
 def _get_or_search_scrip(
     client: Any,
     symbol_name: str,

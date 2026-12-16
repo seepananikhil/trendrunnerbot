@@ -904,6 +904,12 @@ def main() -> None:
     streamer.stop_event = STOP_EVENT
     threading.Thread(target=streamer.run_forever, daemon=True, name="market-data").start()
 
+    try:
+        from option_pricing import prewarm_option_scrips
+        threading.Thread(target=lambda: (prewarm_option_scrips("NIFTY"), prewarm_option_scrips("SENSEX")), daemon=True, name="scrip-prewarm").start()
+    except Exception:
+        pass
+
     start_risk_guardian(STOP_EVENT)
     start_telegram_bot(STOP_EVENT, status_provider=get_status_summary)
     start_web_panel(STOP_EVENT, engines=LIVE_ENGINES, telemetry=BOT_TELEMETRY, dual_state=DUAL_CONFLUENCE_STATE)
