@@ -806,7 +806,7 @@ export function LivePage() {
   // Map trades to chart markers & active levels
   const sensexChartTrades = useMemo(() => {
     const list = tradesList
-      .filter((t) => t.symbol?.toUpperCase().includes("SENSEX") || t.symbol?.includes("BSESN"))
+      .filter((t) => (t.symbol?.toUpperCase().includes("SENSEX") || t.symbol?.includes("BSESN")) && Number(t.spot_at_entry || t.nifty_in || 0) > 5000)
       .map(toRuleTrade)
 
     const sensexPos = strategyTelemetry.data?.state?.sensex?.active_position
@@ -829,7 +829,7 @@ export function LivePage() {
 
   const niftyChartTrades = useMemo(() => {
     const list = tradesList
-      .filter((t) => !t.symbol || t.symbol?.toUpperCase().includes("NIFTY") || t.symbol?.includes("NSEI"))
+      .filter((t) => (!t.symbol || t.symbol?.toUpperCase().includes("NIFTY") || t.symbol?.includes("NSEI")) && Number(t.spot_at_entry || t.nifty_in || 0) > 5000)
       .map(toRuleTrade)
 
     const niftyPos = strategyTelemetry.data?.state?.nifty?.active_position
@@ -2120,8 +2120,8 @@ export function LivePage() {
                     </div>
                   ) : (
                     closedTrades.map((trade, idx) => {
-                      const pnl = trade.net_rs ?? trade.pnl_rs ?? 0
-                      const pts = trade.nifty_points ?? trade.pnl_points ?? 0
+                      const pnl = Number(trade.net_rs ?? trade.pnl_rs ?? 0) || 0
+                      const pts = Number(trade.nifty_points ?? trade.pnl_points ?? 0) || 0
                       const isProfitable = pnl >= 0
                       const buyPx = Number(trade.buy_price || 0)
                       const sellPx = Number(trade.sell_price || 0)

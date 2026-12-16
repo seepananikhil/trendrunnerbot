@@ -765,19 +765,32 @@ def _read_today_trades() -> list[dict]:
                     if k in seen:
                         continue
                     seen.add(k)
+                    def _f(v: object) -> float:
+                        try:
+                            return float(v) if v not in (None, "") else 0.0
+                        except (TypeError, ValueError):
+                            return 0.0
+
                     exit_t = str(r.get("exit") or r.get("exit_time") or "").strip()
                     entry_t = str(r.get("entry") or r.get("entry_time") or "").strip()
                     r["entry"] = entry_t
                     r["exit"] = exit_t
                     r["is_open"] = False if exit_t else True
-                    r["spot_at_entry"] = r.get("spot_at_entry") or r.get("entry_price") or 0
-                    r["nifty_in"] = r.get("nifty_in") or r.get("entry_price") or 0
-                    r["nifty_out"] = r.get("nifty_out") or r.get("exit_price") or 0
-                    r["buy_price"] = r.get("buy_price") or r.get("option_entry_price") or r.get("entry_price") or 0
-                    r["sell_price"] = r.get("sell_price") or r.get("option_exit_price") or r.get("exit_price") or 0
-                    r["pnl_rs"] = r.get("pnl_rs") or r.get("pnl_rupees") or 0
-                    r["net_rs"] = r.get("net_rs") or r.get("pnl_rupees") or 0
-                    r["nifty_points"] = r.get("nifty_points") or r.get("pnl_points") or 0
+                    r["spot_at_entry"] = _f(r.get("spot_at_entry") or r.get("entry_price"))
+                    r["nifty_in"] = _f(r.get("nifty_in") or r.get("entry_price"))
+                    r["nifty_out"] = _f(r.get("nifty_out") or r.get("exit_price"))
+                    r["buy_price"] = _f(r.get("buy_price") or r.get("option_entry_price") or r.get("entry_price"))
+                    r["sell_price"] = _f(r.get("sell_price") or r.get("option_exit_price") or r.get("exit_price"))
+                    r["pnl_rs"] = _f(r.get("pnl_rs") or r.get("pnl_rupees"))
+                    r["net_rs"] = _f(r.get("net_rs") or r.get("pnl_rupees"))
+                    r["nifty_points"] = _f(r.get("nifty_points") or r.get("pnl_points"))
+                    for num_k in (
+                        "entry_price", "exit_price", "pnl_points", "pnl_rupees",
+                        "option_entry_price", "option_exit_price", "option_pnl_points", "option_pnl_rupees",
+                        "initial_sl", "final_sl", "max_fav", "rr", "qty", "base_lots", "total_lots",
+                    ):
+                        if num_k in r:
+                            r[num_k] = _f(r.get(num_k))
                     r["mode"] = r.get("mode") or ("PAPER" if "paper" in trades_csv.name.lower() else "LIVE")
                     r["trigger_label"] = r.get("trigger_label") or r.get("stage") or "Trend Runner"
                     rows.append(r)
