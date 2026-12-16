@@ -351,6 +351,14 @@ def run_midpoint_loop(
                         q = get_option_ltp_fn(sym_u, strike, opt_type, bypass_cache=True)
                         opt_sym = str((q or {}).get("symbol") or "")
                         sig_ltp = float((q or {}).get("ltp") or 0.0)
+                        if not opt_sym or " " in opt_sym:
+                            try:
+                                from option_pricing import resolve_option_symbol
+                                info = resolve_option_symbol(sym_u, strike, opt_type)
+                                if info and info.get("symbol"):
+                                    opt_sym = str(info["symbol"])
+                            except Exception as exc:
+                                logger.warning(f"[MIDPOINT {sym_u}] resolve_option_symbol failed: {exc}")
 
                         entry_fill_px = sig_ltp
                         if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
@@ -369,6 +377,15 @@ def run_midpoint_loop(
                             except Exception as exc:
                                 log_order_fn("BUY", opt_sym, qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"ERR: {exc}")
                                 notify_fn(f"Midpoint {sym_u} Entry Error", f"{opt_sym}: {exc}", level="ERROR")
+                        elif live_on:
+                            why = "RISK_LOCKED" if is_risk_locked_fn() else ("STOP_FILE" if stop_file.exists() else f"CONTRACT_UNRESOLVED({sym_u} {strike} {opt_type})")
+                            logger.error(f"[MIDPOINT {sym_u}] Live entry skipped: {why}")
+                            log_order_fn("BUY", opt_sym or f"{sym_u} {strike} {opt_type}", qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"SKIPPED: {why}")
+                            notify_fn(
+                                f"Midpoint {sym_u} Entry Blocked",
+                                f"{sym_u} {strike} {opt_type} ({open_sig['kind']}) blocked: {why}",
+                                level="ERROR",
+                            )
                         else:
                             notify_fn(
                                 f"Midpoint {sym_u} [PAPER] ENTRY {side_str} ({open_sig['kind']})",
