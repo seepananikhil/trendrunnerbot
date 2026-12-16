@@ -11,6 +11,7 @@ import { ManualTradingPage } from "@/pages/manual"
 const LivePage = lazy(() => import("@/pages/live").then(m => ({ default: m.LivePage })))
 const PaperPage = lazy(() => import("@/pages/paper").then(m => ({ default: m.PaperPage })))
 const SettingsPage = lazy(() => import("@/pages/settings").then(m => ({ default: m.SettingsPage })))
+const PlaygroundPage = lazy(() => import("@/pages/playground").then(m => ({ default: m.PlaygroundPage })))
 const LoginPage = lazy(() => import("@/pages/login").then(m => ({ default: m.LoginPage })))
 
 function PageFallback() {
@@ -43,6 +44,7 @@ export function App() {
                             <Route path="/performance" element={<PaperPage />} />
                             <Route path="/paper" element={<Navigate to="/performance" replace />} />
                             <Route path="/settings" element={<SettingsPage />} />
+                            <Route path="/playground" element={<PlaygroundPage />} />
                             <Route path="*" element={<Navigate to="/live" replace />} />
                           </Routes>
                         </Suspense>

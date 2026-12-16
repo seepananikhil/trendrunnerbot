@@ -528,7 +528,7 @@ export function LivePage() {
 
   // Side Panel state: open / collapsed, and active tab
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
-  const [sideTab, setSideTab] = useState<"ACTIVE" | "CLOSED" | "ENGINES" | "SUMMARY" | "TEST">("ACTIVE")
+  const [sideTab, setSideTab] = useState<"ACTIVE" | "CLOSED" | "ENGINES" | "SUMMARY">("ACTIVE")
 
   // Scalp Widget State
   const [showScalpBar, setShowScalpBar] = useState(true)
@@ -801,39 +801,6 @@ export function LivePage() {
 
   // Aggregate active count (manual scalp trades + running automated strategy trades)
   const totalActiveCount = openTrades.length + strategyActiveCount
-
-  // Engine Test Playground state
-  const [pgSym, setPgSym] = useState<"NIFTY" | "SENSEX">("NIFTY")
-  const [pgOptType, setPgOptType] = useState<"CE" | "PE">("CE")
-  const [pgHoldSec, setPgHoldSec] = useState<number>(2)
-  const [pgBusy, setPgBusy] = useState<boolean>(false)
-  const [pgResult, setPgResult] = useState<any>(null)
-  const [pgError, setPgError] = useState<string>("")
-
-  const runPlayground = async (action: "check" | "roundtrip") => {
-    setPgBusy(true)
-    setPgError("")
-    try {
-      const res = await fetch("/api/test-roundtrip", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, symbol: pgSym, opt_type: pgOptType, hold_sec: pgHoldSec }),
-      })
-      const json = await res.json()
-      if (!res.ok || !json.ok) {
-        setPgError(json.error || `HTTP ${res.status}`)
-      } else {
-        setPgResult(json)
-        if (action === "roundtrip") {
-          toast.success(`Roundtrip ${json.opt_sym}: ₹${Number(json.pnl_rs || 0).toFixed(2)}`)
-        }
-      }
-    } catch (err: any) {
-      setPgError(String(err?.message || err))
-    } finally {
-      setPgBusy(false)
-    }
-  }
 
 
 
@@ -2042,17 +2009,6 @@ export function LivePage() {
                   <TrendingUp className="w-2.5 h-2.5 text-primary" />
                   <span>Summary</span>
                 </button>
-                <button
-                  onClick={() => setSideTab("TEST")}
-                  className={`flex-1 py-1 text-[11px] font-semibold rounded transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    sideTab === "TEST"
-                      ? "bg-background text-foreground shadow-xs font-bold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Zap className="w-2.5 h-2.5 text-amber-400" />
-                  <span>Test</span>
-                </button>
               </div>
 
               <button
@@ -2498,100 +2454,6 @@ export function LivePage() {
                         ₹{Math.max(0, status?.risk_guardian?.remaining_buffer || 0).toLocaleString('en-IN')}
                       </span>
                     </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 4: ENGINE TEST PLAYGROUND */}
-              {sideTab === "TEST" && (
-                <div className="p-3.5 space-y-3 animate-fadeIn">
-                  <div className="rounded-xl border border-border/70 bg-muted/20 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-amber-400" /> Engine Test Playground
-                      </span>
-                      <span className="text-[10px] font-mono text-muted-foreground">Real Kotak · 1 Lot</span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground leading-snug">
-                      Independently resolves real ATM option contracts &amp; LTPs from Kotak, or executes a quick 1-lot BUY → SELL roundtrip.
-                    </p>
-                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                      <select
-                        value={pgSym}
-                        onChange={(e) => setPgSym(e.target.value as "NIFTY" | "SENSEX")}
-                        className="h-7 rounded-md border border-border bg-background px-2 font-semibold"
-                        disabled={pgBusy}
-                      >
-                        <option value="NIFTY">NIFTY</option>
-                        <option value="SENSEX">SENSEX</option>
-                      </select>
-                      <select
-                        value={pgOptType}
-                        onChange={(e) => setPgOptType(e.target.value as "CE" | "PE")}
-                        className="h-7 rounded-md border border-border bg-background px-2 font-semibold"
-                        disabled={pgBusy}
-                      >
-                        <option value="CE">ATM CE</option>
-                        <option value="PE">ATM PE</option>
-                      </select>
-                      <select
-                        value={pgHoldSec}
-                        onChange={(e) => setPgHoldSec(Number(e.target.value))}
-                        className="h-7 rounded-md border border-border bg-background px-2 font-semibold"
-                        disabled={pgBusy}
-                      >
-                        <option value={1}>Hold 1s</option>
-                        <option value={2}>Hold 2s</option>
-                        <option value={3}>Hold 3s</option>
-                        <option value={5}>Hold 5s</option>
-                      </select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-[11px] font-semibold cursor-pointer"
-                        disabled={pgBusy}
-                        onClick={() => void runPlayground("check")}
-                      >
-                        {pgBusy ? "Running..." : "Check Quote & WS"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        className="h-7 text-[11px] font-semibold cursor-pointer"
-                        disabled={pgBusy}
-                        onClick={() => void runPlayground("roundtrip")}
-                      >
-                        {pgBusy ? "Executing..." : "Live BUY → SELL"}
-                      </Button>
-                    </div>
-                    {pgError && (
-                      <div className="text-[11px] font-mono text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-md px-2 py-1.5">
-                        {pgError}
-                      </div>
-                    )}
-                    {pgResult && !pgError && (
-                      <div className="text-[11px] font-mono bg-zinc-950 text-zinc-200 border border-zinc-800 rounded-md p-2.5 space-y-1">
-                        {pgResult.action === "check" ? (
-                          <>
-                            <div>Spot {pgResult.symbol}: <span className="text-emerald-400 font-bold">{pgResult.spot}</span> (ATM {pgResult.strike})</div>
-                            <div>CE: {pgResult.ce?.symbol || "—"} @ ₹{pgResult.ce?.ltp ?? 0}</div>
-                            <div>PE: {pgResult.pe?.symbol || "—"} @ ₹{pgResult.pe?.ltp ?? 0}</div>
-                            <div className="text-zinc-400">WS: market={String(pgResult.ws?.market_ws)} order={String(pgResult.ws?.order_ws)}</div>
-                          </>
-                        ) : (
-                          <>
-                            <div className="font-bold text-amber-300">{pgResult.opt_sym} × {pgResult.qty}</div>
-                            <div>BUY #{pgResult.buy_oid} @ ₹{pgResult.buy_px} ({pgResult.buy_ms}ms)</div>
-                            <div>SELL #{pgResult.sell_oid} @ ₹{pgResult.sell_px} ({pgResult.sell_ms}ms)</div>
-                            <div className={Number(pgResult.pnl_rs) >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
-                              Real P&L: ₹{Number(pgResult.pnl_rs) >= 0 ? "+" : ""}{pgResult.pnl_rs}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )}
                   </div>
                 </div>
               )}

@@ -1293,12 +1293,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 cc = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "public, max-age=3600"
                 self._send_bytes(200, ctype or "application/octet-stream", body, extra_headers={"Cache-Control": cc})
                 return
-            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/settings", "/login") and (WEB_DIST / "index.html").is_file():
+            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/settings", "/playground", "/login") and (WEB_DIST / "index.html").is_file():
                 body = (WEB_DIST / "index.html").read_bytes()
                 self._send_bytes(200, "text/html; charset=utf-8", body, extra_headers={"Cache-Control": "no-store"})
                 return
 
-        if parsed_path in ("/", "/scalp", "/performance", "/live", "/paper", "/settings", "/login"):
+        if parsed_path in ("/", "/scalp", "/performance", "/live", "/paper", "/settings", "/playground", "/login"):
             self._send_json(503, {"error": "React UI build missing (web/dist/index.html). Run npm run build in web/."})
             return
 
