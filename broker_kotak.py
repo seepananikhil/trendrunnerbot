@@ -332,6 +332,27 @@ def place_kotak_order(
     ex_seg = exchange_segment or ("bse_fo" if "SENSEX" in symbol.upper() else "nse_fo")
     tt = "B" if side == 1 else "S"
 
+    if side == -1:
+        try:
+            pos_resp = client.positions()
+            pos_rows = (pos_resp.get("data") or pos_resp.get("result") or []) if isinstance(pos_resp, dict) else []
+            sym_u = symbol.strip().upper()
+            net_open = 0
+            for p in pos_rows:
+                if str(p.get("trdSym") or p.get("sym") or "").strip().upper() == sym_u:
+                    net_open += (int(p.get("flBuyQty") or 0) + int(p.get("cfBuyQty") or 0)) - (
+                        int(p.get("flSellQty") or 0) + int(p.get("cfSellQty") or 0)
+                    )
+            if net_open <= 0:
+                raise RuntimeError(f"Blocked naked SELL for {symbol}: net open qty is {net_open} on Kotak")
+            if qty > net_open:
+                logger.warning(f"Clamping SELL qty for {symbol} from {qty} to open net_qty={net_open}")
+                qty = net_open
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            logger.debug(f"Pre-SELL position check skipped for {symbol}: {exc}")
+
     def _submit(c: NeoAPI, prod: str) -> Any:
         return c.place_order(
             exchange_segment=ex_seg,
