@@ -1083,7 +1083,7 @@ class TrendRunnerPaperEngine:
         print(f"  Confluence Check      : {or_desc} (Range: {or_range:.1f} pts) | VIX Chg: {vix:+.2f}%")
         print("=" * 70 + "\n")
         self._log_signal(pos, sl_pts, vix)
-        if self.notify_telegram and notify_trade_entry and (not is_replay_bar):
+        if self.notify_telegram and notify_trade_entry and (not pos.get("is_replay_entry", False)):
             try:
                 notify_trade_entry(
                     symbol=self.symbol,

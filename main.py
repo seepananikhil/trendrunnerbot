@@ -797,6 +797,7 @@ def scheduler_loop() -> None:
                 if (9, 0) <= (now.hour, now.minute) <= (9, 10) and prewarm_tag != cur_day:
                     prewarm_tag = cur_day
                     try:
+                        from broker_kotak import get_kotak_client
                         from option_pricing import prewarm_option_scrips
                         from test_live_pipeline import _resolve_live_spot
                         cl = get_kotak_client()
@@ -867,6 +868,7 @@ def main() -> None:
 
     def _boot_prewarm() -> None:
         try:
+            from broker_kotak import get_kotak_client
             from option_pricing import prewarm_option_scrips
             from test_live_pipeline import _resolve_live_spot
             cl = get_kotak_client()
