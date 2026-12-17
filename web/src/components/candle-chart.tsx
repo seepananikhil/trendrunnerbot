@@ -1470,7 +1470,7 @@ export function CandleChart({
         "flex items-center gap-1.5 flex-wrap select-none text-xs",
         isHeaderLayout
           ? "bg-transparent p-0"
-          : "absolute right-3 top-2.5 z-20 bg-background/90 dark:bg-slate-900/90 hover:bg-background dark:hover:bg-slate-900 backdrop-blur-md border border-border/80 rounded-lg shadow-md p-1 gap-1"
+          : "absolute left-2 right-2 top-2 z-20 max-w-[calc(100%-1rem)] bg-background/90 dark:bg-slate-900/90 hover:bg-background dark:hover:bg-slate-900 backdrop-blur-md border border-border/80 rounded-lg shadow-md p-1 gap-1"
       )}
     >
       {/* 1. Drawing Tools (Primary Focus) */}

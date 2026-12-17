@@ -800,7 +800,7 @@ def _read_today_trades() -> list[dict]:
         except Exception:
             pass
     today_rows = [r for r in rows if str(r.get("date", "")).strip() == today_s]
-    return today_rows[-30:] if today_rows else rows[-20:]
+    return today_rows[-30:]
 
 
 def _read_paper_comparison() -> dict:

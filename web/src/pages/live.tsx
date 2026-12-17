@@ -806,7 +806,7 @@ export function LivePage() {
   // Map trades to chart markers & active levels
   const sensexChartTrades = useMemo(() => {
     const list = tradesList
-      .filter((t) => (t.symbol?.toUpperCase().includes("SENSEX") || t.symbol?.includes("BSESN")) && Number(t.spot_at_entry || t.nifty_in || 0) > 5000)
+      .filter((t) => (!t.date || t.date === today) && (t.symbol?.toUpperCase().includes("SENSEX") || t.symbol?.includes("BSESN")) && Number(t.spot_at_entry || t.nifty_in || 0) > 5000)
       .map(toRuleTrade)
 
     const sensexPos = strategyTelemetry.data?.state?.sensex?.active_position
@@ -825,11 +825,11 @@ export function LivePage() {
       })
     }
     return list
-  }, [tradesList, strategyTelemetry.data?.state?.sensex])
+  }, [tradesList, today, strategyTelemetry.data?.state?.sensex])
 
   const niftyChartTrades = useMemo(() => {
     const list = tradesList
-      .filter((t) => (!t.symbol || t.symbol?.toUpperCase().includes("NIFTY") || t.symbol?.includes("NSEI")) && Number(t.spot_at_entry || t.nifty_in || 0) > 5000)
+      .filter((t) => (!t.date || t.date === today) && (!t.symbol || t.symbol?.toUpperCase().includes("NIFTY") || t.symbol?.includes("NSEI")) && Number(t.spot_at_entry || t.nifty_in || 0) > 5000)
       .map(toRuleTrade)
 
     const niftyPos = strategyTelemetry.data?.state?.nifty?.active_position
@@ -848,7 +848,7 @@ export function LivePage() {
       })
     }
     return list
-  }, [tradesList, strategyTelemetry.data?.state?.nifty])
+  }, [tradesList, today, strategyTelemetry.data?.state?.nifty])
 
   // Handle clicking a trade card / row -> immediately load respective chart & highlight
   const handleSelectTrade = useCallback((trade: OptionTrade) => {
