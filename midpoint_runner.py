@@ -260,7 +260,9 @@ def _execute_midpoint_entry(
 
     entry_fill_px = sig_ltp
     entry_ok = not live_on
-    if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
+    _rl_raw = is_risk_locked_fn()
+    risk_locked = bool(_rl_raw[0]) if isinstance(_rl_raw, tuple) else bool(_rl_raw)
+    if live_on and not risk_locked and not stop_file.exists() and opt_sym and " " not in opt_sym:
         try:
             from risk_guardian import register_algo_symbol
             register_algo_symbol(opt_sym, ttl_sec=60.0)
@@ -283,7 +285,7 @@ def _execute_midpoint_entry(
             log_order_fn("BUY", opt_sym, qty, "", sig_ltp, f"{tag}:{open_sig['kind']}", "LIVE", status=f"ERR: {exc}")
             notify_fn(f"{label} {sym_u} Entry Error", f"{opt_sym}: {exc}", level="ERROR")
     elif live_on:
-        why = "RISK_LOCKED" if is_risk_locked_fn() else ("STOP_FILE" if stop_file.exists() else f"CONTRACT_UNRESOLVED({sym_u} {strike} {opt_type})")
+        why = "RISK_LOCKED" if risk_locked else ("STOP_FILE" if stop_file.exists() else f"CONTRACT_UNRESOLVED({sym_u} {strike} {opt_type})")
         logger.error(f"[{tag} {sym_u}] Live entry skipped: {why}")
         log_order_fn("BUY", opt_sym or f"{sym_u} {strike} {opt_type}", qty, "", sig_ltp, f"{tag}:{open_sig['kind']}", "LIVE", status=f"SKIPPED: {why}")
         notify_fn(
