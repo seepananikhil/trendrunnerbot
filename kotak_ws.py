@@ -101,10 +101,15 @@ def get_ws_status() -> dict[str, Any]:
 
 
 def _classify_index_key(msg: Any) -> Optional[str]:
+    seg = str(getattr(msg, "exchange_segment", "") or "").strip().lower()
+    if seg in ("nse_fo", "bse_fo"):
+        return None
     text = " ".join(
         str(getattr(msg, attr, "") or "")
         for attr in ("instrument_token", "trading_symbol", "name")
     ).upper()
+    if "CE" in text.split() or "PE" in text.split() or any(tag in text for tag in ("CE", "PE", "FUT")) and seg not in ("nse_cm", "bse_cm"):
+        return None
     if "SENSEX" in text:
         return "sensex"
     if "NIFTY" in text and "VIX" not in text:

@@ -73,7 +73,7 @@ def _get_live_spot_ltp(sym_l: str, live_dir: Path, cur_day: str) -> float:
 
         ws_q = get_ws_index_quotes()
         ltp = float((ws_q.get(sym_l) or {}).get("ltp") or 0.0)
-        if ltp > 0:
+        if ltp >= 1000.0:
             return ltp
     except Exception:
         pass
@@ -82,7 +82,7 @@ def _get_live_spot_ltp(sym_l: str, live_dir: Path, cur_day: str) -> float:
         if qf.exists():
             data = json.loads(qf.read_text(encoding="utf-8"))
             ltp = float((data.get(sym_l) or {}).get("ltp") or 0.0)
-            if ltp > 0:
+            if ltp >= 1000.0:
                 return ltp
     except Exception:
         pass
@@ -434,6 +434,7 @@ def run_midpoint_loop(
                             sig_ltp = float((q or {}).get("ltp") or 0.0)
 
                         entry_fill_px = sig_ltp
+                        entry_ok = not live_on
                         if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
                             try:
                                 from risk_guardian import register_algo_symbol
@@ -446,6 +447,7 @@ def run_midpoint_loop(
                                 )
                                 if fill_px > 0:
                                     entry_fill_px = fill_px
+                                entry_ok = True
                                 log_order_fn("BUY", opt_sym, qty, oid, fill_px, f"MIDPOINT:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
                                 notify_fn(
                                     f"Midpoint {sym_u} ENTRY {side_str} ({open_sig['kind']})",
@@ -470,30 +472,31 @@ def run_midpoint_loop(
                                 f"{opt_sym or f'{sym_u} {strike} {opt_type}'} qty={qty} @ ₹{sig_ltp:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
                                 level="INFO",
                             )
-                        sl_pts, tgt_pts, trail_arm, trail_gap, floor_pts = _midpoint_exit_params(sym_u, open_sig["kind"], scale)
-                        s_sign = int(open_sig["sign"])
-                        s_entry = s_sign * float(open_sig["entry"])
-                        active_pos = {
-                            "tkey": tkey,
-                            "sign": s_sign,
-                            "side": side_str,
-                            "kind": open_sig["kind"],
-                            "strike": strike,
-                            "opt_type": opt_type,
-                            "option_symbol": opt_sym or f"{sym_u} {strike} {opt_type}",
-                            "option_entry_price": entry_fill_px,
-                            "entry_spot": open_sig["entry"],
-                            "midpoint": open_sig["midpoint"],
-                            "entry_time": open_sig["hm"],
-                            "best_spot": s_entry,
-                            "trailing": False,
-                            "stop_level": s_entry - sl_pts,
-                            "target_level": s_entry + tgt_pts,
-                            "trail_arm": trail_arm,
-                            "trail_gap": trail_gap,
-                            "floor_pts": floor_pts,
-                        }
-                        trades_today += 1
+                        if entry_ok:
+                            sl_pts, tgt_pts, trail_arm, trail_gap, floor_pts = _midpoint_exit_params(sym_u, open_sig["kind"], scale)
+                            s_sign = int(open_sig["sign"])
+                            s_entry = s_sign * float(open_sig["entry"])
+                            active_pos = {
+                                "tkey": tkey,
+                                "sign": s_sign,
+                                "side": side_str,
+                                "kind": open_sig["kind"],
+                                "strike": strike,
+                                "opt_type": opt_type,
+                                "option_symbol": opt_sym or f"{sym_u} {strike} {opt_type}",
+                                "option_entry_price": entry_fill_px,
+                                "entry_spot": open_sig["entry"],
+                                "midpoint": open_sig["midpoint"],
+                                "entry_time": open_sig["hm"],
+                                "best_spot": s_entry,
+                                "trailing": False,
+                                "stop_level": s_entry - sl_pts,
+                                "target_level": s_entry + tgt_pts,
+                                "trail_arm": trail_arm,
+                                "trail_gap": trail_gap,
+                                "floor_pts": floor_pts,
+                            }
+                            trades_today += 1
                     else:
                         logger.info(f"[MIDPOINT {sym_u}] Skipping historical replay open signal @ {open_sig['hm']} ({open_sig['kind']})")
 
