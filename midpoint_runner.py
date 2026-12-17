@@ -643,12 +643,14 @@ def run_today_swing_test_loop(
     engines_dict: dict,
     only_date: str = "2026-12-17",
     sl_pts: float = 15.0,
-    tgt_pts: float = 25.0,
+    tgt_pts: float = 40.0,
+    trail_arm: float = 15.0,
+    trail_gap: float = 4.0,
 ) -> None:
-    """One-day live verification loop: 1m 5-bar Swing-High Long (SL 15 / TGT 25) on NIFTY."""
+    """One-day live verification loop: 1m 5-bar Swing-High Long (SL 15 / Trail 15-4 / TGT 40) on NIFTY."""
     if datetime.now(IST).strftime("%Y-%m-%d") != only_date:
         return
-    logger.info(f"[SWING5_TEST] Started for {only_date} only (NIFTY 1m 5-bar Swing-High Long, SL={sl_pts}, TGT={tgt_pts}).")
+    logger.info(f"[SWING5_TEST] Started for {only_date} only (NIFTY 1m 5-bar Swing-High Long, SL={sl_pts}, Trail={trail_arm}/{trail_gap}, TGT={tgt_pts}).")
     live_file = live_dir / f"nifty_1min_{only_date}.csv"
     last_mtime = 0.0
     last_bar_hm = ""
@@ -664,7 +666,15 @@ def run_today_swing_test_loop(
                 live_spot = _get_live_spot_ltp("nifty", live_dir, only_date)
                 if live_spot > 0:
                     en = float(active_pos["entry_spot"])
-                    ex_reason = "STOP" if live_spot <= en - sl_pts else ("TARGET" if live_spot >= en + tgt_pts else "")
+                    stop_lvl = float(active_pos.get("sw_stop", en - sl_pts))
+                    best = max(float(active_pos.get("sw_best", en)), live_spot)
+                    active_pos["sw_best"] = best
+                    armed = bool(active_pos.get("sw_armed", False))
+                    ex_reason = (
+                        ("TRAIL_STOP" if armed else "STOP")
+                        if live_spot <= stop_lvl
+                        else ("TARGET" if live_spot >= en + tgt_pts else "")
+                    )
                     if ex_reason:
                         pnl_pts = round(live_spot - en, 2)
                         _execute_midpoint_exit(
@@ -687,6 +697,9 @@ def run_today_swing_test_loop(
                         )
                         logger.info(f"[SWING5_TEST] [WS-TICK] Exit {ex_reason} @ {live_spot:.2f} ({pnl_pts:+.2f} pts)")
                         active_pos = None
+                    elif best - en >= trail_arm:
+                        active_pos["sw_armed"] = True
+                        active_pos["sw_stop"] = max(stop_lvl, best - trail_gap)
             if not live_file.exists():
                 time.sleep(1.0)
                 continue
