@@ -144,6 +144,8 @@ def run_sensex_swing5_loop(
                         )
                         logger.info(f"[SWING5_SENSEX] [WS-TICK] Exit {ex_reason} @ {live_spot:.2f} ({pnl_pts:+.2f} pts)")
                         active_pos = None
+                        if "sensex_swing5" in engines_dict:
+                            engines_dict["sensex_swing5"]["active_position"] = None
                     else:
                         adv = (best - en) if sgn == 1 else (en - best)
                         if adv >= trail_arm:
@@ -233,6 +235,7 @@ def run_sensex_swing5_loop(
                             pos["sw_best"] = lim
                             pos["sw_armed"] = False
                             active_pos = pos
+                            engines_dict["sensex_swing5"] = {"active_position": {**pos, "symbol": "SENSEX"}}
                             logger.info(f"[SWING5_SENSEX] Entered {'CE' if sgn == 1 else 'PE'} @ {lim:.2f} (-15pt pullback, lvl {as_lvl:.2f})")
                         continue
 
