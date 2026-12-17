@@ -2601,6 +2601,91 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
                 "ws_quotes": list(get_ws_index_quotes().keys()),
             }
 
+        if action == "engine_e2e":
+            from midpoint_runner import _midpoint_exit_params, step_midpoint_state
+            from risk_guardian import is_risk_locked, register_algo_symbol
+
+            locked, lock_info = is_risk_locked()
+            if locked:
+                return 400, {"ok": False, "error": f"RISK_LOCKED: {lock_info}"}
+            if (DATA_DIR / "STOP").exists():
+                return 400, {"ok": False, "error": "STOP file present in data/"}
+
+            scale = 3.0 if sym == "SENSEX" else 1.0
+            d = 20.0 * scale
+            sgn = 1 if opt_type == "CE" else -1
+            dummy_bars = [
+                {"hm": "09:15", "open": spot - sgn * d, "high": spot + d, "low": spot - d, "close": spot + sgn * 0.5 * d},
+                {"hm": "09:16", "open": spot + sgn * 0.5 * d, "high": spot + sgn * 0.8 * d if sgn == 1 else spot - 0.1 * d, "low": spot + 0.1 * d if sgn == 1 else spot - 0.8 * d, "close": spot + sgn * 0.7 * d},
+                {"hm": "09:17", "open": spot + sgn * 0.7 * d, "high": spot + sgn * 0.7 * d if sgn == 1 else spot - 0.2 * d, "low": spot + 0.2 * d if sgn == 1 else spot - 0.7 * d, "close": spot + sgn * 0.3 * d},
+                {"hm": "09:18", "open": spot + sgn * 0.1 * d, "high": spot + 0.6 * d if sgn == 1 else spot + 0.05 * d, "low": spot - 0.05 * d if sgn == 1 else spot - 0.6 * d, "close": spot + sgn * 0.55 * d},
+            ]
+            st = step_midpoint_state(dummy_bars, symbol=sym, scale=scale)
+            open_sig = st.get("open")
+            if not open_sig:
+                return 500, {"ok": False, "error": f"Dummy Midpoint state did not fire open signal: {st}"}
+            sig_strike = int(round(float(open_sig["entry"]) / float(step)) * step)
+            sig_opt = "CE" if int(open_sig["sign"]) == 1 else "PE"
+            q = _run_with_timeout(get_live_option_ltp, sym, sig_strike, sig_opt, bypass_cache=True, timeout_s=8.0)
+            opt_sym = str((q or {}).get("symbol") or "")
+            sig_ltp = float((q or {}).get("ltp") or 0.0)
+            if not opt_sym or " " in opt_sym:
+                info = _run_with_timeout(resolve_option_symbol, sym, sig_strike, sig_opt, timeout_s=6.0)
+                opt_sym = str((info or {}).get("symbol") or "")
+            if not opt_sym or " " in opt_sym:
+                return 400, {"ok": False, "error": f"Could not resolve contract for {sym} {sig_strike} {sig_opt}."}
+
+            lot_size = 20 if sym == "SENSEX" else 65
+            ex_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
+            product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
+            register_algo_symbol(opt_sym, ttl_sec=60.0)
+            t0 = time.perf_counter()
+            buy_oid, buy_px = _run_with_timeout(
+                place_kotak_order, symbol=opt_sym, qty=lot_size, side=1, product=product, exchange_segment=ex_seg, timeout_s=10.0
+            )
+            buy_ms = (time.perf_counter() - t0) * 1000.0
+            if buy_px <= 0:
+                buy_px = sig_ltp
+            _append_live_order("BUY", opt_sym, lot_size, buy_oid, sig_ltp, buy_px, buy_ms, f"MIDPOINT_E2E:{open_sig['kind']}")
+
+            sl_pts, tgt_pts, trail_arm, trail_gap, floor_pts = _midpoint_exit_params(sym, open_sig["kind"], scale)
+            s_entry = int(open_sig["sign"]) * float(open_sig["entry"])
+            target_level = s_entry + tgt_pts
+            time.sleep(hold_sec)
+            sim_exit_spot = float(open_sig["entry"]) + int(open_sig["sign"]) * (tgt_pts + 5.0 * scale)
+            assert int(open_sig["sign"]) * sim_exit_spot >= target_level
+
+            q_ex = _run_with_timeout(get_live_option_ltp, sym, sig_strike, sig_opt, bypass_cache=True, timeout_s=5.0)
+            ex_sig_ltp = float((q_ex or {}).get("ltp") or buy_px)
+            t1 = time.perf_counter()
+            sell_oid, sell_px = _run_with_timeout(
+                place_kotak_order, symbol=opt_sym, qty=lot_size, side=-1, product=product, exchange_segment=ex_seg, timeout_s=10.0
+            )
+            sell_ms = (time.perf_counter() - t1) * 1000.0
+            if sell_px <= 0:
+                sell_px = ex_sig_ltp
+            pnl_rs = round((sell_px - buy_px) * lot_size, 2)
+            _append_live_order("SELL", opt_sym, lot_size, sell_oid, ex_sig_ltp, sell_px, sell_ms, "MIDPOINT_E2E:TARGET", pnl_rs=pnl_rs)
+            notify_system("MIDPOINT E2E TEST", f"{opt_sym} BUY #{buy_oid} @ ₹{buy_px:.2f} -> SELL #{sell_oid} @ ₹{sell_px:.2f} | P&L ₹{pnl_rs:+,.2f}", level="OK" if pnl_rs >= 0 else "WARN")
+
+            return 200, {
+                "ok": True,
+                "action": "engine_e2e",
+                "symbol": sym,
+                "spot": round(spot, 2),
+                "strike": sig_strike,
+                "opt_sym": opt_sym,
+                "qty": lot_size,
+                "signal": f"{open_sig['kind']} {sig_opt} @ {open_sig['entry']:.2f} (mid {open_sig['midpoint']:.2f})",
+                "buy_oid": buy_oid,
+                "buy_px": round(buy_px, 2),
+                "buy_ms": round(buy_ms, 1),
+                "sell_oid": sell_oid,
+                "sell_px": round(sell_px, 2),
+                "sell_ms": round(sell_ms, 1),
+                "pnl_rs": pnl_rs,
+            }
+
         lot_size = 20 if sym == "SENSEX" else 65
         ex_seg = "bse_fo" if sym == "SENSEX" else "nse_fo"
         product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"

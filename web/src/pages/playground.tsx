@@ -15,7 +15,7 @@ export function PlaygroundPage() {
 
   const debugInfo = usePoll<any>("/api/debug-logs?lines=25&filter=midpoint", 3000)
 
-  const runAction = async (action: "check" | "roundtrip") => {
+  const runAction = async (action: "check" | "roundtrip" | "engine_e2e") => {
     setBusy(true)
     setError("")
     try {
@@ -29,8 +29,8 @@ export function PlaygroundPage() {
         setError(json.error || `HTTP ${res.status}`)
       } else {
         setResult(json)
-        if (action === "roundtrip") {
-          toast.success(`Roundtrip ${json.opt_sym}: ₹${Number(json.pnl_rs || 0).toFixed(2)}`)
+        if (action === "roundtrip" || action === "engine_e2e") {
+          toast.success(`${action === "engine_e2e" ? "Engine E2E" : "Roundtrip"} ${json.opt_sym}: ₹${Number(json.pnl_rs || 0).toFixed(2)}`)
         }
         void debugInfo.reload()
       }
@@ -107,7 +107,7 @@ export function PlaygroundPage() {
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-3 gap-2 pt-1">
               <Button
                 variant="outline"
                 size="sm"
@@ -116,6 +116,15 @@ export function PlaygroundPage() {
                 onClick={() => void runAction("check")}
               >
                 {busy ? "Running..." : "Check Quote & WS"}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="font-semibold cursor-pointer"
+                disabled={busy}
+                onClick={() => void runAction("engine_e2e")}
+              >
+                {busy ? "Running..." : "Dummy Engine E2E"}
               </Button>
               <Button
                 variant="destructive"
@@ -146,6 +155,7 @@ export function PlaygroundPage() {
                 ) : (
                   <>
                     <div className="font-bold text-amber-300">{result.opt_sym} × {result.qty}</div>
+                    {result.signal && <div className="text-sky-300">Signal: {result.signal}</div>}
                     <div>BUY #{result.buy_oid} @ ₹{result.buy_px} ({result.buy_ms}ms)</div>
                     <div>SELL #{result.sell_oid} @ ₹{result.sell_px} ({result.sell_ms}ms)</div>
                     <div className={Number(result.pnl_rs) >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
