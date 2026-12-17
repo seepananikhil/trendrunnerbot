@@ -30,9 +30,9 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
     },
     {
         "id": "swing5_test",
-        "name": "5-Bar Swing (Test)",
-        "description": "NIFTY 1m 5-bar Swing-High Long scalper (execution test)",
-        "instruments": ["NIFTY"],
+        "name": "5-Bar Swing (SENSEX)",
+        "description": "SENSEX 1m 5-Bar Swing CE+PE (-15pt pullback · SL 35 · Trail 45/10 · VIX >= 14.0)",
+        "instruments": ["SENSEX"],
         "default_enabled": False,
     },
     {
