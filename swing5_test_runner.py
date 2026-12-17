@@ -19,7 +19,7 @@ from midpoint_runner import (
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
-logger = logging.getLogger("engine.swing5_test")
+logger = logging.getLogger("engine.sensex_swing5")
 
 
 def _get_today_0930_vix(live_dir: Path, cur_day: str) -> Optional[float]:
@@ -50,7 +50,7 @@ def _get_today_0930_vix(live_dir: Path, cur_day: str) -> Optional[float]:
     return None
 
 
-def run_today_swing_test_loop(
+def run_sensex_swing5_loop(
     *,
     live_dir: Path,
     stop_event: threading.Event,
@@ -139,7 +139,7 @@ def run_today_swing_test_loop(
                             ex_spot=float(live_spot),
                             perf_dir=None,
                             cur_day=cur_day,
-                            label="5-Bar Swing",
+                            label="SENSEX 5-Bar Swing",
                             tag="SWING5_SENSEX",
                         )
                         logger.info(f"[SWING5_SENSEX] [WS-TICK] Exit {ex_reason} @ {live_spot:.2f} ({pnl_pts:+.2f} pts)")
@@ -210,7 +210,7 @@ def run_today_swing_test_loop(
                             cur_day=cur_day,
                             tkey=(cur_day, f"SW5_{latest_hm}"),
                             sym_u="SENSEX",
-                            tel_key="swing5_test",
+                            tel_key="sensex_swing5",
                             ex_seg="bse_fo",
                             strike_step=100,
                             scale=1.0,
@@ -224,7 +224,7 @@ def run_today_swing_test_loop(
                             place_order_fn=place_order_fn,
                             log_order_fn=log_order_fn,
                             notify_fn=notify_fn,
-                            label="5-Bar Swing",
+                            label="SENSEX 5-Bar Swing",
                             tag="SWING5_SENSEX",
                         )
                         armed_sig = None

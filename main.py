@@ -923,9 +923,9 @@ def main() -> None:
             name=mp_name,
         ).start()
 
-    from swing5_test_runner import run_today_swing_test_loop
+    from swing5_test_runner import run_sensex_swing5_loop
     threading.Thread(
-        target=run_today_swing_test_loop,
+        target=run_sensex_swing5_loop,
         kwargs={
             "live_dir": LIVE_DIR,
             "stop_event": STOP_EVENT,
@@ -938,10 +938,10 @@ def main() -> None:
             "log_order_fn": log_live_order_event,
             "notify_fn": notify_system,
             "engines_dict": LIVE_ENGINES,
-            "is_enabled_fn": (lambda: __import__("strategy_registry").is_strategy_enabled("swing5_test", load_portfolio_config())),
+            "is_enabled_fn": (lambda: __import__("strategy_registry").is_strategy_enabled("sensex_swing5", load_portfolio_config())),
         },
         daemon=True,
-        name="strategy-swing5-test",
+        name="strategy-sensex-swing5",
     ).start()
 
     from swing5m_runner import run_5m_swing_loop
