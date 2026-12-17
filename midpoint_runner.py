@@ -181,6 +181,8 @@ def _execute_midpoint_exit(
     opt_sym = str(active_pos.get("option_symbol") or "")
     _ledger_dir = ledger_dir if ledger_dir is not None else perf_dir
     _side = "LONG" if int(active_pos.get("sign") or 0) >= 0 else "SHORT"
+    # An open trade retains its original mode across settings updates.
+    live_on = active_pos.get("execution_live", live_on)
     if live_on:
         try:
             oid, fill_px = place_order_fn(
@@ -346,6 +348,7 @@ def _execute_midpoint_entry(
         "strike": strike,
         "opt_type": opt_type,
         "option_symbol": opt_sym or f"{sym_u} {strike} {opt_type}",
+        "execution_live": live_on,
         "option_entry_price": entry_fill_px,
         "entry_spot": open_sig["entry"],
         "midpoint": open_sig["midpoint"],

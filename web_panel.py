@@ -17,6 +17,7 @@ import hmac
 import json
 import logging
 import os
+import tempfile
 import secrets
 import threading
 import time
@@ -1791,11 +1792,13 @@ class PanelHandler(BaseHTTPRequestHandler):
             tok_st = kotak_token_status(auto_login=False)
             r_locked, _ = is_risk_locked()
             from strategy_registry import get_strategy_catalog
+            _catalog = get_strategy_catalog(port_cfg)
             self._send_json(200, {
                 "ok": True,
                 "env": env_safe,
                 "portfolio": port_cfg,
-                "strategy_catalog": get_strategy_catalog(port_cfg),
+                "strategy_catalog": _catalog,
+                "strategy_modes": {s["id"]: s.get("mode") or "global" for s in _catalog},
                 "checks": _build_health_checks(tok_st, r_locked),
             })
             return
@@ -2097,17 +2100,30 @@ class PanelHandler(BaseHTTPRequestHandler):
                             send_telegram_message("✅ <b>Credentials Updated</b>: Engine reconnected.", blocking=False)
 
                 port_updates = data.get("portfolio") or {}
-                if port_updates and PORTFOLIO_PATH.exists():
+                if port_updates:
                     try:
-                        pcfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8"))
+                        pcfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {}
                         if isinstance(port_updates.get("setups"), dict):
                             merged_setups = dict(pcfg.get("setups") or {})
                             merged_setups.update(port_updates["setups"])
                             port_updates = {**port_updates, "setups": merged_setups}
+                        if isinstance(port_updates.get("modes"), dict):
+                            merged_modes = dict(pcfg.get("modes") or {})
+                            for mk, mv in port_updates["modes"].items():
+                                mv_n = str(mv or "global").strip().lower()
+                                if mv_n in ("global", "paper", "live"):
+                                    merged_modes[str(mk)] = mv_n
+                            port_updates = {**port_updates, "modes": merged_modes}
                         pcfg.update(port_updates)
-                        PORTFOLIO_PATH.write_text(json.dumps(pcfg, indent=2), encoding="utf-8")
+                        with tempfile.NamedTemporaryFile("w", dir=PORTFOLIO_PATH.parent, encoding="utf-8", delete=False) as tmp:
+                            json.dump(pcfg, tmp, indent=2)
+                        try:
+                            os.replace(tmp.name, PORTFOLIO_PATH)
+                        finally:
+                            Path(tmp.name).unlink(missing_ok=True)
                     except Exception as exc:
                         logger.warning(f"Failed to update portfolio_config.json: {exc}")
+                        raise
 
                 hdrs = {"Set-Cookie": new_session_cookie} if new_session_cookie else None
                 self._send_json(200, {"ok": True, "message": "Settings saved and applied live!"}, extra_headers=hdrs)

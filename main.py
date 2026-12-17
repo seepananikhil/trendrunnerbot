@@ -108,12 +108,29 @@ def is_live_mode() -> bool:
     return os.getenv("TRADING_MODE", "paper").strip().lower() == "live"
 
 
+def strategy_is_live(strategy_id: str) -> bool:
+    """Effective Paper/Live for one strategy: portfolio_config 'modes' override, else global TRADING_MODE."""
+    try:
+        import strategy_registry
+
+        return strategy_registry.is_strategy_live(strategy_id, load_portfolio_config())
+    except Exception:
+        logger.exception("Could not resolve %s execution mode; blocking live entry", strategy_id)
+        return False
+
+
+def any_strategy_live() -> bool:
+    from strategy_registry import STRATEGY_CATALOG
+    return any(strategy_is_live(item["id"]) for item in STRATEGY_CATALOG)
+
+
 def load_portfolio_config() -> dict:
     if PORTFOLIO_CONFIG_PATH.exists():
         try:
             return json.loads(PORTFOLIO_CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception as exc:
             logger.warning(f"Failed to parse portfolio_config.json: {exc}")
+            return {"modes": {key: "paper" for key in ("trend_runner", "midpoint", "sensex_swing5", "nifty_5m_swing", "sensex_5m_swing")}}
     return {
         "trading_instruments": "BOTH",
         "cross_instrument_concurrency": "FIRST_TRIGGERED",
@@ -334,7 +351,8 @@ def _is_execution_allowed_for_symbol(symbol: str) -> bool:
 
 def make_entry_handler(symbol: str, lot_size: int):
     def _on_entry(pos: dict) -> None:
-        if not is_live_mode():
+        pos["execution_live"] = strategy_is_live("trend_runner")
+        if not pos["execution_live"]:
             return
         if not _is_execution_allowed_for_symbol(symbol):
             logger.info(f"[{symbol}] Dual-confluence shadow leg only (live execution restricted to selected index).")
@@ -421,7 +439,7 @@ def make_entry_handler(symbol: str, lot_size: int):
 
 def make_exit_handler(symbol: str, lot_size: int):
     def _on_exit(pos: dict, trade_result: dict) -> None:
-        if not is_live_mode():
+        if not pos.get("execution_live", False):
             return
         if not _is_execution_allowed_for_symbol(symbol):
             return
@@ -636,13 +654,13 @@ def strategy_runner_loop(symbol: str) -> None:
                     fetch_live_quotes=True,
                     enable_trend_runner=enable_trend,
                     enable_vix_trap=enable_trap,
-                    entry_gate_fn=check_dual_activation_gate,
+                    entry_gate_fn=lambda sym, sig, t: check_dual_activation_gate(sym, sig, t) and _is_execution_allowed_for_symbol(sym),
                     exit_gate_fn=check_dual_ema_cross_exit,
                     dual_follow_fn=get_pending_dual_entry,
                     on_entry_fn=make_entry_handler(sym_upper, lot_size),
                     on_exit_fn=make_exit_handler(sym_upper, lot_size),
-                    live_trading=is_live_mode(),
-                    track_paper_variants=(not is_live_mode()),
+                    live_trading=strategy_is_live("trend_runner"),
+                    track_paper_variants=(not strategy_is_live("trend_runner")),
                 )
                 engine.record_ledger = True
                 engine.current_day_str = cur_day
@@ -656,7 +674,8 @@ def strategy_runner_loop(symbol: str) -> None:
                     logger.info(f"[{sym_upper}] Seeded continuous 1m 200-EMA from prior sessions: {seed_ema:.2f}")
                 LIVE_ENGINES[sym_lower] = engine
 
-            live_now = is_live_mode()
+            live_now = (engine.active_position.get("execution_live", engine.live_trading)
+                        if engine.active_position is not None else strategy_is_live("trend_runner"))
             engine.live_trading = live_now
             engine.track_paper_variants = not live_now
             engine.record_ledger = True
@@ -664,7 +683,7 @@ def strategy_runner_loop(symbol: str) -> None:
 
             if engine.active_position is None:
                 base_cap = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
-                if is_live_mode():
+                if live_now:
                     if (time.time() - float(getattr(engine, "_last_funds_sync", 0.0))) >= 60.0:
                         engine._last_funds_sync = time.time()
                         try:
@@ -817,7 +836,7 @@ def scheduler_loop() -> None:
                 # 15:30 IST: Daily EOD P&L summary (live engine only)
                 if (now.hour, now.minute) == (15, 30) and eod_tag != cur_day:
                     eod_tag = cur_day
-                    if is_live_mode():
+                    if any_strategy_live():
                         f_res = available_kotak_funds()
                         avail = float(f_res["available_equity_funds"]) if (f_res.get("ok") and f_res.get("available_equity_funds") is not None) else None
                         dispatch_daily_eod_report(cur_day, available_funds=avail)
@@ -852,7 +871,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_signal)
 
     mode = "LIVE" if is_live_mode() else "PAPER"
-    logger.info(f"Starting Single-Tenant Trading Execution Engine [Mode: {mode}]")
+    logger.info(f"Starting Single-Tenant Trading Execution Engine [Global Mode: {mode}]")
+    logger.info(
+        "Per-strategy modes: "
+        + ", ".join(f"{s}={'LIVE' if strategy_is_live(s) else 'PAPER'}" for s in ("trend_runner", "midpoint", "sensex_swing5"))
+    )
 
     # Authenticate Kotak Neo on startup
     tok = kotak_token_status(auto_login=True)
@@ -860,7 +883,7 @@ def main() -> None:
         logger.info(f"Kotak Neo session valid for UCC {tok.get('ucc')}")
     else:
         logger.warning(f"Kotak Neo session not ready: {tok.get('reason')}")
-        if is_live_mode():
+        if any_strategy_live():
             notify_system("Trading Engine Auth Warning", f"Mode: {mode}\nReason: {tok.get('reason')}", level="WARN")
 
     # Start core autonomous threads
@@ -906,7 +929,7 @@ def main() -> None:
                 "live_dir": LIVE_DIR,
                 "stop_event": STOP_EVENT,
                 "stop_file": STOP_FILE,
-                "is_live_fn": is_live_mode,
+                "is_live_fn": (lambda: strategy_is_live("midpoint")),
                 "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
                 "is_realtime_bar_fn": _is_realtime_bar,
                 "get_option_ltp_fn": get_live_option_ltp,
@@ -932,7 +955,7 @@ def main() -> None:
             "live_dir": LIVE_DIR,
             "stop_event": STOP_EVENT,
             "stop_file": STOP_FILE,
-            "is_live_fn": is_live_mode,
+            "is_live_fn": (lambda: strategy_is_live("sensex_swing5")),
             "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
             "is_realtime_bar_fn": _is_realtime_bar,
             "get_option_ltp_fn": get_live_option_ltp,
@@ -966,7 +989,7 @@ def main() -> None:
                 "live_dir": LIVE_DIR,
                 "stop_event": STOP_EVENT,
                 "stop_file": STOP_FILE,
-                "is_live_fn": is_live_mode,
+                "is_live_fn": (lambda sid=s5_id: strategy_is_live(sid)),
                 "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
                 "is_realtime_bar_fn": _is_realtime_bar,
                 "get_option_ltp_fn": get_live_option_ltp,

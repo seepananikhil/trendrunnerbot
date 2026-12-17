@@ -38,9 +38,10 @@ export function SettingsPage() {
   })
   const [instruments, setInstruments] = useState("BOTH")
   const [setups, setSetups] = useState<Record<string, boolean>>({ trend_runner: true, midpoint: true })
-  const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean }>>([
-    { id: "trend_runner", name: "Trend Runner", description: "15m ORB + VIX Dual Confluence", instruments: ["NIFTY", "SENSEX"], enabled: true },
-    { id: "midpoint", name: "50% Midpoint", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true },
+  const [modes, setModes] = useState<Record<string, string>>({ trend_runner: "global", midpoint: "global" })
+  const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>>([
+    { id: "trend_runner", name: "Trend Runner", description: "15m ORB + VIX Dual Confluence", instruments: ["NIFTY", "SENSEX"], enabled: true, mode: "global" },
+    { id: "midpoint", name: "50% Midpoint", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "global" },
   ])
   const [checks, setChecks] = useState<HealthCheck[]>([])
   const [saving, setSaving] = useState(false)
@@ -64,8 +65,9 @@ export function SettingsPage() {
       const d = await getJSON<{
         ok?: boolean
         env?: Record<string, string>
-        portfolio?: { trading_instruments?: string; setups?: Record<string, boolean> }
-        strategy_catalog?: Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean }>
+        portfolio?: { trading_instruments?: string; setups?: Record<string, boolean>; modes?: Record<string, string> }
+        strategy_catalog?: Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>
+        strategy_modes?: Record<string, string>
         checks?: HealthCheck[]
       }>("/api/settings")
       if (d?.env) setEnv((prev) => ({ ...prev, ...d.env }))
@@ -73,8 +75,13 @@ export function SettingsPage() {
       if (Array.isArray(d?.strategy_catalog) && d.strategy_catalog.length > 0) {
         setStrategyCatalog(d.strategy_catalog)
         const nextSetups: Record<string, boolean> = {}
-        for (const s of d.strategy_catalog) nextSetups[s.id] = Boolean(s.enabled)
+        const nextModes: Record<string, string> = {}
+        for (const s of d.strategy_catalog) {
+          nextSetups[s.id] = Boolean(s.enabled)
+          nextModes[s.id] = String(s.mode || d.strategy_modes?.[s.id] || "global")
+        }
         setSetups(nextSetups)
+        setModes(nextModes)
       } else if (d?.portfolio?.setups) {
         setSetups((prev) => ({ ...prev, ...d.portfolio!.setups }))
       }
@@ -96,7 +103,7 @@ export function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           env: { ...env, STRIKE_MODE: env.SENSEX_STRIKE_MODE },
-          portfolio: { trading_instruments: instruments, setups },
+          portfolio: { trading_instruments: instruments, setups, modes },
           no_manual_unlock: noManualUnlock,
         }),
       })
@@ -256,7 +263,7 @@ export function SettingsPage() {
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label>Trading Instruments</Label>
+              <Label>Trend Runner &amp; Midpoint instruments</Label>
               <select
                 value={instruments}
                 onChange={(e) => setInstruments(e.target.value)}
@@ -356,9 +363,26 @@ export function SettingsPage() {
                     <div>
                       <div className="font-semibold text-foreground">{item.name}</div>
                       <div className="text-[11px] text-muted-foreground">
-                        {item.description} · {item.instruments.join("/")}
+                        {item.description} · {["trend_runner", "midpoint"].includes(item.id) && instruments !== "BOTH" ? instruments : item.instruments.join("/")}
+                      </div>
+                      <div className="text-[10px] font-semibold text-muted-foreground">
+                        Mode: {(modes[item.id] || item.mode || "global") === "global"
+                          ? `Follow Global (${String(env.TRADING_MODE || "paper").toUpperCase()})`
+                          : String(modes[item.id] || item.mode).toUpperCase()}
                       </div>
                     </div>
+                    <span onClick={(e) => e.stopPropagation()} className="shrink-0">
+                      <select
+                        aria-label={`${item.name} execution mode`}
+                        value={modes[item.id] || item.mode || "global"}
+                        onChange={(e) => setModes({ ...modes, [item.id]: e.target.value })}
+                        className="h-8 rounded-md border border-input bg-background px-1.5 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <option value="global">Follow Global</option>
+                        <option value="paper">Paper</option>
+                        <option value="live">Live</option>
+                      </select>
+                    </span>
                     <input
                       type="checkbox"
                       checked={Boolean(setups[item.id])}
@@ -697,7 +721,7 @@ export function SettingsPage() {
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label>Trading Instruments</Label>
+                <Label>Trend Runner &amp; Midpoint instruments</Label>
                 <select
                   value={instruments}
                   onChange={(e) => setInstruments(e.target.value)}
@@ -751,6 +775,11 @@ export function SettingsPage() {
                         className="h-3.5 w-3.5 accent-emerald-500 cursor-pointer"
                       />
                       <span>{item.name}</span>
+                      <span className="text-[10px] font-semibold text-muted-foreground">
+                        ({(modes[item.id] || item.mode || "global") === "global"
+                          ? `Global:${String(env.TRADING_MODE || "paper").toUpperCase()}`
+                          : String(modes[item.id] || item.mode).toUpperCase()})
+                      </span>
                     </label>
                   ))}
                 </div>

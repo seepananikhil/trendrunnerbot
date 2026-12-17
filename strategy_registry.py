@@ -9,6 +9,7 @@ Adding a new strategy only requires:
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Dict, List
 
 logger = logging.getLogger("strategy_registry")
@@ -63,13 +64,40 @@ def is_strategy_enabled(strategy_id: str, portfolio_cfg: Dict[str, Any]) -> bool
     return False
 
 
+def _global_live() -> bool:
+    """Global fallback live flag from TRADING_MODE env (same semantics as main.is_live_mode)."""
+    return os.getenv("TRADING_MODE", "paper").strip().lower() == "live"
+
+
+def strategy_configured_mode(strategy_id: str, portfolio_cfg: Dict[str, Any]) -> str:
+    """Configured per-strategy mode: 'global' (follow TRADING_MODE), 'paper', or 'live'."""
+    modes = (portfolio_cfg or {}).get("modes") or {}
+    v = str(modes.get(strategy_id) or "global").strip().lower()
+    return v if v in ("paper", "live") else "global"
+
+
+def is_strategy_live(strategy_id: str, portfolio_cfg: Dict[str, Any]) -> bool:
+    """Effective live/paper for a strategy: explicit per-strategy mode wins over the global mode."""
+    cfg_mode = strategy_configured_mode(strategy_id, portfolio_cfg)
+    if cfg_mode == "live":
+        return True
+    if cfg_mode == "paper":
+        return False
+    return _global_live()
+
+
 def get_strategy_catalog(portfolio_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Return catalog items annotated with current enabled state from portfolio_config."""
+    """Return catalog items annotated with enabled + mode state from portfolio_config."""
     out: List[Dict[str, Any]] = []
     for item in STRATEGY_CATALOG:
+        sid = item["id"]
+        cfg_mode = strategy_configured_mode(sid, portfolio_cfg)
         out.append({
             **item,
-            "enabled": is_strategy_enabled(item["id"], portfolio_cfg),
+            "enabled": is_strategy_enabled(sid, portfolio_cfg),
+            "mode": cfg_mode,
+            "effective_mode": "live" if is_strategy_live(sid, portfolio_cfg) else "paper",
+            "live": is_strategy_live(sid, portfolio_cfg),
         })
     return out
 
