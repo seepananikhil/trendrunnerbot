@@ -181,13 +181,18 @@ def _execute_midpoint_exit(
             oid, fill_px = place_order_fn(
                 symbol=opt_sym, qty=qty, side=-1, product=product, exchange_segment=ex_seg
             )
+            px_est = False
+            if fill_px <= 0:
+                q_ex = get_option_ltp_fn(sym_u, active_pos["strike"], active_pos["opt_type"], bypass_cache=True)
+                fill_px = float((q_ex or {}).get("ltp") or 0.0)
+                px_est = fill_px > 0
             en_px = float(active_pos.get("option_entry_price") or 0.0)
             real_rs = round((fill_px - en_px) * qty, 2) if (fill_px > 0 and en_px > 0) else None
-            rs_txt = f" | Real P&L ₹{real_rs:+,.2f}" if real_rs is not None else ""
+            rs_txt = f" | {'Est.' if px_est else 'Real'} P&L ₹{real_rs:+,.2f}" if real_rs is not None else ""
             log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"{tag}:{ex_reason}", "LIVE", pnl_rs=real_rs or 0.0, status="FILLED")
             notify_fn(
                 f"{label} {sym_u} EXIT ({kind}:{ex_reason})",
-                f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts{rs_txt}",
+                f"{opt_sym} qty={qty} @ {'~' if px_est else ''}₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts{rs_txt}",
                 level="OK" if (real_rs >= 0 if real_rs is not None else pnl_pts >= 0) else "WARN",
             )
         except Exception as exc:
@@ -275,10 +280,10 @@ def _execute_midpoint_entry(
             if fill_px > 0:
                 entry_fill_px = fill_px
             entry_ok = True
-            log_order_fn("BUY", opt_sym, qty, oid, fill_px, f"{tag}:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
+            log_order_fn("BUY", opt_sym, qty, oid, entry_fill_px, f"{tag}:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
             notify_fn(
                 f"{label} {sym_u} ENTRY {side_str} ({open_sig['kind']})",
-                f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
+                f"{opt_sym} qty={qty} @ ₹{entry_fill_px:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
                 level="OK",
             )
         except Exception as exc:

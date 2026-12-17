@@ -444,22 +444,46 @@ def place_kotak_order(
             if isinstance(hist, dict):
                 data = hist.get("data") or hist.get("result") or []
                 if isinstance(data, list) and data:
-                    ord_info = data[-1]
-                    status_str = str(ord_info.get("ordSt", "")).lower()
-                    last_status = status_str
-                    last_rej = str(ord_info.get("rejRsn", "") or "")
-                    if status_str in ("trd", "complete", "traded", "filled"):
-                        traded_price = float(ord_info.get("avgPrc") or ord_info.get("prc") or 0.0)
-                        return order_id, traded_price
-                    if status_str in ("can", "rej", "rejected", "cancelled"):
-                        rej_reason = ord_info.get("rejRsn") or "Order rejected/cancelled"
-                        raise RuntimeError(f"Kotak order {order_id} failed: {rej_reason}")
+                    for ord_info in reversed(data):
+                        if not isinstance(ord_info, dict):
+                            continue
+                        status_str = str(ord_info.get("ordSt", "")).lower()
+                        last_status = status_str or last_status
+                        last_rej = str(ord_info.get("rejRsn", "") or last_rej)
+                        if status_str in ("trd", "complete", "traded", "filled"):
+                            for pk in ("avgPrc", "flPrc", "prc"):
+                                try:
+                                    pv = float(ord_info.get(pk) or 0.0)
+                                    if pv > 0:
+                                        return order_id, pv
+                                except Exception:
+                                    pass
+                        if status_str in ("can", "rej", "rejected", "cancelled"):
+                            rej_reason = ord_info.get("rejRsn") or "Order rejected/cancelled"
+                            raise RuntimeError(f"Kotak order {order_id} failed: {rej_reason}")
         except Exception as exc:
             if "failed:" in str(exc):
                 raise
 
     if last_status in ("can", "rej", "rejected", "cancelled"):
         raise RuntimeError(f"Kotak order {order_id} rejected: {last_rej or last_status}")
+
+    try:
+        rep = client.order_report()
+        rep_rows = (rep.get("data") or rep.get("result") or []) if isinstance(rep, dict) else []
+        for ord_info in rep_rows:
+            if not isinstance(ord_info, dict):
+                continue
+            if str(ord_info.get("nOrdNo") or ord_info.get("order_id") or "") == order_id:
+                for pk in ("avgPrc", "flPrc", "prc"):
+                    try:
+                        pv = float(ord_info.get(pk) or 0.0)
+                        if pv > 0:
+                            return order_id, pv
+                    except Exception:
+                        pass
+    except Exception:
+        pass
 
     return order_id, traded_price
 
