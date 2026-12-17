@@ -310,6 +310,9 @@ class TrendRunnerPaperEngine:
         self.on_exit_fn = on_exit_fn
         self.live_trading = live_trading
         self.track_paper_variants = bool(track_paper_variants)
+        # Set True only by the live execution loop (main.py) so replay/backtest
+        # runs never pollute the per-strategy Paper/Live performance ledger.
+        self.record_ledger = False
         self.last_completed_5m_time: Optional[str] = None
         self.last_completed_5m_close: Optional[float] = None
         self.last_completed_5m_ema20: Optional[float] = None
@@ -1451,6 +1454,27 @@ class TrendRunnerPaperEngine:
         # Automatically sync finalized trade to master backtests (only if not duplicate)
         if wrote_new_primary:
             self._log_paper_variants(res)
+            if getattr(self, "record_ledger", False):
+                try:
+                    from trade_ledger import record_closed_trade
+
+                    _qty = res.get("qty") or (int(res.get("total_lots") or 1) * int(self.lot_size))
+                    record_closed_trade(
+                        PERF_DIR, date=str(res.get("date") or ""), strategy_id="trend_runner",
+                        mode="LIVE" if self.live_trading else "PAPER",
+                        symbol=str(res.get("symbol") or self.symbol), side=str(res.get("side") or ""),
+                        option=str(res.get("option_symbol") or res.get("option") or ""),
+                        entry_time=str(res.get("entry_time") or ""), exit_time=str(res.get("exit_time") or ""),
+                        entry_price=float(res.get("entry_price") or 0.0), exit_price=float(res.get("exit_price") or 0.0),
+                        exit_reason=str(res.get("exit_reason") or ""),
+                        pnl_points=float(res.get("pnl_points") or 0.0),
+                        option_entry_price=float(res.get("option_entry_price") or 0.0),
+                        option_exit_price=float(res.get("option_exit_price") or 0.0),
+                        option_pnl_points=float(res.get("option_pnl_points") or 0.0),
+                        qty=int(_qty or 0), pnl_rupees=float(res.get("pnl_rupees") or 0.0),
+                    )
+                except Exception:
+                    pass
         try:
             import subprocess, sys
             sync_script = ROOT / "scripts" / "sync_eod_trades_to_backtest.py"

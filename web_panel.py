@@ -978,6 +978,196 @@ def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[lis
     return broker_orders, broker_trades
 
 
+def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) -> dict:
+    """Return individual ledger trades for one date, filtered by mode/strategy/symbol."""
+    date_str = str(date_str or "").strip()[:10]
+    mode_u = str(mode or "").strip().upper()
+    if mode_u not in ("PAPER", "LIVE"):
+        mode_u = ""
+    strat = str(strategy or "").strip()
+    sym = str(symbol or "").strip().upper()
+    candidates = [
+        ROOT / "data" / "performance" / "strategy_trades.csv",
+        ROOT / "paper" / "performance" / "strategy_trades.csv",
+    ]
+    trades: list[dict] = []
+    seen_keys: set[tuple] = set()
+    for csv_path in candidates:
+        if not csv_path.exists():
+            continue
+        try:
+            with csv_path.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if str(r.get("date") or "").strip()[:10] != date_str:
+                        continue
+                    r_mode = str(r.get("mode") or "PAPER").strip().upper()
+                    if r_mode not in ("PAPER", "LIVE"):
+                        r_mode = "PAPER"
+                    if mode_u and r_mode != mode_u:
+                        continue
+                    if strat and strat != "ALL" and str(r.get("strategy_id") or "").strip() != strat:
+                        continue
+                    if sym and sym != "ALL" and str(r.get("symbol") or "").strip().upper() != sym:
+                        continue
+                    key = (
+                        str(r.get("date") or ""), str(r.get("strategy_id") or ""), r_mode,
+                        str(r.get("symbol") or ""), str(r.get("entry_time") or ""),
+                        str(r.get("exit_time") or ""), str(r.get("option") or ""),
+                    )
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+
+                    def _f(v, default=0.0):
+                        try:
+                            return float(v or default)
+                        except (TypeError, ValueError):
+                            return default
+
+                    trades.append({
+                        "date": date_str,
+                        "strategy_id": str(r.get("strategy_id") or "").strip(),
+                        "mode": r_mode,
+                        "symbol": str(r.get("symbol") or "").strip().upper(),
+                        "side": str(r.get("side") or "").strip().upper(),
+                        "option": str(r.get("option") or "").strip(),
+                        "entry_time": str(r.get("entry_time") or "").strip(),
+                        "exit_time": str(r.get("exit_time") or "").strip(),
+                        "entry_price": _f(r.get("entry_price")),
+                        "exit_price": _f(r.get("exit_price")),
+                        "exit_reason": str(r.get("exit_reason") or "").strip(),
+                        "pnl_points": _f(r.get("pnl_points")),
+                        "option_entry_price": _f(r.get("option_entry_price")),
+                        "option_exit_price": _f(r.get("option_exit_price")),
+                        "option_pnl_points": _f(r.get("option_pnl_points")),
+                        "qty": int(_f(r.get("qty"))),
+                        "pnl_rupees": round(_f(r.get("pnl_rupees")), 2),
+                    })
+        except Exception:
+            pass
+    trades.sort(key=lambda t: (t["entry_time"], t["exit_time"]))
+    return {
+        "ok": True,
+        "date": date_str,
+        "mode": mode_u or "COMBINED",
+        "trades": trades,
+        "count": len(trades),
+        "total_pnl_rs": round(sum(t["pnl_rupees"] for t in trades), 2),
+    }
+
+
+def _read_strategy_mode_performance() -> dict:
+    """Aggregate the unified strategy_trades ledger by strategy x mode (new data only)."""
+    candidates = [
+        ROOT / "data" / "performance" / "strategy_trades.csv",
+        ROOT / "paper" / "performance" / "strategy_trades.csv",
+    ]
+    rows: list[dict] = []
+    seen_keys: set[tuple] = set()
+    for csv_path in candidates:
+        if not csv_path.exists():
+            continue
+        try:
+            with csv_path.open("r", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    key = (
+                        str(r.get("date") or ""), str(r.get("strategy_id") or ""),
+                        str(r.get("mode") or ""), str(r.get("symbol") or ""),
+                        str(r.get("entry_time") or ""), str(r.get("exit_time") or ""),
+                        str(r.get("option") or ""),
+                    )
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    rows.append(r)
+        except Exception:
+            pass
+    rows.sort(key=lambda r: (str(r.get("date") or ""), str(r.get("exit_time") or "")))
+
+    daily_map: dict[tuple[str, str, str, str], dict] = {}
+    for r in rows:
+        d_str = str(r.get("date") or "").strip()[:10]
+        mode_d = str(r.get("mode") or "PAPER").strip().upper()
+        if mode_d not in ("PAPER", "LIVE"):
+            mode_d = "PAPER"
+        if not d_str:
+            continue
+        sid_d = str(r.get("strategy_id") or "").strip()
+        sym_d = str(r.get("symbol") or "").strip().upper()
+        try:
+            pnl_d = float(r.get("pnl_rupees") or 0.0)
+        except (TypeError, ValueError):
+            pnl_d = 0.0
+        cell = daily_map.setdefault((d_str, mode_d, sid_d, sym_d), {
+            "date": d_str, "mode": mode_d, "strategy_id": sid_d, "symbol": sym_d,
+            "pnl_rs": 0.0, "trades": 0, "wins": 0,
+        })
+        cell["pnl_rs"] = round(cell["pnl_rs"] + pnl_d, 2)
+        cell["trades"] += 1
+        if pnl_d > 0:
+            cell["wins"] += 1
+    daily = [daily_map[k] for k in sorted(daily_map.keys())]
+
+    buckets: dict[tuple[str, str], dict] = {}
+    for r in rows:
+        sid = str(r.get("strategy_id") or "").strip()
+        mode = str(r.get("mode") or "PAPER").strip().upper()
+        if mode not in ("PAPER", "LIVE"):
+            mode = "PAPER"
+        if not sid:
+            continue
+        try:
+            pnl = float(r.get("pnl_rupees") or 0.0)
+        except (TypeError, ValueError):
+            pnl = 0.0
+        try:
+            pnl_pts = float(r.get("pnl_points") or 0.0)
+        except (TypeError, ValueError):
+            pnl_pts = 0.0
+        b = buckets.setdefault((sid, mode), {
+            "strategy_id": sid, "mode": mode, "trades": 0, "wins": 0, "losses": 0,
+            "net_pnl_rs": 0.0, "net_pnl_pts": 0.0, "gross_profit_rs": 0.0, "gross_loss_rs": 0.0,
+            "_cum": 0.0, "_peak": 0.0, "_max_dd": 0.0,
+        })
+        b["trades"] += 1
+        if pnl > 0:
+            b["wins"] += 1
+            b["gross_profit_rs"] = round(b["gross_profit_rs"] + pnl, 2)
+        elif pnl < 0:
+            b["losses"] += 1
+            b["gross_loss_rs"] = round(b["gross_loss_rs"] + abs(pnl), 2)
+        b["net_pnl_rs"] = round(b["net_pnl_rs"] + pnl, 2)
+        b["net_pnl_pts"] = round(b["net_pnl_pts"] + pnl_pts, 2)
+        b["_cum"] = round(b["_cum"] + pnl, 2)
+        b["_peak"] = max(b["_peak"], b["_cum"])
+        b["_max_dd"] = max(b["_max_dd"], b["_peak"] - b["_cum"])
+
+    out_buckets = []
+    for (sid, mode), b in sorted(buckets.items()):
+        gp = float(b["gross_profit_rs"] or 0.0)
+        gl = float(b["gross_loss_rs"] or 0.0)
+        out_buckets.append({
+            "strategy_id": sid,
+            "mode": mode,
+            "trades": b["trades"],
+            "wins": b["wins"],
+            "losses": b["losses"],
+            "win_rate": round((b["wins"] / b["trades"]) * 100.0, 1) if b["trades"] > 0 else 0.0,
+            "net_pnl_rs": b["net_pnl_rs"],
+            "net_pnl_pts": b["net_pnl_pts"],
+            "gross_profit_rs": gp,
+            "gross_loss_rs": gl,
+            "profit_factor": round(gp / gl, 2) if gl > 0 else None,
+            "max_drawdown_rs": round(float(b["_max_dd"] or 0.0), 2),
+        })
+    return {
+        "buckets": out_buckets,
+        "daily": daily,
+        "first_date": str(rows[0].get("date") or "") if rows else None,
+        "total_trades": len(rows),
+    }
+
+
 def _read_calendar_performance(month_str: str) -> dict:
     """Group closed trades by YYYY-MM-DD for calendar view."""
     target_month = (month_str or "").strip()[:7] or datetime.now(IST).strftime("%Y-%m")
@@ -1188,6 +1378,7 @@ def _read_calendar_performance(month_str: str) -> dict:
         **real_stats,
         "real": real_stats,
         "paper": paper_stats,
+        "by_strategy_mode": _read_strategy_mode_performance(),
     }
 
 
@@ -1470,6 +1661,17 @@ class PanelHandler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             month_str = str((qs.get("month") or [""])[0]).strip()
             self._send_json(200, _read_calendar_performance(month_str))
+            return
+
+        if parsed_path == "/api/performance/trades":
+            parsed = urlparse(self.path)
+            qs = parse_qs(parsed.query)
+            self._send_json(200, _read_ledger_trades(
+                str((qs.get("date") or [""])[0]),
+                str((qs.get("mode") or [""])[0]),
+                str((qs.get("strategy") or [""])[0]),
+                str((qs.get("symbol") or [""])[0]),
+            ))
             return
 
         if self.path.startswith("/api/scalp/expiries"):

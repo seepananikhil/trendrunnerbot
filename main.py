@@ -644,6 +644,7 @@ def strategy_runner_loop(symbol: str) -> None:
                     live_trading=is_live_mode(),
                     track_paper_variants=(not is_live_mode()),
                 )
+                engine.record_ledger = True
                 engine.current_day_str = cur_day
                 engine.account_capital = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
                 engine.capital_per_lot = float(os.getenv("CAPITAL_PER_LOT", "25000") or 25000.0)
@@ -658,6 +659,7 @@ def strategy_runner_loop(symbol: str) -> None:
             live_now = is_live_mode()
             engine.live_trading = live_now
             engine.track_paper_variants = not live_now
+            engine.record_ledger = True
             engine.notify_telegram = _is_execution_allowed_for_symbol(sym_upper)
 
             if engine.active_position is None:

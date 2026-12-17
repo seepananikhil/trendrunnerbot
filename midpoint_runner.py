@@ -33,6 +33,7 @@ from strategies.midpoint_scalper import (
     SENSEX_MIDPOINT_PARAMS,
     midpoint_day_state,
 )
+from trade_ledger import record_closed_trade
 
 IST = timezone(timedelta(hours=5, minutes=30))
 logger = logging.getLogger("engine.midpoint")
@@ -172,10 +173,14 @@ def _execute_midpoint_exit(
     cur_day: str = "",
     label: str = "Midpoint",
     tag: str = "MIDPOINT",
+    strategy_id: str = "midpoint",
+    ledger_dir: Optional[Path] = None,
 ) -> None:
     """Place live SELL or paper exit notification for an active midpoint position."""
     kind = str(active_pos.get("kind") or "BOUNCE")
     opt_sym = str(active_pos.get("option_symbol") or "")
+    _ledger_dir = ledger_dir if ledger_dir is not None else perf_dir
+    _side = "LONG" if int(active_pos.get("sign") or 0) >= 0 else "SHORT"
     if live_on:
         try:
             oid, fill_px = place_order_fn(
@@ -190,6 +195,17 @@ def _execute_midpoint_exit(
             real_rs = round((fill_px - en_px) * qty, 2) if (fill_px > 0 and en_px > 0) else None
             rs_txt = f" | {'Est.' if px_est else 'Real'} P&L ₹{real_rs:+,.2f}" if real_rs is not None else ""
             log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"{tag}:{ex_reason}", "LIVE", pnl_rs=real_rs or 0.0, status="FILLED")
+            if _ledger_dir is not None and cur_day:
+                record_closed_trade(
+                    _ledger_dir, date=cur_day, strategy_id=strategy_id, mode="LIVE",
+                    symbol=sym_u, side=_side, option=opt_sym,
+                    entry_time=str(active_pos.get("entry_time") or ""), exit_time=ex_time,
+                    entry_price=float(active_pos.get("entry_spot") or 0.0), exit_price=float(ex_spot or 0.0),
+                    exit_reason=ex_reason, pnl_points=pnl_pts,
+                    option_entry_price=en_px, option_exit_price=float(fill_px or 0.0),
+                    option_pnl_points=round(float(fill_px or 0.0) - en_px, 2) if (en_px > 0 and fill_px > 0) else 0.0,
+                    qty=qty, pnl_rupees=float(real_rs) if real_rs is not None else round(pnl_pts * 0.5 * qty, 2),
+                )
             notify_fn(
                 f"{label} {sym_u} EXIT ({kind}:{ex_reason})",
                 f"{opt_sym} qty={qty} @ {'~' if px_est else ''}₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts{rs_txt}",
@@ -204,6 +220,19 @@ def _execute_midpoint_exit(
         if perf_dir is not None and cur_day:
             _record_midpoint_paper_trade(
                 perf_dir, cur_day, sym_u, active_pos, ex_time, ex_spot, ex_ltp, ex_reason, pnl_pts, qty
+            )
+        if _ledger_dir is not None and cur_day:
+            _en_opt = float(active_pos.get("option_entry_price") or 0.0)
+            record_closed_trade(
+                _ledger_dir, date=cur_day, strategy_id=strategy_id, mode="PAPER",
+                symbol=sym_u, side=_side, option=opt_sym,
+                entry_time=str(active_pos.get("entry_time") or ""), exit_time=ex_time,
+                entry_price=float(active_pos.get("entry_spot") or 0.0), exit_price=float(ex_spot or 0.0),
+                exit_reason=ex_reason, pnl_points=pnl_pts,
+                option_entry_price=_en_opt, option_exit_price=float(ex_ltp or 0.0),
+                option_pnl_points=round(float(ex_ltp or 0.0) - _en_opt, 2) if (_en_opt > 0 and ex_ltp > 0) else 0.0,
+                qty=qty,
+                pnl_rupees=round((float(ex_ltp or 0.0) - _en_opt) * qty, 2) if (_en_opt > 0 and ex_ltp > 0) else round(pnl_pts * 0.5 * qty, 2),
             )
         notify_fn(
             f"{label} {sym_u} [PAPER] EXIT ({kind}:{ex_reason})",

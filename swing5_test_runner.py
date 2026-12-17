@@ -141,6 +141,8 @@ def run_sensex_swing5_loop(
                             cur_day=cur_day,
                             label="SENSEX 5-Bar Swing",
                             tag="SWING5_SENSEX",
+                            strategy_id="sensex_swing5",
+                            ledger_dir=live_dir.parent / "performance",
                         )
                         logger.info(f"[SWING5_SENSEX] [WS-TICK] Exit {ex_reason} @ {live_spot:.2f} ({pnl_pts:+.2f} pts)")
                         active_pos = None

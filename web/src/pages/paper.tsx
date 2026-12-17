@@ -1,622 +1,251 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CalendarDays, RefreshCw, TrendingUp, X } from "lucide-react"
-import { toast } from "sonner"
-import { cn } from "@/lib/utils"
+import { ClosedTradeCard } from "@/components/closed-trade-card"
+import { useEffect, useState } from "react"
+import { Maximize2, Minimize2, CalendarDays, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react"
 import { getJSON } from "@/lib/api"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { compactPnl, summarize, type Daily } from "./strategy-report"
 
-interface TradeRow {
-  date?: string
-  symbol?: string
-  side?: string
-  option?: string
-  option_symbol?: string
-  entry_time?: string
-  exit_time?: string
-  entry_price?: string | number
-  exit_price?: string | number
-  option_entry_price?: string | number
-  option_exit_price?: string | number
-  pnl_points?: string | number
-  real_pnl_rs?: string | number
-  pnl_rs?: string | number
-  pnl_rupees?: string | number
-  exit_reason?: string
+type Trade = {
+  mode: string; strategy_id: string; symbol: string; side: string; option: string
+  entry_time: string; exit_time: string; qty: number; entry_price: number
+  exit_price: number; pnl_rupees: number; pnl_points: number; exit_reason: string
 }
-
-interface EquityPoint {
-  time: string
-  daily_pnl: number
-  cum_pnl: number
-  capital: number
+const names: Record<string,string> = {
+  trend_runner: "Trend Runner", midpoint: "50% Midpoint", sensex_swing5: "SENSEX 5-Bar Swing"
 }
-
-interface SeriesStats {
-  starting_capital?: number
-  current_capital?: number
-  total_pnl?: number
-  max_dd?: number
-  equity_curve?: EquityPoint[]
-}
-
-interface PerfResp extends SeriesStats {
-  real?: SeriesStats
-  paper?: SeriesStats
-}
-
-interface PaperVariantSummary {
-  variant: string
-  trades: number
-  wins: number
-  total_pnl_rs: number
-  total_pts: number
-}
-
-interface StateResp {
-  mtm_pnl?: number
-  env?: { TRADING_MODE?: string }
-  trades?: TradeRow[]
-  paper_comparison?: {
-    nifty?: PaperVariantSummary[]
-    sensex?: PaperVariantSummary[]
-  }
-  api_orders?: Array<{ time?: string; symbol?: string }>
-}
-
-type IndexFilter = "ALL" | "NIFTY" | "SENSEX"
-
-function tradePnlRs(t: TradeRow): number {
-  return Number(t.pnl_rupees ?? t.real_pnl_rs ?? t.pnl_rs ?? 0) || 0
-}
-
-function toIsoDate(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, "0")
-  const day = String(d.getDate()).padStart(2, "0")
-  return `${y}-${m}-${day}`
-}
-
-function buildTradingWeeks(numWeeks = 20): { weeks: string[][]; monthLabels: Array<{ col: number; label: string }> } {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  // Find Monday of current week
-  const dow = today.getDay() // 0=Sun..6=Sat
-  const diffToMon = dow === 0 ? -6 : 1 - dow
-  const curMon = new Date(today)
-  curMon.setDate(today.getDate() + diffToMon)
-
-  const startMon = new Date(curMon)
-  startMon.setDate(curMon.getDate() - (numWeeks - 1) * 7)
-
-  const weeks: string[][] = []
-  const monthLabels: Array<{ col: number; label: string }> = []
-  let lastMonth = -1
-
-  for (let w = 0; w < numWeeks; w++) {
-    const col: string[] = []
-    for (let d = 0; d < 5; d++) {
-      const dt = new Date(startMon)
-      dt.setDate(startMon.getDate() + w * 7 + d)
-      if (d === 0 && dt.getMonth() !== lastMonth) {
-        lastMonth = dt.getMonth()
-        monthLabels.push({
-          col: w,
-          label: dt.toLocaleDateString("en-US", { month: "short" }),
-        })
-      }
-      col.push(toIsoDate(dt))
-    }
-    weeks.push(col)
-  }
-  return { weeks, monthLabels }
-}
+const money = (v:number) => v.toLocaleString("en-IN", {style:"currency",currency:"INR",signDisplay:"exceptZero"})
+const tone = (v:number) => v > 0 ? "text-emerald-500" : v < 0 ? "text-rose-500" : ""
+const control = "h-9 rounded-lg border bg-background px-2 text-xs font-medium hover:bg-muted disabled:opacity-40"
+const pad = (v:number) => String(v).padStart(2,"0")
+const monthKey = (d:Date) => d.getFullYear()+"-"+pad(d.getMonth()+1)
 
 export function PaperPage() {
-  const [state, setState] = useState<StateResp | null>(null)
-  const [perf, setPerf] = useState<PerfResp | null>(null)
-  const [telemetry, setTelemetry] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
-  const [modeTab, setModeTab] = useState<"real" | "paper">("paper")
-  const [calFilter, setCalFilter] = useState<IndexFilter>("ALL")
-  const [selectedDay, setSelectedDay] = useState<string | null>(null)
-  const [hoveredDay, setHoveredDay] = useState<string | null>(null)
-  const modeInitialized = useRef(false)
-
-  const load = useCallback(async () => {
-    try {
-      const [stData, pfData, telData] = await Promise.all([
-        getJSON<StateResp>("/api/state", 5000),
-        getJSON<PerfResp>("/api/performance", 5000),
-        getJSON<any>("/api/strategy-telemetry", 5000).catch(() => null),
-      ])
-      setState(stData)
-      setPerf(pfData)
-      if (telData) setTelemetry(telData)
-      if (!modeInitialized.current) {
-        modeInitialized.current = true
-        const isLive = String(stData?.env?.TRADING_MODE ?? "paper").toLowerCase() === "live"
-        setModeTab(isLive ? "real" : "paper")
-      }
-    } catch {
-      toast.error("Failed to fetch performance data")
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const [days,setDays] = useState<Daily[]>([])
+  const [status,setStatus] = useState("Loading closed trades…")
+  const [mtm,setMtm] = useState<number>()
+  const [strategy,setStrategy] = useState("ALL")
+  const [symbol,setSymbol] = useState("ALL")
+  const [month,setMonth] = useState(() => monthKey(new Date()))
+  const [monthly,setMonthly] = useState(false)
+  const [mode,setMode] = useState("COMBINED")
+  const [picked,setDate] = useState<string | undefined>()
+  const [expanded,setExpanded] = useState(false)
+  const [trades,setTrades] = useState<Trade[]>([])
+  const [detailStatus,setDetailStatus] = useState("")
+  const [refresh,setRefresh] = useState(0)
 
   useEffect(() => {
-    let cancelled = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const loop = async () => {
-      await load()
-      if (!cancelled) timer = setTimeout(() => void loop(), 3000)
-    }
-    void loop()
-    return () => {
-      cancelled = true
-      if (timer) clearTimeout(timer)
-    }
-  }, [load])
-
-  const trades = state?.trades ?? []
-  const orders = state?.api_orders ?? []
-  const activeStats: SeriesStats = (modeTab === "real" ? perf?.real : perf?.paper) ?? perf ?? {}
-  const activeCurve = activeStats.equity_curve ?? []
-  const startCap = activeStats.starting_capital ?? 100000
-  const curCap = activeStats.current_capital ?? startCap
-  const totPnl = activeStats.total_pnl ?? 0
-  const retPct = startCap > 0 ? ((totPnl / startCap) * 100).toFixed(1) : "0.0"
-
-  const winDays = activeCurve.filter((p) => p.daily_pnl > 0).length
-  const lossDays = activeCurve.filter((p) => p.daily_pnl < 0).length
-
-  // Aggregate daily stats by date & symbol from trades
-  const dailyByDate = useMemo(() => {
-    const map = new Map<
-      string,
-      { all: number; nifty: number; sensex: number; niftyCount: number; sensexCount: number; totalCount: number }
-    >()
-    for (const t of trades) {
-      const d = String(t.date ?? "").slice(0, 10)
-      if (!d) continue
-      const cur = map.get(d) ?? { all: 0, nifty: 0, sensex: 0, niftyCount: 0, sensexCount: 0, totalCount: 0 }
-      const pnl = tradePnlRs(t)
-      const sym = String(t.symbol ?? "").toUpperCase()
-      cur.all += pnl
-      cur.totalCount += 1
-      if (sym === "NIFTY") {
-        cur.nifty += pnl
-        cur.niftyCount += 1
-      } else if (sym === "SENSEX") {
-        cur.sensex += pnl
-        cur.sensexCount += 1
+    let active = true
+    async function load() {
+      try {
+        const data = await getJSON<{by_strategy_mode:{daily:Daily[]}}>("/api/performance",8000)
+        if (!active) return
+        if (!Array.isArray(data.by_strategy_mode?.daily)) throw Error()
+        setDays(data.by_strategy_mode.daily)
+        setStatus("")
+      } catch {
+        if (active) setStatus("Ledger unavailable. Check your connection and refresh. Previous results may be stale.")
       }
-      map.set(d, cur)
     }
-    return map
-  }, [trades])
-
-  const { weeks, monthLabels } = useMemo(() => buildTradingWeeks(20), [])
-
-  const maxAbsPnl = useMemo(() => {
-    let m = 1000
-    dailyByDate.forEach((v) => {
-      const val = Math.abs(calFilter === "NIFTY" ? v.nifty : calFilter === "SENSEX" ? v.sensex : v.all)
-      if (val > m) m = val
-    })
-    return m
-  }, [dailyByDate, calFilter])
-
-  const cellClass = (dateStr: string) => {
-    const rec = dailyByDate.get(dateStr)
-    if (!rec) return "bg-muted/30 border-border/40"
-    const count = calFilter === "NIFTY" ? rec.niftyCount : calFilter === "SENSEX" ? rec.sensexCount : rec.totalCount
-    if (count === 0) return "bg-muted/30 border-border/40"
-    const val = calFilter === "NIFTY" ? rec.nifty : calFilter === "SENSEX" ? rec.sensex : rec.all
-    const ratio = Math.min(1, Math.abs(val) / maxAbsPnl)
-    if (val > 0) {
-      if (ratio >= 0.66) return "bg-emerald-500 border-emerald-400"
-      if (ratio >= 0.33) return "bg-emerald-500/65 border-emerald-500/70"
-      return "bg-emerald-500/35 border-emerald-500/50"
+    function update() {
+      void load()
+      getJSON<{mtm_pnl:number}>("/api/state",5000)
+        .then(s => {if (active) setMtm(s.mtm_pnl)})
+        .catch(() => {if (active) setMtm(undefined)})
     }
-    if (val < 0) {
-      if (ratio >= 0.66) return "bg-rose-500 border-rose-400"
-      if (ratio >= 0.33) return "bg-rose-500/65 border-rose-500/70"
-      return "bg-rose-500/35 border-rose-500/50"
-    }
-    return "bg-amber-500/40 border-amber-500/50"
+    update()
+    const timer = setInterval(update,10000)
+    return () => {active = false; clearInterval(timer)}
+  },[refresh])
+
+  const filtered = days.filter(d => (strategy === "ALL" || d.strategy_id === strategy) &&
+    (symbol === "ALL" || d.symbol === symbol))
+  const current = filtered.filter(d => d.date.startsWith(month))
+  const report = monthly ? current : filtered
+  const calendar = current.filter(d => mode === "COMBINED" || mode === d.mode)
+  const date = picked ?? calendar.at(-1)?.date ?? ""
+  const selected = summarize(calendar.filter(d => d.date === date))
+  useEffect(() => {
+    if (!date) return
+    let active = true
+    setDetailStatus("Loading…")
+    setTrades([])
+    const query = new URLSearchParams({date,mode,strategy,symbol})
+    getJSON<{trades:Trade[]}>("/api/performance/trades?"+query,8000).then(data => {
+      if (!active) return
+      setTrades(data.trades)
+      setDetailStatus(data.trades.length ? "" : "No trades")
+    }).catch(() => {if (active) setDetailStatus("Could not load trades. Try refreshing.")})
+    return () => {active = false}
+  },[date,mode,strategy,symbol,refresh,selected.trades,selected.net])
+
+  const [year,m] = month.split("-").map(Number)
+  const label = new Date(year,m-1,1).toLocaleDateString("en-IN",{month:"long",year:"numeric"})
+  const offset = (new Date(year,m-1,1).getDay()+6)%7
+  const count = new Date(year,m,0).getDate()
+  const [hover,setHover] = useState("")
+  const today = monthKey(new Date())
+  const first = days[0]?.date.slice(0,7) || today
+  const jump = (key:string) => {setMonth(key); setDate(undefined); setHover("")}
+  const shift = (step:number) => jump(monthKey(new Date(year,m-1+step,1)))
+  const selectDay = (key:string) => {
+    setDate(key)
+    if (!key) {setExpanded(false); return}
+    setMonth(key.slice(0,7))
+    if(window.innerWidth<640) requestAnimationFrame(()=>document.getElementById("day-trades-panel")?.scrollIntoView({block:"nearest",behavior:"smooth"}))
   }
-
-  const niftyAll = useMemo(() => trades.filter((t) => String(t.symbol ?? "").toUpperCase() === "NIFTY"), [trades])
-  const sensexAll = useMemo(() => trades.filter((t) => String(t.symbol ?? "").toUpperCase() === "SENSEX"), [trades])
-
-  const visibleNifty = useMemo(
-    () => (selectedDay ? niftyAll.filter((t) => String(t.date ?? "").slice(0, 10) === selectedDay) : niftyAll).slice().reverse(),
-    [niftyAll, selectedDay],
-  )
-  const visibleSensex = useMemo(
-    () => (selectedDay ? sensexAll.filter((t) => String(t.date ?? "").slice(0, 10) === selectedDay) : sensexAll).slice().reverse(),
-    [sensexAll, selectedDay],
-  )
-
-  const inspectDay = hoveredDay ?? selectedDay
-  const inspectRec = inspectDay ? dailyByDate.get(inspectDay) : undefined
-
-  const renderTradePanel = (title: string, badgeColor: string, list: TradeRow[]) => {
-    const totalRs = list.reduce((acc, t) => acc + tradePnlRs(t), 0)
-    const wins = list.filter((t) => tradePnlRs(t) > 0).length
-    const wr = list.length > 0 ? Math.round((wins / list.length) * 100) : 0
-    return (
-      <Card>
-        <CardHeader className="py-2.5 px-4 border-b border-border/60">
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-              <span className={cn("size-2 rounded-full", badgeColor)} />
-              {title}
-              <span className="text-[10px] font-mono font-normal text-muted-foreground">
-                {list.length}T · {wr}% WR
-              </span>
-            </CardTitle>
-            <span className={cn("text-sm font-black font-mono", totalRs >= 0 ? "text-emerald-500" : "text-rose-500")}>
-              {totalRs >= 0 ? "+" : "-"}₹{Math.abs(Math.round(totalRs)).toLocaleString("en-IN")}
-            </span>
-          </div>
-        </CardHeader>
-        <CardContent className="p-3 max-h-[360px] overflow-y-auto space-y-2">
-          {list.length === 0 ? (
-            <div className="text-xs font-mono text-muted-foreground text-center py-6">
-              {selectedDay ? `No ${title} trades on ${selectedDay}.` : `No ${title} trades yet.`}
-            </div>
-          ) : (
-            list.map((t, i) => {
-              const pnl = tradePnlRs(t)
-              const spotPts = Number(t.pnl_points ?? 0)
-              const optIn = Number(t.option_entry_price ?? 0)
-              const optOut = Number(t.option_exit_price ?? 0)
-              const hasOpt = optIn > 0 && optOut > 0
-              const optPts = hasOpt ? optOut - optIn : 0
-              const pxIn = hasOpt ? optIn : Number(t.entry_price ?? 0)
-              const pxOut = hasOpt ? optOut : Number(t.exit_price ?? 0)
-              const displayPts = hasOpt ? optPts : spotPts
-              return (
-                <div key={i} className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-border/60 bg-muted/20 text-xs font-mono">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-foreground truncate">{t.option_symbol || t.option || t.symbol}</span>
-                      <span className={cn(
-                        "text-[10px] px-1.5 py-0.5 rounded font-bold",
-                        String(t.side).toUpperCase() === "LONG" ? "bg-emerald-500/15 text-emerald-500" : "bg-rose-500/15 text-rose-500",
-                      )}>
-                        {t.side}
-                      </span>
-                      {t.exit_reason && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                          {t.exit_reason}
-                        </span>
-                      )}
-                      {!hasOpt && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500">
-                          SPOT/FUT
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground mt-0.5">
-                      {t.date} · {t.entry_time} → {t.exit_time}
-                      {pxIn > 0 && pxOut > 0 ? ` · ${hasOpt ? "₹" : ""}${pxIn.toFixed(1)} → ${hasOpt ? "₹" : ""}${pxOut.toFixed(1)}` : ""}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className={cn("font-black text-sm", pnl >= 0 ? "text-emerald-500" : "text-rose-500")}>
-                      {pnl >= 0 ? "+" : "-"}₹{Math.abs(Math.round(pnl)).toLocaleString("en-IN")}
-                    </div>
-                    {Number.isFinite(displayPts) && displayPts !== 0 && (
-                      <div className="text-[10px] text-muted-foreground">
-                        {displayPts >= 0 ? "+" : ""}{displayPts.toFixed(1)} pts
-                        {hasOpt && Number.isFinite(spotPts) && spotPts !== 0 ? ` (Spot ${spotPts >= 0 ? "+" : ""}${spotPts.toFixed(0)}p)` : ""}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )
-            })
-          )}
-        </CardContent>
-      </Card>
-    )
+  const dates = [...new Set(filtered.filter(d=>mode==="COMBINED" || d.mode===mode).map(d=>d.date))].sort()
+  const prev = dates.findLast(d=>d<date)
+  const next = dates.find(d=>d>date)
+  const nav = "grid size-8 place-items-center rounded-md border bg-background disabled:opacity-40"
+  const modeName = mode[0]+mode.slice(1).toLowerCase()
+  const total = summarize(calendar)
+  const stats = (key:string) => summarize(calendar.filter(d=>d.date===key))
+  const inspect = hover || date
+  const info = stats(inspect)
+  const weeks = Array.from({length:6},(_,w)=>Array.from({length:5},(_,j)=>{
+    const day = w*7+j+1-offset
+    return day>0 && day<=count ? month+"-"+pad(day) : ""
+  })).filter(week=>week.some(Boolean))
+  const peak = Math.max(1000,...calendar.map(d=>Math.abs(stats(d.date).net)))
+  function heat(net:number,trades:number) {
+    if(!trades) return "bg-muted/30 border-border/40"
+    const intensity = Math.abs(net)/peak
+    if(net>0) return intensity>=0.66?"bg-emerald-500":intensity>=0.33?"bg-emerald-500/65":"bg-emerald-500/35"
+    if(net<0) return intensity>=0.66?"bg-rose-500":intensity>=0.33?"bg-rose-500/65":"bg-rose-500/35"
+    return "bg-amber-500/40"
   }
-
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 space-y-4">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
-          <button
-            type="button"
-            onClick={() => setModeTab("real")}
-            className={cn(
-              "px-3 py-1 rounded-md text-xs font-bold transition-colors",
-              modeTab === "real" ? "bg-emerald-500/20 text-emerald-500" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Real Portfolio
-          </button>
-          <button
-            type="button"
-            onClick={() => setModeTab("paper")}
-            className={cn(
-              "px-3 py-1 rounded-md text-xs font-bold transition-colors",
-              modeTab === "paper" ? "bg-sky-500/20 text-sky-400" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Paper Simulation
-          </button>
-        </div>
-        <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading} className="h-7 gap-1.5 text-xs">
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-          Refresh
-        </Button>
+  return <div className="mx-auto max-w-[1480px] space-y-3 p-2 sm:p-4 tabular-nums">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="text-xl font-semibold tracking-tight">Strategy performance</h1>
+        <p className="text-xs text-muted-foreground">Closed trades · {monthly ? label : days.length ? "Since "+days[0].date : "All history"}</p>
       </div>
-
-      {/* LIVE IN-POSITION BANNER */}
-      {(() => {
-        const liveIndices = (["nifty", "sensex"] as const)
-          .map((k) => ({ key: k, data: telemetry?.[k] }))
-          .filter((x) => x.data?.in_position && x.data?.active_position)
-        if (liveIndices.length === 0) return null
-        return (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 flex flex-wrap items-center gap-3 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-emerald-500">
-              <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-              In Position
-            </span>
-            {liveIndices.map(({ key, data }) => {
-              const pos = data.active_position
-              const pts = Number(pos.option_pnl_pts ?? pos.pnl_pts ?? 0)
-              const pnlRs = Number(pos.option_pnl_rs ?? pos.real_pnl_rs ?? 0)
-              const isProfit = pnlRs >= 0
-              return (
-                <div key={key} className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-background/70 border border-border/60">
-                  <span className="font-bold text-foreground">{key.toUpperCase()} {pos.side}</span>
-                  <span className="font-mono text-[11px] text-muted-foreground">{pos.option_symbol || `${pos.strike} ${pos.opt_type}`}</span>
-                  <span className={cn("font-mono font-bold", isProfit ? "text-emerald-500" : "text-rose-500")}>
-                    {isProfit ? "+" : "-"}₹{Math.abs(Math.round(pnlRs)).toLocaleString("en-IN")} ({pts >= 0 ? "+" : ""}{pts.toFixed(1)}p)
-                  </span>
+      <div className="flex flex-wrap gap-2">
+        <select className={control} aria-label="Strategy" value={strategy} onChange={e => {setStrategy(e.target.value); setDate(undefined)}}>
+          <option value="ALL">All strategies</option>
+          {[...new Set(days.map(d=>d.strategy_id))].map(id=>id && <option key={id} value={id}>{names[id] || id}</option>)}
+        </select>
+        <select className={control} aria-label="Symbol" value={symbol} onChange={e=>{setSymbol(e.target.value); setDate(undefined)}}>
+          <option value="ALL">All symbols</option>
+          {[...new Set(days.map(d=>d.symbol))].map(id=>id && <option key={id}>{id}</option>)}
+        </select>
+        <select className={control} aria-label="Report period" value={monthly ? month : "ALL"} onChange={e=>{
+          setMonthly(e.target.value !== "ALL")
+          if(e.target.value !== "ALL"){setMonth(e.target.value); setDate(undefined)}
+        }}>
+          <option value="ALL">All history</option>
+          {[...new Set([month,...days.map(d=>d.date.slice(0,7))])].sort().reverse().map(key=><option key={key}>{key}</option>)}
+        </select>
+        {(strategy!=="ALL" || symbol!=="ALL" || monthly || mode!=="COMBINED") &&
+          <button className={control} onClick={()=>{setStrategy("ALL");setSymbol("ALL");setMonthly(false);setMode("COMBINED");jump(today)}}>Reset</button>}
+        <button className={control} aria-label="Refresh" onClick={()=>setRefresh(r=>r+1)}><RefreshCw size={15}/></button>
+      </div>
+    </header>
+    {status && <p role="status" className="text-sm">{status}</p>}
+    <section className="overflow-hidden rounded-xl border bg-card">
+      <div className="grid grid-cols-2 divide-x">
+        {["LIVE","PAPER"].map(key=>{
+          const r = summarize(report.filter(d=>d.mode===key))
+          return <div key={key} className="px-4 py-3">
+            <div className="flex items-center gap-2 text-sm font-medium"><span className={"size-2 rounded-full "+(key==="LIVE"?"bg-rose-500":"bg-sky-500")}/>{key==="LIVE"?"Live":"Paper"} P&amp;L</div>
+            <div className={"my-1 text-lg font-semibold sm:text-2xl "+tone(r.net)}>{r.trades ? money(r.net) : "—"}</div>
+            <div className="text-xs text-muted-foreground">{r.trades} trades {r.trades>0 && "· "+r.winRate+"% win rate"}</div>
+          </div>
+        })}
+      </div>
+      {!days.length && !status && <p className="border-t px-4 py-3 text-sm text-muted-foreground">No closed trades yet. Results will appear after the first trade closes.</p>}
+    </section>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="grid grid-cols-3 gap-1 rounded-md border bg-muted/80 p-0.5 text-xs font-semibold">
+        {["Combined","Paper","Live"].map(k=><button key={k} aria-pressed={mode===k.toUpperCase()}
+          className="flex items-center justify-center gap-1 rounded px-2 py-2 aria-pressed:bg-background aria-pressed:shadow-sm"
+          onClick={()=>{setMode(k.toUpperCase()); setDate(undefined)}}>
+          <span className={"size-2 rounded-full "+(k==="Combined"?"bg-violet-500":k==="Paper"?"bg-sky-400":"bg-rose-500")}/>
+          {k} ({summarize(current.filter(d=>k==="Combined" || k.toUpperCase()===d.mode)).trades})
+        </button>)}
+      </div>
+      <span className="text-xs text-muted-foreground">Broker MTM today {mtm == null ? "—" : money(mtm)}</span>
+    </div>
+    <section className="rounded-xl border bg-card text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5">
+        <h2 className="flex items-center gap-2 font-bold uppercase tracking-wider"><CalendarDays className="size-4 text-emerald-500"/>P&amp;L calendar</h2>
+        <span>{total.trades} trades · {total.winRate}% wins</span>
+        <div className="flex items-center gap-1">
+          <button className={control} aria-label="Previous month" disabled={month<=first} onClick={()=>shift(-1)}><ChevronLeft size={14}/></button>
+          <input className={control} type="month" aria-label="Jump to month" min={first} max={today} value={month}
+            onChange={e=>{if(e.target.value>=first && e.target.value<=today) jump(e.target.value)}}/>
+          <button className={control} aria-label="Next month" disabled={month>=today} onClick={()=>shift(1)}><ChevronRight size={14}/></button>
+          {month!==today && <button className="text-sky-500" onClick={()=>jump(today)}>This month</button>}
+        </div>
+      </div>
+      <div className={"grid items-start gap-3 p-2 sm:p-3 "+(expanded && date ? "grid-cols-1":"grid-cols-1 md:grid-cols-[minmax(290px,35%)_minmax(0,1fr)]")}>
+        {!(expanded && date) && <div className="flex flex-col gap-4 overflow-x-auto rounded-xl border bg-muted/20 px-2 py-4 md:sticky md:top-16">
+          <div className="flex flex-wrap items-center justify-between gap-1 px-1">
+            <div><h3 className="text-sm font-semibold">{label}</h3>
+              <span className="text-muted-foreground">{modeName} · {total.trades} trades</span>
+            </div>
+            <strong className={"text-xl font-mono tracking-tight "+tone(total.net)}>{money(total.net)}</strong>
+          </div>
+          <div className="grid grid-cols-[repeat(5,minmax(0,1fr))_minmax(76px,1.85fr)] items-center gap-1 text-center xl:gap-2">
+            {["Mon","Tue","Wed","Thu","Fri","Σ P&L"].map(k=>
+              <span key={k} className="pb-1 text-[11px] font-medium text-muted-foreground">{k}</span>)}
+            {weeks.map((week,i)=>{
+              const sum=summarize(calendar.filter(d=>week.includes(d.date)))
+              return <div key={i} className="contents">
+                {week.map((key,j)=>{
+                  if(!key) return <span key={j}/>
+                  const r=stats(key)
+                  const title=key+": "+(r.trades ? modeName+" "+money(r.net)+" ("+r.trades+"T)" : "No "+modeName+" trades")
+                  return <button key={key} title={title} aria-label={title}
+                    onMouseEnter={()=>setHover(key)} onMouseLeave={()=>setHover("")}
+                    onClick={()=>selectDay(date===key?"":key)}
+                    className={"h-10 xl:h-12 rounded-lg text-sm font-semibold border transition-transform hover:scale-110 "+heat(r.net,r.trades)+(date===key?" ring-2 ring-sky-400 ring-offset-1 scale-110":"")}>{Number(key.slice(-2))}</button>
+                })}
+                <div title={"Week "+week.filter(Boolean).join(" ").slice(0,10)+": "+money(sum.net)+" · "+sum.trades+" trades · "+sum.wins+" wins"}
+                  className={"flex h-10 xl:h-12 items-center justify-center rounded-lg border whitespace-nowrap text-sm xl:text-base tracking-tight font-bold "+tone(sum.net)+(sum.net>0?" bg-emerald-500/15":sum.net<0?" bg-rose-500/15":" bg-muted/40")}>
+                  {sum.trades ? compactPnl(sum.net) : "—"}
                 </div>
-              )
+              </div>
             })}
           </div>
-        )
-      })()}
-
-      {/* 4 COMPACT KPI CARDS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Card>
-          <CardHeader className="pb-1 pt-3 px-4">
-            <CardTitle className={cn("text-[11px] uppercase tracking-wider", modeTab === "real" ? "text-emerald-500" : "text-sky-400")}>
-              {modeTab === "real" ? "Real Account Balance" : "Paper Growing Capital"}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pb-3 px-4">
-            <div className="text-xl font-black font-mono text-foreground">
-              ₹{Math.round(curCap).toLocaleString("en-IN")}
-            </div>
-            <div className={cn("text-[11px] font-mono font-bold", totPnl >= 0 ? "text-emerald-500" : "text-rose-500")}>
-              {totPnl >= 0 ? "+" : "-"}₹{Math.abs(Math.round(totPnl)).toLocaleString("en-IN")} ({retPct}%)
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-1 pt-3 px-4">
-            <CardTitle className="text-[11px] uppercase tracking-wider text-muted-foreground">Broker MTM Today</CardTitle>
-          </CardHeader>
-          <CardContent className="pb-3 px-4">
-            <div className={cn("text-xl font-black font-mono", (state?.mtm_pnl ?? 0) >= 0 ? "text-emerald-500" : "text-rose-500")}>
-              {(state?.mtm_pnl ?? 0) >= 0 ? "+" : "-"}₹{Math.abs(Math.round(state?.mtm_pnl ?? 0)).toLocaleString("en-IN")}
-            </div>
-            <div className="text-[11px] font-mono text-muted-foreground">Start: ₹{Math.round(startCap).toLocaleString("en-IN")}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-1 pt-3 px-4">
-            <CardTitle className="text-[11px] uppercase tracking-wider text-muted-foreground">Win / Loss Days</CardTitle>
-          </CardHeader>
-          <CardContent className="pb-3 px-4">
-            <div className="text-xl font-black font-mono text-foreground">
-              {winDays}W / {lossDays}L
-            </div>
-            <div className="text-[11px] font-mono text-muted-foreground">
-              {activeCurve.length} tracked day(s)
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-1 pt-3 px-4">
-            <CardTitle className="text-[11px] uppercase tracking-wider text-muted-foreground">Trades / Orders</CardTitle>
-          </CardHeader>
-          <CardContent className="pb-3 px-4">
-            <div className="text-xl font-black font-mono">{trades.length} / {orders.length}</div>
-            <div className="text-[11px] font-mono text-muted-foreground">
-              NIFTY: {niftyAll.length} · SENSEX: {sensexAll.length}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* GIT-STYLE P&L CALENDAR HEATMAP */}
-      <Card>
-        <CardHeader className="py-2.5 px-4 border-b border-border/60">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-              <CalendarDays className="size-4 text-emerald-500" />
-              P&amp;L Calendar
-              {selectedDay && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedDay(null)}
-                  className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 hover:bg-sky-500/25"
-                >
-                  {selectedDay} <X className="size-3" />
-                </button>
-              )}
-            </CardTitle>
-            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] font-bold">
-              {(["ALL", "NIFTY", "SENSEX"] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setCalFilter(f)}
-                  className={cn(
-                    "px-2.5 py-0.5 rounded-md transition-colors",
-                    calFilter === f ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="p-4 space-y-3">
-          <div className="overflow-x-auto">
-            <div className="inline-block min-w-max">
-              {/* Month Labels */}
-              <div className="flex items-center pl-8 mb-1 text-[10px] font-mono text-muted-foreground relative h-4">
-                {monthLabels.map((m) => (
-                  <span
-                    key={`${m.col}-${m.label}`}
-                    style={{ left: `${32 + m.col * 20}px` }}
-                    className="absolute"
-                  >
-                    {m.label}
-                  </span>
-                ))}
-              </div>
-              <div className="flex items-start gap-1.5">
-                {/* Day of week labels */}
-                <div className="flex flex-col gap-1 text-[10px] font-mono text-muted-foreground pr-1 pt-0.5 w-7">
-                  <span className="h-4 leading-4">Mon</span>
-                  <span className="h-4 leading-4 opacity-0">Tue</span>
-                  <span className="h-4 leading-4">Wed</span>
-                  <span className="h-4 leading-4 opacity-0">Thu</span>
-                  <span className="h-4 leading-4">Fri</span>
-                </div>
-                {/* Weeks columns */}
-                <div className="flex gap-1">
-                  {weeks.map((col, wIdx) => (
-                    <div key={wIdx} className="flex flex-col gap-1">
-                      {col.map((dateStr) => {
-                        const rec = dailyByDate.get(dateStr)
-                        const isSel = selectedDay === dateStr
-                        const tip = rec
-                          ? `${dateStr}: Total ${rec.all >= 0 ? "+" : "-"}₹${Math.abs(Math.round(rec.all))} (NIFTY ${rec.nifty >= 0 ? "+" : "-"}₹${Math.abs(Math.round(rec.nifty))}, SENSEX ${rec.sensex >= 0 ? "+" : "-"}₹${Math.abs(Math.round(rec.sensex))})`
-                          : `${dateStr}: No trades`
-                        return (
-                          <button
-                            key={dateStr}
-                            type="button"
-                            title={tip}
-                            onMouseEnter={() => setHoveredDay(dateStr)}
-                            onMouseLeave={() => setHoveredDay(null)}
-                            onClick={() => setSelectedDay((prev) => (prev === dateStr ? null : dateStr))}
-                            className={cn(
-                              "size-4 rounded-[3px] border transition-transform hover:scale-110",
-                              cellClass(dateStr),
-                              isSel && "ring-2 ring-sky-400 ring-offset-1 ring-offset-background",
-                            )}
-                          />
-                        )
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono pt-1 border-t border-border/40">
-            <div className="text-muted-foreground">
-              {inspectDay ? (
-                inspectRec ? (
-                  <span>
-                    <strong className="text-foreground">{inspectDay}</strong> ·{" "}
-                    <span className={inspectRec.nifty >= 0 ? "text-emerald-500" : "text-rose-500"}>
-                      NIFTY {inspectRec.nifty >= 0 ? "+" : "-"}₹{Math.abs(Math.round(inspectRec.nifty)).toLocaleString("en-IN")} ({inspectRec.niftyCount}T)
-                    </span>{" "}
-                    ·{" "}
-                    <span className={inspectRec.sensex >= 0 ? "text-emerald-500" : "text-rose-500"}>
-                      SENSEX {inspectRec.sensex >= 0 ? "+" : "-"}₹{Math.abs(Math.round(inspectRec.sensex)).toLocaleString("en-IN")} ({inspectRec.sensexCount}T)
-                    </span>{" "}
-                    ·{" "}
-                    <strong className={inspectRec.all >= 0 ? "text-emerald-500" : "text-rose-500"}>
-                      Total {inspectRec.all >= 0 ? "+" : "-"}₹{Math.abs(Math.round(inspectRec.all)).toLocaleString("en-IN")}
-                    </strong>
-                  </span>
-                ) : (
-                  <span><strong className="text-foreground">{inspectDay}</strong> · No trades recorded</span>
-                )
-              ) : (
-                <span>Hover or click any day square to inspect &amp; filter NIFTY / SENSEX trades</span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <span>Loss</span>
-              <span className="size-3 rounded-[2px] bg-rose-500 inline-block" />
-              <span className="size-3 rounded-[2px] bg-rose-500/45 inline-block" />
-              <span className="size-3 rounded-[2px] bg-muted/40 border border-border/50 inline-block" />
-              <span className="size-3 rounded-[2px] bg-emerald-500/45 inline-block" />
-              <span className="size-3 rounded-[2px] bg-emerald-500 inline-block" />
-              <span>Profit</span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* SEPARATE NIFTY & SENSEX TRADE PANELS (LIVE-PAGE STYLE) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {renderTradePanel("NIFTY", "bg-sky-400", visibleNifty)}
-        {renderTradePanel("SENSEX", "bg-amber-400", visibleSensex)}
-      </div>
-
-      {/* COMPACT PAPER COMPARISON SUMMARY */}
-      <Card>
-        <CardHeader className="py-2 px-4 border-b border-border/60">
-          <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5">
-              <TrendingUp className="size-3.5 text-sky-400" />
-              Paper Strike Comparison (NIFTY ±100 · SENSEX ±300)
+          <div className="flex flex-wrap items-center justify-between gap-1 border-t pt-1.5 font-mono text-[11px] text-muted-foreground">
+            <span>{inspect ? <><b>{inspect}</b> · {modeName} · {info.trades ? <><b className={tone(info.net)}>{money(info.net)}</b> · {info.trades}T · {info.wins}W</> : "No trades"}</> :
+              total.trades ? "Hover a day to inspect "+modeName+" P&L" : "No "+modeName+" trades in "+label}</span>
+            <span className="flex items-center gap-1 text-[9px]">Loss
+              {["bg-rose-500","bg-rose-500/45","bg-muted","bg-emerald-500/45","bg-emerald-500"].map(c=><span key={c} className={"size-2.5 rounded-sm "+c}/>)}Profit
             </span>
-            <span className="text-[10px] font-mono text-muted-foreground">
-              Mode: {(state?.env?.TRADING_MODE ?? "paper").toUpperCase()}
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-3 space-y-2.5">
-          {[
-            { title: "NIFTY", items: state?.paper_comparison?.nifty ?? [] },
-            { title: "SENSEX", items: state?.paper_comparison?.sensex ?? [] },
-          ].map((grp) => (
-            <div key={grp.title} className="space-y-1">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{grp.title}</div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {grp.items.map((item) => {
-                  const wr = item.trades > 0 ? Math.round((item.wins / item.trades) * 100) : 0
-                  return (
-                    <div key={item.variant} className="rounded-lg border border-border/60 bg-muted/20 p-2 font-mono">
-                      <div className="text-[10px] font-bold text-muted-foreground">{item.variant}</div>
-                      <div className={cn("text-sm font-black", item.total_pnl_rs >= 0 ? "text-emerald-500" : "text-rose-500")}>
-                        {item.total_pnl_rs >= 0 ? "+" : "-"}₹{Math.abs(Math.round(item.total_pnl_rs)).toLocaleString("en-IN")}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">
-                        {item.trades}T · {wr}% · {item.total_pts >= 0 ? "+" : ""}{item.total_pts.toFixed(1)}p
-                      </div>
-                    </div>
-                  )
-                })}
+          </div>
+        </div>}
+        <aside id="day-trades-panel" className="min-w-0 overflow-hidden rounded-xl border">
+          {!date ? <div className="flex min-h-64 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+            <CalendarDays className="size-6"/>Select a day to review trades
+          </div> : <>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 p-3">
+              <div>
+                <h3 className="text-base font-semibold">{new Date(date+"T00:00:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</h3>
+                <div className="mt-1 text-muted-foreground">{modeName} · {selected.trades} trades · {selected.wins} wins</div>
+              </div>
+              <div className="flex items-center gap-1">
+                <strong className={"mr-2 text-xl font-mono tracking-tight "+tone(selected.net)}>{money(selected.net)}</strong>
+                <button className={nav} disabled={!prev} aria-label="Previous trading day" onClick={()=>prev && selectDay(prev)}><ChevronLeft size={16}/></button>
+                <button className={nav} disabled={!next} aria-label="Next trading day" onClick={()=>next && selectDay(next)}><ChevronRight size={16}/></button>
+                <button className={nav} title={expanded?"Show calendar":"Expand trades"} aria-label={expanded?"Show calendar":"Expand trades"} onClick={()=>setExpanded(!expanded)}>{expanded?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>
+                <button className={nav} aria-label="Clear selected date" onClick={()=>selectDay("")}><X size={16}/></button>
               </div>
             </div>
-          ))}
-        </CardContent>
-      </Card>
-    </div>
-  )
+            {detailStatus && <p className="p-5 text-sm text-muted-foreground">{detailStatus}</p>}
+            <div key={[date,mode,strategy,symbol].join(":")} role="region" aria-label="Daily trades" tabIndex={0}
+              className={"space-y-2 overflow-y-auto overscroll-contain bg-muted/15 p-2 focus-visible:outline-sky-500 "+
+                (expanded ? "max-h-[72dvh]" : "max-h-[clamp(280px,52dvh,460px)]")}>
+              {trades.map((t,i)=>
+              <ClosedTradeCard key={i} ledger trade={{...t, entry:t.entry_time, exit:t.exit_time}}
+                setupLabel={names[t.strategy_id] || t.strategy_id}
+                isCall={["LONG","BUY","CALL","CE"].includes(t.side)}
+                amount={money(t.pnl_rupees)} isProfitable={t.pnl_rupees>=0} pts={t.pnl_points}
+                buyPx={t.entry_price} sellPx={t.exit_price}
+              />)}</div>
+          </>}
+        </aside>
+      </div>
+    </section>
+  </div>
 }
