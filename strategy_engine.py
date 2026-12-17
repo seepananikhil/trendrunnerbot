@@ -300,7 +300,6 @@ class TrendRunnerPaperEngine:
         on_entry_fn: Optional[Callable[[dict], None]] = None,
         on_exit_fn: Optional[Callable[[dict, dict], None]] = None,
         live_trading: bool = False,
-        track_paper_variants: bool = False,
         **kwargs,
     ) -> None:
         self.entry_gate_fn = entry_gate_fn
@@ -309,7 +308,6 @@ class TrendRunnerPaperEngine:
         self.on_entry_fn = on_entry_fn
         self.on_exit_fn = on_exit_fn
         self.live_trading = live_trading
-        self.track_paper_variants = bool(track_paper_variants)
         # Set True only by the live execution loop (main.py) so replay/backtest
         # runs never pollute the per-strategy Paper/Live performance ledger.
         self.record_ledger = False
@@ -694,18 +692,6 @@ class TrendRunnerPaperEngine:
                     opt_entry_px = None
                     opt_exit_px = None
 
-                paper_variants = self._finalize_paper_variants(
-                    pos=pos,
-                    entry_px=entry_px,
-                    exit_px=exit_px,
-                    pnl_pts=pnl_pts,
-                    futures_pnl_rs=futures_pnl_rs,
-                    total_lots=total_lots,
-                    primary_strike=strike,
-                    primary_exit_px=opt_exit_px,
-                    exit_time=t_str,
-                )
-
                 diff_rs = round(futures_pnl_rs - (opt_pnl_rs if opt_pnl_rs is not None else futures_pnl_rs), 2)
 
                 trade_result = {
@@ -738,7 +724,6 @@ class TrendRunnerPaperEngine:
                     "pyramided": pos.get("pyramided", False),
                     "total_lots": total_lots,
                     "weighted_pnl_points": round(weighted_pnl_pts, 2),
-                    "paper_variants": paper_variants,
                 }
 
                 self.last_trade_sig = sig
@@ -1041,17 +1026,6 @@ class TrendRunnerPaperEngine:
                 "is_a_plus": bool(is_a_plus),
                 "pyramided": False,
                 "pyramid_entry_px": None,
-                "paper_variants": self._snapshot_paper_variants(
-                    entry_px=entry_px,
-                    sig=sig,
-                    opt_type=opt_type,
-                    primary_strike=strike,
-                    primary_symbol=opt_symbol,
-                    primary_entry_px=opt_entry_px,
-                    is_replay=is_replay_bar,
-                    bar_day=str(day_str or self.current_day_str),
-                    bar_time=t_str,
-                ),
             }
             if stage_name == "SLOW_VIX_PUT":
                 self.slow_vix_put_done = True
@@ -1151,216 +1125,6 @@ class TrendRunnerPaperEngine:
                     writer.writeheader()
                 writer.writerow(row_dict)
 
-    def _paper_variant_specs(self) -> tuple[tuple[str, int, Optional[str]], ...]:
-        offset = 300 if self.symbol == "SENSEX" else 100
-        return (
-            ("ATM", 0, None),
-            ("MONTH ATM", 0, "MONTHLY"),
-            (f"OTM -{offset}", -offset, None),
-            (f"OTM +{offset}", offset, None),
-        )
-
-    def _calc_variant_strike(self, spot_px: float, sig: str, otm_offset: int) -> int:
-        step_val = 100.0 if self.symbol == "SENSEX" else 50.0
-        raw = (spot_px + otm_offset) if sig == "LONG" else (spot_px - otm_offset)
-        return int(round(raw / step_val) * step_val)
-
-    def _fetch_variant_quote(self, strike: int, opt_type: str, is_exit: bool = False, expiry_mode: Optional[str] = None) -> tuple[str, float]:
-        try:
-            from option_pricing import get_live_option_ltp
-            q = get_live_option_ltp(self.symbol, strike, opt_type, expiry_mode=expiry_mode)
-            if q and q.get("ltp"):
-                px_key = "bid" if is_exit else "ask"
-                px = float(q.get(px_key) or q.get("ltp") or 0.0)
-                return str(q.get("symbol") or ""), px
-        except Exception:
-            pass
-        return "", 0.0
-
-    def _snapshot_paper_variants(
-        self,
-        entry_px: float,
-        sig: str,
-        opt_type: str,
-        primary_strike: int,
-        primary_symbol: str,
-        primary_entry_px: float,
-        is_replay: bool = False,
-        bar_day: str = "",
-        bar_time: str = "",
-    ) -> dict:
-        if not self.track_paper_variants:
-            return {}
-        variants: dict = {}
-        for label, otm_offset, v_exp_mode in self._paper_variant_specs():
-            strike = self._calc_variant_strike(entry_px, sig, otm_offset)
-            if is_replay:
-                if v_exp_mode is None and strike == primary_strike and primary_entry_px > 0.0:
-                    sym, px = primary_symbol, float(primary_entry_px)
-                elif bar_day and bar_time:
-                    try:
-                        from option_pricing import get_historical_option_price
-                        sym, px = get_historical_option_price(self.symbol, strike, opt_type, bar_day, bar_time, expiry_mode=v_exp_mode)
-                        if not sym:
-                            sym = f"{self.symbol} {strike} {opt_type} ({label})"
-                    except Exception:
-                        sym, px = f"{self.symbol} {strike} {opt_type} ({label})", 0.0
-                else:
-                    sym, px = f"{self.symbol} {strike} {opt_type} ({label})", 0.0
-            elif v_exp_mode is None and strike == primary_strike and primary_entry_px > 0.0:
-                sym, px = primary_symbol, float(primary_entry_px)
-            else:
-                sym, px = self._fetch_variant_quote(strike, opt_type, is_exit=False, expiry_mode=v_exp_mode)
-                if not sym:
-                    sym = f"{self.symbol} {strike} {opt_type} ({label})"
-            variants[label] = {
-                "variant": label,
-                "strike": strike,
-                "opt_type": opt_type,
-                "option_symbol": sym,
-                "entry_price": round(px, 2) if px > 0 else None,
-            }
-        variants["FUT"] = {
-            "variant": "FUT",
-            "strike": 0,
-            "opt_type": "FUT",
-            "option_symbol": f"{self.symbol} FUT",
-            "entry_price": round(entry_px, 2),
-        }
-        return variants
-
-    def _finalize_paper_variants(
-        self,
-        pos: dict,
-        entry_px: float,
-        exit_px: float,
-        pnl_pts: float,
-        futures_pnl_rs: float,
-        total_lots: int,
-        primary_strike: int,
-        primary_exit_px: Optional[float],
-        exit_time: str = "",
-    ) -> list[dict]:
-        snap = pos.get("paper_variants") or {}
-        if not self.track_paper_variants or not snap:
-            return []
-        qty = total_lots * self.lot_size
-        results: list[dict] = []
-        is_replay_pos = bool(pos.get("is_replay_entry"))
-        for label, _, v_exp_mode in self._paper_variant_specs():
-            info = snap.get(label) or {}
-            strike = int(info.get("strike") or 0)
-            opt_type = info.get("opt_type") or pos.get("opt_type", "CE")
-            in_px = info.get("entry_price")
-            out_px = None
-            sym = info.get("option_symbol") or ""
-            if strike > 0:
-                if is_replay_pos and exit_time:
-                    try:
-                        from option_pricing import get_historical_option_price
-                        q_sym, q_px = get_historical_option_price(
-                            self.symbol, strike, opt_type, str(self.current_day_str), str(exit_time), expiry_mode=v_exp_mode
-                        )
-                        if q_px > 0:
-                            out_px = q_px
-                        if q_sym and (not sym or "(" in sym):
-                            sym = q_sym
-                    except Exception:
-                        pass
-                elif (not is_replay_pos) and in_px and float(in_px) > 0:
-                        if v_exp_mode is None and strike == primary_strike and primary_exit_px and primary_exit_px > 0:
-                            out_px = float(primary_exit_px)
-                        else:
-                            q_sym, q_px = self._fetch_variant_quote(strike, opt_type, is_exit=True, expiry_mode=v_exp_mode)
-                            if q_px > 0:
-                                out_px = q_px
-                            if q_sym and (not sym or "(" in sym):
-                                sym = q_sym
-            if in_px and out_px and in_px > 0 and out_px > 0:
-                v_pts = round(out_px - float(in_px), 2)
-                v_rs = round(v_pts * qty, 2)
-            else:
-                v_pts = None
-                v_rs = None
-            results.append({
-                "variant": label,
-                "option_symbol": sym,
-                "entry_price": round(float(in_px), 2) if in_px else "",
-                "exit_price": round(float(out_px), 2) if out_px else "",
-                "pnl_points": v_pts if v_pts is not None else "",
-                "pnl_rupees": v_rs if v_rs is not None else "",
-            })
-        results.append({
-            "variant": "FUT",
-            "option_symbol": f"{self.symbol} FUT",
-            "entry_price": round(entry_px, 2),
-            "exit_price": round(exit_px, 2),
-            "pnl_points": round(pnl_pts, 2),
-            "pnl_rupees": round(futures_pnl_rs, 2),
-        })
-        return results
-
-    def _log_paper_variants(self, res: dict) -> None:
-        variants = res.get("paper_variants") or []
-        if not variants:
-            return
-        cols = [
-            "date", "symbol", "trade_num", "stage", "side",
-            "entry_time", "exit_time", "exit_reason",
-            "spot_entry", "spot_exit", "spot_pnl_pts", "lots", "qty",
-            "variant", "option_symbol", "entry_price", "exit_price",
-            "pnl_points", "pnl_rupees",
-        ]
-        qty = int(res.get("total_lots", 1)) * self.lot_size
-        for fpath in (PERF_DIR / "paper_strike_comparison.csv", LIVE_DIR / "paper_strike_comparison.csv"):
-            fpath.parent.mkdir(parents=True, exist_ok=True)
-            exists = fpath.exists() and (fpath.stat().st_size > 0)
-            existing_df = None
-            if exists:
-                try:
-                    existing_df = pd.read_csv(fpath)
-                except Exception:
-                    existing_df = None
-            rows_to_write = []
-            for v in variants:
-                if existing_df is not None and not existing_df.empty:
-                    dup = existing_df[
-                        (existing_df["date"].astype(str) == str(res["date"]))
-                        & (existing_df["symbol"].astype(str) == str(self.symbol))
-                        & (existing_df["entry_time"].astype(str) == str(res["entry_time"]))
-                        & (existing_df["side"].astype(str) == str(res["side"]))
-                        & (existing_df["variant"].astype(str) == str(v["variant"]))
-                    ]
-                    if not dup.empty:
-                        continue
-                rows_to_write.append({
-                    "date": res["date"],
-                    "symbol": self.symbol,
-                    "trade_num": res.get("trade_num", 1),
-                    "stage": res.get("stage", ""),
-                    "side": res["side"],
-                    "entry_time": res["entry_time"],
-                    "exit_time": res["exit_time"],
-                    "exit_reason": res["exit_reason"],
-                    "spot_entry": res["entry_price"],
-                    "spot_exit": res["exit_price"],
-                    "spot_pnl_pts": res["pnl_points"],
-                    "lots": res.get("total_lots", 1),
-                    "qty": qty,
-                    "variant": v["variant"],
-                    "option_symbol": v["option_symbol"],
-                    "entry_price": v["entry_price"],
-                    "exit_price": v["exit_price"],
-                    "pnl_points": v["pnl_points"],
-                    "pnl_rupees": v["pnl_rupees"],
-                })
-            if rows_to_write:
-                with open(fpath, "a", newline="", encoding="utf-8") as f:
-                    writer = csv.DictWriter(f, fieldnames=cols)
-                    if not exists:
-                        writer.writeheader()
-                    writer.writerows(rows_to_write)
-
     def _print_exit(self, res: dict) -> None:
         pnl_sign = "+" if res["pnl_rupees"] > 0 else ""
         pyr_str = " (Base + 1 Pyramid Lot @ +70)" if res.get("pyramided") else " (Base only)"
@@ -1377,13 +1141,6 @@ class TrendRunnerPaperEngine:
             print(f"  Futures vs Option    : Difference Rs {res.get('diff_rupees', 0):+,.2f}")
         print(f"  Lots Traded          : {res['total_lots']} Lot(s){pyr_str}  |  R:R: {res['rr']}R")
         print(f"  Peak Run             : +{res['max_fav']:.2f} pts  |  Trailing Stop: {res['final_sl']:.2f}")
-        if res.get("paper_variants"):
-            print("  Paper 4-Way Compare  :")
-            for pv in res["paper_variants"]:
-                if pv["pnl_rupees"] != "":
-                    print(f"    - {pv['variant']:8s}: {pv['option_symbol']} | {pv['entry_price']} -> {pv['exit_price']} | {pv['pnl_points']:+.2f} pts | Rs {pv['pnl_rupees']:+,.2f}")
-                else:
-                    print(f"    - {pv['variant']:8s}: {pv['option_symbol']} | quote unavailable")
         print("#" * 70 + "\n")
 
     def _log_trade(self, res: dict) -> None:
@@ -1453,7 +1210,6 @@ class TrendRunnerPaperEngine:
 
         # Automatically sync finalized trade to master backtests (only if not duplicate)
         if wrote_new_primary:
-            self._log_paper_variants(res)
             if getattr(self, "record_ledger", False):
                 try:
                     from trade_ledger import record_closed_trade

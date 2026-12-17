@@ -804,61 +804,6 @@ def _read_today_trades() -> list[dict]:
     return today_rows[-30:]
 
 
-def _read_paper_comparison() -> dict:
-    """Read 4-way paper strike comparison per index (NIFTY +-100, SENSEX +-300) and compute totals."""
-    candidates = [
-        ROOT / "data" / "performance" / "paper_strike_comparison.csv",
-        ROOT / "data" / "live" / "paper_strike_comparison.csv",
-    ]
-    rows: list[dict] = []
-    seen: set[tuple] = set()
-    for p in candidates:
-        if not p.exists():
-            continue
-        try:
-            with p.open("r", encoding="utf-8") as f:
-                for r in csv.DictReader(f):
-                    k = (r.get("date"), r.get("symbol"), r.get("entry_time"), r.get("side"), r.get("variant"))
-                    if k in seen:
-                        continue
-                    seen.add(k)
-                    rows.append(r)
-        except Exception:
-            pass
-
-    def _empty_bucket(labels: tuple[str, ...]) -> dict[str, dict]:
-        return {v: {"variant": v, "trades": 0, "wins": 0, "total_pnl_rs": 0.0, "total_pts": 0.0} for v in labels}
-
-    by_index: dict[str, dict[str, dict]] = {
-        "NIFTY": _empty_bucket(("ATM", "MONTH ATM", "OTM -100", "OTM +100", "FUT")),
-        "SENSEX": _empty_bucket(("ATM", "MONTH ATM", "OTM -300", "OTM +300", "FUT")),
-    }
-    for r in rows:
-        sym = str(r.get("symbol") or "").strip().upper()
-        v = str(r.get("variant") or "").strip()
-        bucket = by_index.get(sym)
-        if not bucket or v not in bucket:
-            continue
-        try:
-            pnl_rs = float(r.get("pnl_rupees") or 0.0) if str(r.get("pnl_rupees") or "").strip() != "" else None
-            pnl_pts = float(r.get("pnl_points") or 0.0) if str(r.get("pnl_points") or "").strip() != "" else None
-        except Exception:
-            pnl_rs, pnl_pts = None, None
-        if pnl_rs is not None:
-            bucket[v]["trades"] += 1
-            if pnl_rs > 0:
-                bucket[v]["wins"] += 1
-            bucket[v]["total_pnl_rs"] = round(bucket[v]["total_pnl_rs"] + pnl_rs, 2)
-        if pnl_pts is not None:
-            bucket[v]["total_pts"] = round(bucket[v]["total_pts"] + pnl_pts, 2)
-
-    return {
-        "rows": rows[-80:],
-        "nifty": list(by_index["NIFTY"].values()),
-        "sensex": list(by_index["SENSEX"].values()),
-    }
-
-
 def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[list[dict], list[dict]]:
     """Fetch today's Kotak Neo order_report and reconstruct FIFO round-trip closed trades."""
     client = get_kotak_client()
@@ -1648,7 +1593,6 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "portfolio": json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {},
                 "quotes": _get_latest_market_quotes(allow_rest=False),
                 "trades": merged_trades,
-                "paper_comparison": _read_paper_comparison(),
                 "api_orders": merged_orders,
                 "telemetry": _TELEMETRY_REF,
                 "dual_gate": {"armed": _DUAL_REF.get("armed", {}), "confirmed": _DUAL_REF.get("confirmed")},

@@ -130,7 +130,7 @@ def load_portfolio_config() -> dict:
             return json.loads(PORTFOLIO_CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception as exc:
             logger.warning(f"Failed to parse portfolio_config.json: {exc}")
-            return {"modes": {key: "paper" for key in ("trend_runner", "midpoint", "sensex_swing5", "nifty_5m_swing", "sensex_5m_swing")}}
+            return {"modes": {key: "paper" for key in ("trend_runner", "midpoint", "sensex_swing5")}}
     return {
         "trading_instruments": "BOTH",
         "cross_instrument_concurrency": "FIRST_TRIGGERED",
@@ -660,7 +660,6 @@ def strategy_runner_loop(symbol: str) -> None:
                     on_entry_fn=make_entry_handler(sym_upper, lot_size),
                     on_exit_fn=make_exit_handler(sym_upper, lot_size),
                     live_trading=strategy_is_live("trend_runner"),
-                    track_paper_variants=(not strategy_is_live("trend_runner")),
                 )
                 engine.record_ledger = True
                 engine.current_day_str = cur_day
@@ -677,7 +676,6 @@ def strategy_runner_loop(symbol: str) -> None:
             live_now = (engine.active_position.get("execution_live", engine.live_trading)
                         if engine.active_position is not None else strategy_is_live("trend_runner"))
             engine.live_trading = live_now
-            engine.track_paper_variants = not live_now
             engine.record_ledger = True
             engine.notify_telegram = _is_execution_allowed_for_symbol(sym_upper)
 
@@ -968,40 +966,6 @@ def main() -> None:
         daemon=True,
         name="strategy-sensex-swing5",
     ).start()
-
-    from swing5m_runner import run_5m_swing_loop
-    for s5_id, s5_sym, s5_lot, s5_step, s5_sl, s5_tgt, s5_arm, s5_gap, s5_body in (
-        ("nifty_5m_swing", "NIFTY", 65, 50, 20.0, 65.0, 20.0, 6.0, 10.0),
-        ("sensex_5m_swing", "SENSEX", 20, 100, 60.0, 200.0, 65.0, 22.0, 30.0),
-    ):
-        threading.Thread(
-            target=run_5m_swing_loop,
-            kwargs={
-                "symbol": s5_sym,
-                "lot_size": s5_lot,
-                "strike_step": s5_step,
-                "sl_pts": s5_sl,
-                "tgt_pts": s5_tgt,
-                "trail_arm": s5_arm,
-                "trail_gap": s5_gap,
-                "body_min": s5_body,
-                "max_trades": 1,
-                "live_dir": LIVE_DIR,
-                "stop_event": STOP_EVENT,
-                "stop_file": STOP_FILE,
-                "is_live_fn": (lambda sid=s5_id: strategy_is_live(sid)),
-                "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
-                "is_realtime_bar_fn": _is_realtime_bar,
-                "get_option_ltp_fn": get_live_option_ltp,
-                "place_order_fn": place_kotak_order,
-                "log_order_fn": log_live_order_event,
-                "notify_fn": notify_system,
-                "engines_dict": LIVE_ENGINES,
-                "is_enabled_fn": (lambda sid=s5_id: __import__("strategy_registry").is_strategy_enabled(sid, load_portfolio_config())),
-            },
-            daemon=True,
-            name=f"strategy-{s5_id.replace('_', '-')}",
-        ).start()
 
     while not STOP_EVENT.is_set():
         time.sleep(1)
