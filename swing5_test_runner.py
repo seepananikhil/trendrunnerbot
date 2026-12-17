@@ -89,8 +89,10 @@ def run_today_swing_test_loop(
                             notify_fn=notify_fn,
                             ex_time=now.strftime("%H:%M"),
                             ex_spot=float(live_spot),
-                            perf_dir=live_dir.parent / "performance",
+                            perf_dir=None,
                             cur_day=only_date,
+                            label="5-Bar Swing",
+                            tag="SWING5_TEST",
                         )
                         logger.info(f"[SWING5_TEST] [WS-TICK] Exit {ex_reason} @ {live_spot:.2f} ({pnl_pts:+.2f} pts)")
                         active_pos = None
@@ -142,6 +144,8 @@ def run_today_swing_test_loop(
                         live_on=is_live_fn(),
                         stop_file=stop_file,
                         engines_dict=engines_dict,
+                        label="5-Bar Swing",
+                        tag="SWING5_TEST",
                         is_risk_locked_fn=is_risk_locked_fn,
                         get_option_ltp_fn=get_option_ltp_fn,
                         place_order_fn=place_order_fn,

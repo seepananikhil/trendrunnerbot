@@ -170,6 +170,8 @@ def _execute_midpoint_exit(
     ex_spot: float = 0.0,
     perf_dir: Optional[Path] = None,
     cur_day: str = "",
+    label: str = "Midpoint",
+    tag: str = "MIDPOINT",
 ) -> None:
     """Place live SELL or paper exit notification for an active midpoint position."""
     kind = str(active_pos.get("kind") or "BOUNCE")
@@ -182,15 +184,15 @@ def _execute_midpoint_exit(
             en_px = float(active_pos.get("option_entry_price") or 0.0)
             real_rs = round((fill_px - en_px) * qty, 2) if (fill_px > 0 and en_px > 0) else None
             rs_txt = f" | Real P&L ₹{real_rs:+,.2f}" if real_rs is not None else ""
-            log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"MIDPOINT:{ex_reason}", "LIVE", pnl_rs=real_rs or 0.0, status="FILLED")
+            log_order_fn("SELL", opt_sym, qty, oid, fill_px, f"{tag}:{ex_reason}", "LIVE", pnl_rs=real_rs or 0.0, status="FILLED")
             notify_fn(
-                f"Midpoint {sym_u} EXIT ({kind}:{ex_reason})",
+                f"{label} {sym_u} EXIT ({kind}:{ex_reason})",
                 f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {pnl_pts:+.2f} pts{rs_txt}",
                 level="OK" if (real_rs >= 0 if real_rs is not None else pnl_pts >= 0) else "WARN",
             )
         except Exception as exc:
-            log_order_fn("SELL", opt_sym, qty, "", 0.0, f"MIDPOINT:{ex_reason}", "LIVE", status=f"ERR: {exc}")
-            notify_fn(f"Midpoint {sym_u} Exit Error", f"{opt_sym}: {exc}", level="ERROR")
+            log_order_fn("SELL", opt_sym, qty, "", 0.0, f"{tag}:{ex_reason}", "LIVE", status=f"ERR: {exc}")
+            notify_fn(f"{label} {sym_u} Exit Error", f"{opt_sym}: {exc}", level="ERROR")
     else:
         q_ex = get_option_ltp_fn(sym_u, active_pos["strike"], active_pos["opt_type"], bypass_cache=True)
         ex_ltp = float((q_ex or {}).get("ltp") or 0.0)
@@ -199,7 +201,7 @@ def _execute_midpoint_exit(
                 perf_dir, cur_day, sym_u, active_pos, ex_time, ex_spot, ex_ltp, ex_reason, pnl_pts, qty
             )
         notify_fn(
-            f"Midpoint {sym_u} [PAPER] EXIT ({kind}:{ex_reason})",
+            f"{label} {sym_u} [PAPER] EXIT ({kind}:{ex_reason})",
             f"{opt_sym} qty={qty} @ ₹{ex_ltp:.2f} | Spot {pnl_pts:+.2f} pts",
             level="OK" if pnl_pts >= 0 else "WARN",
         )
@@ -225,6 +227,8 @@ def _execute_midpoint_entry(
     place_order_fn: Callable[..., tuple[str, float]],
     log_order_fn: Callable[..., None],
     notify_fn: Callable[..., None],
+    label: str = "Midpoint",
+    tag: str = "MIDPOINT",
 ) -> Optional[dict]:
     """Resolve ATM option, place live BUY (if live_on), and return active_pos dict or None if skipped/blocked."""
     side_str = "CALL" if open_sig["sign"] == 1 else "PUT"
@@ -248,7 +252,7 @@ def _execute_midpoint_entry(
                 if wt and float(wt.get("ltp") or 0.0) > 0:
                     sig_ltp = float(wt["ltp"])
     except Exception as exc:
-        logger.warning(f"[MIDPOINT {sym_u}] resolve_option_symbol failed: {exc}")
+        logger.warning(f"[{tag} {sym_u}] resolve_option_symbol failed: {exc}")
     if not opt_sym or " " in opt_sym:
         q = get_option_ltp_fn(sym_u, strike, opt_type, bypass_cache=True)
         opt_sym = str((q or {}).get("symbol") or "")
@@ -269,27 +273,27 @@ def _execute_midpoint_entry(
             if fill_px > 0:
                 entry_fill_px = fill_px
             entry_ok = True
-            log_order_fn("BUY", opt_sym, qty, oid, fill_px, f"MIDPOINT:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
+            log_order_fn("BUY", opt_sym, qty, oid, fill_px, f"{tag}:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
             notify_fn(
-                f"Midpoint {sym_u} ENTRY {side_str} ({open_sig['kind']})",
+                f"{label} {sym_u} ENTRY {side_str} ({open_sig['kind']})",
                 f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
                 level="OK",
             )
         except Exception as exc:
-            log_order_fn("BUY", opt_sym, qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"ERR: {exc}")
-            notify_fn(f"Midpoint {sym_u} Entry Error", f"{opt_sym}: {exc}", level="ERROR")
+            log_order_fn("BUY", opt_sym, qty, "", sig_ltp, f"{tag}:{open_sig['kind']}", "LIVE", status=f"ERR: {exc}")
+            notify_fn(f"{label} {sym_u} Entry Error", f"{opt_sym}: {exc}", level="ERROR")
     elif live_on:
         why = "RISK_LOCKED" if is_risk_locked_fn() else ("STOP_FILE" if stop_file.exists() else f"CONTRACT_UNRESOLVED({sym_u} {strike} {opt_type})")
-        logger.error(f"[MIDPOINT {sym_u}] Live entry skipped: {why}")
-        log_order_fn("BUY", opt_sym or f"{sym_u} {strike} {opt_type}", qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"SKIPPED: {why}")
+        logger.error(f"[{tag} {sym_u}] Live entry skipped: {why}")
+        log_order_fn("BUY", opt_sym or f"{sym_u} {strike} {opt_type}", qty, "", sig_ltp, f"{tag}:{open_sig['kind']}", "LIVE", status=f"SKIPPED: {why}")
         notify_fn(
-            f"Midpoint {sym_u} Entry Blocked",
+            f"{label} {sym_u} Entry Blocked",
             f"{sym_u} {strike} {opt_type} ({open_sig['kind']}) blocked: {why}",
             level="ERROR",
         )
     else:
         notify_fn(
-            f"Midpoint {sym_u} [PAPER] ENTRY {side_str} ({open_sig['kind']})",
+            f"{label} {sym_u} [PAPER] ENTRY {side_str} ({open_sig['kind']})",
             f"{opt_sym or f'{sym_u} {strike} {opt_type}'} qty={qty} @ ₹{sig_ltp:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
             level="INFO",
         )
