@@ -41,16 +41,19 @@ NIFTY_LOT_SIZE = 65
 
 
 def df_to_closed_bars(df: pd.DataFrame) -> list[dict]:
-    """Convert live 1m DataFrame (all closed bars except the forming last bar) to midpoint bar dicts."""
-    if df is None or len(df) < 2:
+    """Convert live 1m DataFrame to midpoint bar dicts, keeping all already-closed bars."""
+    if df is None or df.empty:
         return []
-    closed = df.iloc[:-1]
+    cur_hm = datetime.now(IST).strftime("%H:%M")
     bars = []
-    ts_series = pd.to_datetime(closed["timestamp"])
-    for idx, row in closed.reset_index(drop=True).iterrows():
+    ts_series = pd.to_datetime(df["timestamp"])
+    for idx, row in df.reset_index(drop=True).iterrows():
         ts = ts_series.iloc[idx]
+        hm = ts.strftime("%H:%M")
+        if hm >= cur_hm:
+            continue
         bars.append({
-            "hm": ts.strftime("%H:%M"),
+            "hm": hm,
             "open": float(row["open"]),
             "high": float(row["high"]),
             "low": float(row["low"]),
