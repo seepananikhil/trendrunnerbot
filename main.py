@@ -944,6 +944,40 @@ def main() -> None:
         name="strategy-swing5-test",
     ).start()
 
+    from swing5m_runner import run_5m_swing_loop
+    for s5_id, s5_sym, s5_lot, s5_step, s5_sl, s5_tgt, s5_arm, s5_gap, s5_body in (
+        ("nifty_5m_swing", "NIFTY", 65, 50, 20.0, 65.0, 20.0, 6.0, 10.0),
+        ("sensex_5m_swing", "SENSEX", 20, 100, 60.0, 200.0, 65.0, 22.0, 30.0),
+    ):
+        threading.Thread(
+            target=run_5m_swing_loop,
+            kwargs={
+                "symbol": s5_sym,
+                "lot_size": s5_lot,
+                "strike_step": s5_step,
+                "sl_pts": s5_sl,
+                "tgt_pts": s5_tgt,
+                "trail_arm": s5_arm,
+                "trail_gap": s5_gap,
+                "body_min": s5_body,
+                "max_trades": 1,
+                "live_dir": LIVE_DIR,
+                "stop_event": STOP_EVENT,
+                "stop_file": STOP_FILE,
+                "is_live_fn": is_live_mode,
+                "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
+                "is_realtime_bar_fn": _is_realtime_bar,
+                "get_option_ltp_fn": get_live_option_ltp,
+                "place_order_fn": place_kotak_order,
+                "log_order_fn": log_live_order_event,
+                "notify_fn": notify_system,
+                "engines_dict": LIVE_ENGINES,
+                "is_enabled_fn": (lambda sid=s5_id: __import__("strategy_registry").is_strategy_enabled(sid, load_portfolio_config())),
+            },
+            daemon=True,
+            name=f"strategy-{s5_id.replace('_', '-')}",
+        ).start()
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 

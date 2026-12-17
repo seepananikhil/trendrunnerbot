@@ -35,6 +35,20 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "instruments": ["NIFTY"],
         "default_enabled": False,
     },
+    {
+        "id": "nifty_5m_swing",
+        "name": "NIFTY 5m 3-Bar Swing",
+        "description": "NIFTY 5m 3-Bar Swing CE+PE (SL 20 · TGT 65 · Trail 20/6 · Body >= 10 · Max 1/day)",
+        "instruments": ["NIFTY"],
+        "default_enabled": False,
+    },
+    {
+        "id": "sensex_5m_swing",
+        "name": "SENSEX 5m 3-Bar Swing",
+        "description": "SENSEX 5m 3-Bar Swing CE+PE (SL 60 · TGT 200 · Trail 65/22 · Body >= 30 · Max 1/day)",
+        "instruments": ["SENSEX"],
+        "default_enabled": False,
+    },
 ]
 
 
