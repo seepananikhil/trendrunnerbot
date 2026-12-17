@@ -205,6 +205,121 @@ def _execute_midpoint_exit(
         )
 
 
+def _execute_midpoint_entry(
+    *,
+    open_sig: dict,
+    cur_day: str,
+    tkey: tuple,
+    sym_u: str,
+    tel_key: str,
+    ex_seg: str,
+    strike_step: int,
+    scale: float,
+    qty: int,
+    product: str,
+    live_on: bool,
+    stop_file: Path,
+    engines_dict: dict,
+    is_risk_locked_fn: Callable[[], bool],
+    get_option_ltp_fn: Callable[..., dict],
+    place_order_fn: Callable[..., tuple[str, float]],
+    log_order_fn: Callable[..., None],
+    notify_fn: Callable[..., None],
+) -> Optional[dict]:
+    """Resolve ATM option, place live BUY (if live_on), and return active_pos dict or None if skipped/blocked."""
+    side_str = "CALL" if open_sig["sign"] == 1 else "PUT"
+    opt_type = "CE" if open_sig["sign"] == 1 else "PE"
+    strike = int(round(open_sig["entry"] / float(strike_step)) * strike_step)
+    from strategy_registry import resolve_non_conflicting_strike
+    strike = resolve_non_conflicting_strike(tel_key, sym_u, strike, opt_type, engines_dict)
+    opt_sym = ""
+    sig_ltp = 0.0
+    try:
+        from option_pricing import resolve_option_symbol
+        from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
+        info = resolve_option_symbol(sym_u, strike, opt_type)
+        if info and info.get("symbol"):
+            opt_sym = str(info["symbol"])
+            tok = str(info.get("token") or "")
+            seg = str(info.get("exchange_segment") or ex_seg)
+            if tok:
+                request_ws_scrip(seg, tok)
+                wt = get_ws_scrip_ltp(tok, seg)
+                if wt and float(wt.get("ltp") or 0.0) > 0:
+                    sig_ltp = float(wt["ltp"])
+    except Exception as exc:
+        logger.warning(f"[MIDPOINT {sym_u}] resolve_option_symbol failed: {exc}")
+    if not opt_sym or " " in opt_sym:
+        q = get_option_ltp_fn(sym_u, strike, opt_type, bypass_cache=True)
+        opt_sym = str((q or {}).get("symbol") or "")
+        sig_ltp = float((q or {}).get("ltp") or 0.0)
+
+    entry_fill_px = sig_ltp
+    entry_ok = not live_on
+    if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
+        try:
+            from risk_guardian import register_algo_symbol
+            register_algo_symbol(opt_sym, ttl_sec=60.0)
+        except Exception:
+            pass
+        try:
+            oid, fill_px = place_order_fn(
+                symbol=opt_sym, qty=qty, side=1, product=product, exchange_segment=ex_seg
+            )
+            if fill_px > 0:
+                entry_fill_px = fill_px
+            entry_ok = True
+            log_order_fn("BUY", opt_sym, qty, oid, fill_px, f"MIDPOINT:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
+            notify_fn(
+                f"Midpoint {sym_u} ENTRY {side_str} ({open_sig['kind']})",
+                f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
+                level="OK",
+            )
+        except Exception as exc:
+            log_order_fn("BUY", opt_sym, qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"ERR: {exc}")
+            notify_fn(f"Midpoint {sym_u} Entry Error", f"{opt_sym}: {exc}", level="ERROR")
+    elif live_on:
+        why = "RISK_LOCKED" if is_risk_locked_fn() else ("STOP_FILE" if stop_file.exists() else f"CONTRACT_UNRESOLVED({sym_u} {strike} {opt_type})")
+        logger.error(f"[MIDPOINT {sym_u}] Live entry skipped: {why}")
+        log_order_fn("BUY", opt_sym or f"{sym_u} {strike} {opt_type}", qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"SKIPPED: {why}")
+        notify_fn(
+            f"Midpoint {sym_u} Entry Blocked",
+            f"{sym_u} {strike} {opt_type} ({open_sig['kind']}) blocked: {why}",
+            level="ERROR",
+        )
+    else:
+        notify_fn(
+            f"Midpoint {sym_u} [PAPER] ENTRY {side_str} ({open_sig['kind']})",
+            f"{opt_sym or f'{sym_u} {strike} {opt_type}'} qty={qty} @ ₹{sig_ltp:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
+            level="INFO",
+        )
+    if not entry_ok:
+        return None
+    sl_pts, tgt_pts, trail_arm, trail_gap, floor_pts = _midpoint_exit_params(sym_u, open_sig["kind"], scale)
+    s_sign = int(open_sig["sign"])
+    s_entry = s_sign * float(open_sig["entry"])
+    return {
+        "tkey": tkey,
+        "sign": s_sign,
+        "side": side_str,
+        "kind": open_sig["kind"],
+        "strike": strike,
+        "opt_type": opt_type,
+        "option_symbol": opt_sym or f"{sym_u} {strike} {opt_type}",
+        "option_entry_price": entry_fill_px,
+        "entry_spot": open_sig["entry"],
+        "midpoint": open_sig["midpoint"],
+        "entry_time": open_sig["hm"],
+        "best_spot": s_entry,
+        "trailing": False,
+        "stop_level": s_entry - sl_pts,
+        "target_level": s_entry + tgt_pts,
+        "trail_arm": trail_arm,
+        "trail_gap": trail_gap,
+        "floor_pts": floor_pts,
+    }
+
+
 def run_midpoint_loop(
     live_dir: Path,
     stop_event: Any,
@@ -236,9 +351,10 @@ def run_midpoint_loop(
     last_mtime = 0.0
     last_bar_hm = ""
 
-    entered_keys: set[tuple[str, int]] = set()
-    exited_keys: set[tuple[str, int]] = set()
+    entered_keys: set[tuple] = set()
+    exited_keys: set[tuple] = set()
     active_pos: Optional[dict] = None
+    armed_pending: Optional[dict] = None
     trades_today = 0
 
     while not stop_event.is_set():
@@ -255,11 +371,55 @@ def run_midpoint_loop(
                 entered_keys.clear()
                 exited_keys.clear()
                 active_pos = None
+                armed_pending = None
                 trades_today = 0
 
             if not live_file.exists():
                 time.sleep(3)
                 continue
+
+            # 0a. Real-time WebSocket spot trigger for armed pullback entries (_arm_wait_pullback)
+            if active_pos is None and armed_pending is not None:
+                live_spot = _get_live_spot_ltp(sym_l, live_dir, cur_day)
+                if live_spot > 0:
+                    a_sign = int(armed_pending["sign"])
+                    target_px = float(armed_pending["entry"])
+                    touched = (live_spot <= target_px) if a_sign == 1 else (live_spot >= target_px)
+                    if touched:
+                        sig_idx = int(armed_pending.get("sig_index", armed_pending["index"]))
+                        arm_key = (cur_day, f"ARM_{sig_idx}")
+                        if arm_key not in entered_keys:
+                            entered_keys.add(arm_key)
+                            lots = max(1, int(os.getenv(lot_env, os.getenv("MIDPOINT_LOTS", os.getenv("TRADING_LOTS", "1"))) or 1))
+                            qty = lots * lot_size
+                            product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"
+                            trig_sig = {**armed_pending, "entry": round(live_spot, 2), "hm": datetime.now(IST).strftime("%H:%M")}
+                            pos = _execute_midpoint_entry(
+                                open_sig=trig_sig,
+                                cur_day=cur_day,
+                                tkey=arm_key,
+                                sym_u=sym_u,
+                                tel_key=tel_key,
+                                ex_seg=ex_seg,
+                                strike_step=strike_step,
+                                scale=scale,
+                                qty=qty,
+                                product=product,
+                                live_on=is_live_fn(),
+                                stop_file=stop_file,
+                                engines_dict=engines_dict,
+                                is_risk_locked_fn=is_risk_locked_fn,
+                                get_option_ltp_fn=get_option_ltp_fn,
+                                place_order_fn=place_order_fn,
+                                log_order_fn=log_order_fn,
+                                notify_fn=notify_fn,
+                            )
+                            if pos is not None:
+                                pos["armed_sig_index"] = sig_idx
+                                active_pos = pos
+                                trades_today += 1
+                                logger.info(f"[MIDPOINT {sym_u}] [WS-ARM] Entered {pos['side']} @ spot {live_spot:.2f} (target {target_px:.2f})")
+                        armed_pending = None
 
             # 0. Real-time WebSocket spot monitoring for active positions (exact-second SL / Trail / Target exit)
             if active_pos is not None:
@@ -357,8 +517,11 @@ def run_midpoint_loop(
             for sig, ex in state["closed"]:
                 tkey = (cur_day, int(sig["index"]))
                 ex_idx, ex_px, ex_reason = ex
-                if tkey in entered_keys and tkey not in exited_keys and active_pos is not None:
+                matched_armed = active_pos is not None and active_pos.get("armed_sig_index") is not None and tkey not in exited_keys
+                if (tkey in entered_keys or matched_armed) and tkey not in exited_keys and active_pos is not None:
                     exited_keys.add(tkey)
+                    if active_pos.get("tkey"):
+                        exited_keys.add(tuple(active_pos["tkey"]))
                     pnl_pts = round((ex_px - sig["entry"]) * sig["sign"], 2)
                     if is_realtime_bar_fn(bars[ex_idx]["hm"]):
                         _execute_midpoint_exit(
@@ -406,102 +569,43 @@ def run_midpoint_loop(
             open_sig = state["open"] if enabled else None
             if open_sig is not None:
                 tkey = (cur_day, int(open_sig["index"]))
-                if tkey not in entered_keys:
+                if active_pos is not None and active_pos.get("armed_sig_index") is not None:
+                    entered_keys.add(tkey)
+                    active_pos["tkey"] = tkey
+                elif tkey not in entered_keys and active_pos is None:
                     entered_keys.add(tkey)
                     if open_sig["index"] == len(bars) - 1 and is_realtime_bar_fn(open_sig["hm"]):
-                        side_str = "CALL" if open_sig["sign"] == 1 else "PUT"
-                        opt_type = "CE" if open_sig["sign"] == 1 else "PE"
-                        strike = int(round(open_sig["entry"] / float(strike_step)) * strike_step)
-                        from strategy_registry import resolve_non_conflicting_strike
-                        strike = resolve_non_conflicting_strike(tel_key, sym_u, strike, opt_type, engines_dict)
-                        opt_sym = ""
-                        sig_ltp = 0.0
-                        try:
-                            from option_pricing import resolve_option_symbol
-                            from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
-                            info = resolve_option_symbol(sym_u, strike, opt_type)
-                            if info and info.get("symbol"):
-                                opt_sym = str(info["symbol"])
-                                tok = str(info.get("token") or "")
-                                seg = str(info.get("exchange_segment") or ex_seg)
-                                if tok:
-                                    request_ws_scrip(seg, tok)
-                                    wt = get_ws_scrip_ltp(tok, seg)
-                                    if wt and float(wt.get("ltp") or 0.0) > 0:
-                                        sig_ltp = float(wt["ltp"])
-                        except Exception as exc:
-                            logger.warning(f"[MIDPOINT {sym_u}] resolve_option_symbol failed: {exc}")
-                        if not opt_sym or " " in opt_sym:
-                            q = get_option_ltp_fn(sym_u, strike, opt_type, bypass_cache=True)
-                            opt_sym = str((q or {}).get("symbol") or "")
-                            sig_ltp = float((q or {}).get("ltp") or 0.0)
-
-                        entry_fill_px = sig_ltp
-                        entry_ok = not live_on
-                        if live_on and not is_risk_locked_fn() and not stop_file.exists() and opt_sym and " " not in opt_sym:
-                            try:
-                                from risk_guardian import register_algo_symbol
-                                register_algo_symbol(opt_sym, ttl_sec=60.0)
-                            except Exception:
-                                pass
-                            try:
-                                oid, fill_px = place_order_fn(
-                                    symbol=opt_sym, qty=qty, side=1, product=product, exchange_segment=ex_seg
-                                )
-                                if fill_px > 0:
-                                    entry_fill_px = fill_px
-                                entry_ok = True
-                                log_order_fn("BUY", opt_sym, qty, oid, fill_px, f"MIDPOINT:{open_sig['kind']}", "LIVE", signal_price=sig_ltp, status="FILLED")
-                                notify_fn(
-                                    f"Midpoint {sym_u} ENTRY {side_str} ({open_sig['kind']})",
-                                    f"{opt_sym} qty={qty} @ ₹{fill_px:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
-                                    level="OK",
-                                )
-                            except Exception as exc:
-                                log_order_fn("BUY", opt_sym, qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"ERR: {exc}")
-                                notify_fn(f"Midpoint {sym_u} Entry Error", f"{opt_sym}: {exc}", level="ERROR")
-                        elif live_on:
-                            why = "RISK_LOCKED" if is_risk_locked_fn() else ("STOP_FILE" if stop_file.exists() else f"CONTRACT_UNRESOLVED({sym_u} {strike} {opt_type})")
-                            logger.error(f"[MIDPOINT {sym_u}] Live entry skipped: {why}")
-                            log_order_fn("BUY", opt_sym or f"{sym_u} {strike} {opt_type}", qty, "", sig_ltp, f"MIDPOINT:{open_sig['kind']}", "LIVE", status=f"SKIPPED: {why}")
-                            notify_fn(
-                                f"Midpoint {sym_u} Entry Blocked",
-                                f"{sym_u} {strike} {opt_type} ({open_sig['kind']}) blocked: {why}",
-                                level="ERROR",
-                            )
-                        else:
-                            notify_fn(
-                                f"Midpoint {sym_u} [PAPER] ENTRY {side_str} ({open_sig['kind']})",
-                                f"{opt_sym or f'{sym_u} {strike} {opt_type}'} qty={qty} @ ₹{sig_ltp:.2f} | Spot {open_sig['entry']:.2f} | Mid {open_sig['midpoint']:.2f}",
-                                level="INFO",
-                            )
-                        if entry_ok:
-                            sl_pts, tgt_pts, trail_arm, trail_gap, floor_pts = _midpoint_exit_params(sym_u, open_sig["kind"], scale)
-                            s_sign = int(open_sig["sign"])
-                            s_entry = s_sign * float(open_sig["entry"])
-                            active_pos = {
-                                "tkey": tkey,
-                                "sign": s_sign,
-                                "side": side_str,
-                                "kind": open_sig["kind"],
-                                "strike": strike,
-                                "opt_type": opt_type,
-                                "option_symbol": opt_sym or f"{sym_u} {strike} {opt_type}",
-                                "option_entry_price": entry_fill_px,
-                                "entry_spot": open_sig["entry"],
-                                "midpoint": open_sig["midpoint"],
-                                "entry_time": open_sig["hm"],
-                                "best_spot": s_entry,
-                                "trailing": False,
-                                "stop_level": s_entry - sl_pts,
-                                "target_level": s_entry + tgt_pts,
-                                "trail_arm": trail_arm,
-                                "trail_gap": trail_gap,
-                                "floor_pts": floor_pts,
-                            }
+                        pos = _execute_midpoint_entry(
+                            open_sig=open_sig,
+                            cur_day=cur_day,
+                            tkey=tkey,
+                            sym_u=sym_u,
+                            tel_key=tel_key,
+                            ex_seg=ex_seg,
+                            strike_step=strike_step,
+                            scale=scale,
+                            qty=qty,
+                            product=product,
+                            live_on=live_on,
+                            stop_file=stop_file,
+                            engines_dict=engines_dict,
+                            is_risk_locked_fn=is_risk_locked_fn,
+                            get_option_ltp_fn=get_option_ltp_fn,
+                            place_order_fn=place_order_fn,
+                            log_order_fn=log_order_fn,
+                            notify_fn=notify_fn,
+                        )
+                        if pos is not None:
+                            active_pos = pos
                             trades_today += 1
                     else:
                         logger.info(f"[MIDPOINT {sym_u}] Skipping historical replay open signal @ {open_sig['hm']} ({open_sig['kind']})")
+            armed_cand = state.get("armed") if (enabled and active_pos is None and open_sig is None) else None
+            if armed_cand is not None and is_realtime_bar_fn(latest_hm):
+                arm_key = (cur_day, f"ARM_{int(armed_cand.get('sig_index', armed_cand['index']))}")
+                armed_pending = None if arm_key in entered_keys else armed_cand
+            else:
+                armed_pending = None
 
             telemetry_dict[tel_key] = {
                 "status": "IN_POSITION" if active_pos else ("DISABLED" if not enabled else ("SCANNING" if latest_hm >= "09:17" else "BUILDING_OR")),

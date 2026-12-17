@@ -67,13 +67,16 @@ def midpoint_entry_signal(bars):
 
     if high - low >= 20:
         # Wick-retest entry: bar 3 must touch the midpoint zone (within 3pts) and
-        # CLOSE back beyond midpoint, without a heavy (>45%) adverse rejection wick.
-        t_spread = max(0.01, third["high"] - third["low"])
+        # CLOSE back beyond midpoint. The old green/red-close rule (close beyond
+        # own open) is intentionally dropped — a long lower wick through midpoint
+        # that closes back above it already shows buyers defending the level
+        # (Dec-7: 09:17 low -5.45 through mid, close +8.65 above -> entry).
+        # Far-entry guard lives in midpoint_day_trades (early BOUNCE dist cap).
         if second["close"] > opening_mid and third["low"] <= opening_mid + 3:
-            if third["close"] > opening_mid and (third["high"] - max(third["open"], third["close"])) / t_spread <= 0.45:
+            if third["close"] > opening_mid:
                 return entry_at(2, 1, opening_mid, "BOUNCE")
         elif second["close"] < opening_mid and third["high"] >= opening_mid - 3:
-            if third["close"] < opening_mid and (min(third["open"], third["close"]) - third["low"]) / t_spread <= 0.45:
+            if third["close"] < opening_mid:
                 return entry_at(2, -1, opening_mid, "BOUNCE")
 
     end, sign = None, None
@@ -123,27 +126,8 @@ def midpoint_entry_signal(bars):
         return None
     midpoint = (high + low) / 2
     mid = sign * midpoint
+    edge = high if sign == 1 else -low
     broke = False
-
-    def check_imp(idx, cand_sign):
-        b = bars[idx]
-        if b["hm"] > "09:35":
-            return None
-        cand_edge = high if cand_sign == 1 else -low
-        cand_far = b["high"] if cand_sign == 1 else -b["low"]
-        cand_near = b["low"] if cand_sign == 1 else -b["high"]
-        cand_open, cand_close = cand_sign * b["open"], cand_sign * b["close"]
-        cand_spread = max(0.01, cand_far - cand_near)
-        if cand_close <= max(cand_edge - IMP_BO_EDGE_TOL, cand_open):
-            return None
-        if width <= 70 and (cand_close - cand_open) / cand_spread >= 0.50 and (cand_far - cand_close) / cand_spread <= 0.15:
-            if buffer_confirmed(idx, cand_sign, midpoint):
-                return entry_at(idx, cand_sign, midpoint, "IMP_BO", end)
-        if width > 75 and (bars[0]["high"] - bars[0]["low"] > 75) and cand_close - cand_open >= 14.5 and (cand_far - cand_close) / cand_spread <= 0.10:
-            if buffer_confirmed(idx, cand_sign, midpoint):
-                return entry_at(idx, cand_sign, midpoint, "IMP_BO_GT70", end)
-        return None
-
     for i in range(start, len(bars)):
         bar, previous = bars[i], bars[i - 1]
         if bar["hm"] > "10:00":
@@ -153,14 +137,17 @@ def midpoint_entry_signal(bars):
         prev_near = previous["low"] if sign == 1 else -previous["high"]
         opening, close = sign * bar["open"], sign * bar["close"]
         spread = max(0.01, far - near)
-        if close > max(mid, opening) and (near <= mid + BOUNCE_TOUCH_TOL or mid - 10 <= prev_near <= mid + BOUNCE_TOUCH_TOL) and ((close - opening) / spread >= BOUNCE_MIN_BODY_RATIO) and ((far - max(opening, close)) / spread <= 0.45):
+        if close > max(mid, opening) and (near <= mid + BOUNCE_TOUCH_TOL or mid - 10 <= prev_near <= mid + BOUNCE_TOUCH_TOL) and ((close - opening) / spread >= BOUNCE_MIN_BODY_RATIO):
             if not buffer_confirmed(i, sign, midpoint):
                 return None  # late weak close inside buffer -> setup invalidated (Dec-10 case)
             return entry_at(i, sign, midpoint, "BOUNCE", end)
-        if not broke:
-            imp_sig = check_imp(i, sign)
-            if imp_sig:
-                return imp_sig
+        if not broke and bar["hm"] <= "09:35" and close > max(edge - IMP_BO_EDGE_TOL, opening):
+            if width <= 70 and (close - opening) / spread >= 0.50 and (far - close) / spread <= 0.15:
+                if buffer_confirmed(i, sign, midpoint):
+                    return entry_at(i, sign, midpoint, "IMP_BO", end)
+            if width > 75 and (bars[0]["high"] - bars[0]["low"] > 75) and close - opening >= 15 and (far - close) / spread <= 0.10:
+                if buffer_confirmed(i, sign, midpoint):
+                    return entry_at(i, sign, midpoint, "IMP_BO_GT70", end)
         if not broke and i <= start + 6 and close < min(mid - 6, opening):
             broke = True
             continue
@@ -169,10 +156,6 @@ def midpoint_entry_signal(bars):
                 if buffer_confirmed(i, -sign, midpoint):
                     return entry_at(i, -sign, midpoint, "BRK_RETEST_REV", end)
                 return None  # late reverse entry did not close beyond buffer -> invalidated
-        if broke:
-            imp_sig = check_imp(i, -sign)
-            if imp_sig:
-                return imp_sig
     return None
 
 
@@ -270,7 +253,7 @@ def _exit_index(bars, signal, sl_pts=30.0, target_pts=100.0):
     return i
 
 
-def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_tol=3, allow_imp=True, imp_max_hm="09:35", imp_only=False):
+def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_tol=3, allow_imp=True):
     """Next BOUNCE/IMP trigger in the already-fixed range for follow-up phases."""
     buf = midpoint_strategy.MIDPOINT_BUFFER_POINTS
     for i in range(start, len(bars)):
@@ -282,9 +265,7 @@ def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_t
         prev_near = prev["low"] if sign == 1 else -prev["high"]
         opening, close = sign * bar["open"], sign * bar["close"]
         smid = sign * midpoint
-        far_s = bar["high"] if sign == 1 else -bar["low"]
-        spread_s = max(0.01, far_s - near)
-        if not imp_only and close > max(smid, opening) and (near <= smid + touch_tol or smid - 10 <= prev_near <= smid + touch_tol) and ((far_s - max(opening, close)) / spread_s <= 0.45):
+        if close > max(smid, opening) and (near <= smid + touch_tol or smid - 10 <= prev_near <= smid + touch_tol):
             if bar["hm"] > "09:35" and not (sign * bar["close"] - sign * midpoint > buf):
                 return None
             return {"index": i, "sign": sign, "entry": bar["close"], "midpoint": midpoint,
@@ -293,7 +274,7 @@ def _scan_same_range(bars, start, sign, midpoint, range_high, range_low, touch_t
                     "range_fixed_at": bars[0]["hm"]}
         spread = max(0.01, bar["high"] - bar["low"])
         edge = range_high if sign == 1 else -range_low
-        if allow_imp and bar["hm"] <= imp_max_hm and close > max(edge, opening):
+        if allow_imp and bar["hm"] <= "09:35" and close > max(edge, opening):
             width = range_high - range_low
             if width <= 70 and (close - opening) / spread >= 0.50 and (edge - close) / spread <= 0.15:
                 if bar["hm"] > "09:35" and not (sign * bar["close"] - sign * midpoint > buf):
@@ -349,26 +330,12 @@ def _wide_range_delayed_signal(bars):
 
 
 def _immediate_flip_signal(bars, exit_index, sign, midpoint, range_high, range_low, kind):
-    """Opposite-side entry at the exit bar's close. If still on the wrong side
-    of midpoint with < 15 pts of room, delay until close crosses midpoint
-    (<= SL_FLIP_MAX_HM); after 09:35, require > MIDPOINT_BUFFER_POINTS."""
+    """Opposite-side entry at the exit bar's close, or None if the late buffer
+    guard (>09:35 must close beyond MIDPOINT_BUFFER_POINTS) rejects it."""
     bar = bars[exit_index]
     if bar["hm"] > SL_FLIP_MAX_HM:
         return None
     buf = midpoint_strategy.MIDPOINT_BUFFER_POINTS
-    if -sign * bar["close"] <= -sign * midpoint and abs(bar["close"] - midpoint) < 15.0:
-        for k in range(exit_index + 1, len(bars)):
-            bk = bars[k]
-            if bk["hm"] > SL_FLIP_MAX_HM:
-                return None
-            if (-sign * bk["close"] > -sign * midpoint) and (
-                bk["hm"] <= "09:35" or -sign * bk["close"] + sign * midpoint > buf
-            ):
-                return {"index": k, "sign": -sign, "entry": bk["close"], "midpoint": midpoint,
-                        "hm": bk["hm"], "kind": kind,
-                        "range_high": range_high, "range_low": range_low,
-                        "range_fixed_at": bars[0]["hm"]}
-        return None
     if bar["hm"] > "09:35" and not (-sign * bar["close"] + sign * midpoint > buf):
         return None
     return {"index": exit_index, "sign": -sign, "entry": bar["close"], "midpoint": midpoint,
@@ -395,6 +362,24 @@ def _arm_wait_pullback(bars, sig, max_dist=ARM_MAX_DIST, pull_offset=ARM_PULL_OF
         if invalid:
             return None
     return None
+
+
+def _pending_armed_info(bars, sig, max_dist=ARM_MAX_DIST, pull_offset=ARM_PULL_OFFSET, wait_bars=ARM_WAIT_BARS):
+    """Return armed pullback metadata if sig is waiting for a pullback within wait_bars."""
+    if sig is None or sig["kind"] in ("IMP_BO", "IMP_BO_GT70", "SL_FLIP"):
+        return None
+    if abs(sig["entry"] - sig["midpoint"]) <= max(max_dist, 0.22 * (sig["range_high"] - sig["range_low"])):
+        return None
+    sign, mid = sig["sign"], sig["midpoint"]
+    for k in range(sig["index"] + 1, min(len(bars), sig["index"] + 1 + wait_bars)):
+        b = bars[k]
+        invalid = (b["close"] < mid - 12) if sign == 1 else (b["close"] > mid + 12)
+        if invalid:
+            return None
+    if len(bars) - 1 >= sig["index"] + wait_bars:
+        return None
+    target_px = mid + sign * pull_offset
+    return {**sig, "entry": target_px, "sig_index": sig["index"]}
 
 
 def _scale_bars(bars, scale: float):
@@ -461,19 +446,20 @@ def midpoint_day_state(
     closed = []
     open_sig = None
 
-    sig = midpoint_entry_signal(work) or _wide_range_delayed_signal(work)
+    sig_raw = midpoint_entry_signal(work) or _wide_range_delayed_signal(work)
+    if not sig_raw:
+        return {"closed": closed, "open": None, "armed": None}
+    if (sig_raw["range_high"] - sig_raw["range_low"]) <= MIN_RANGE_WIDTH:
+        return {"closed": closed, "open": None, "armed": None}
+    if sig_raw["kind"] == "BOUNCE" and sig_raw["index"] <= 3 and abs(sig_raw["entry"] - sig_raw["midpoint"]) > 30:
+        return {"closed": closed, "open": None, "armed": None}
+    sig = _arm_wait_pullback(work, sig_raw)
     if not sig:
-        return {"closed": closed, "open": None}
-    if (sig["range_high"] - sig["range_low"]) <= MIN_RANGE_WIDTH:
-        return {"closed": closed, "open": None}
-    if sig["kind"] == "BOUNCE" and sig["index"] <= 3 and abs(sig["entry"] - sig["midpoint"]) > 30:
-        return {"closed": closed, "open": None}
-    sig = _arm_wait_pullback(work, sig)
-    if not sig:
-        return {"closed": closed, "open": None}
+        armed_sig = _pending_armed_info(work, sig_raw)
+        return {"closed": closed, "open": None, "armed": _unscale_sig(armed_sig, scale) if armed_sig else None}
     ex = midpoint_trade_exit(work, sig, sl_pts=s_sl, target_pts=s_tgt, trail_arm=s_arm, trail_gap=s_gap)
     if not ex:
-        return {"closed": closed, "open": _unscale_sig(sig, scale)}
+        return {"closed": closed, "open": _unscale_sig(sig, scale), "armed": None}
 
     closed.append(({**sig, "kind": sig["kind"]}, ex))
     if PHASE_MODE == "first_only":
@@ -505,10 +491,8 @@ def midpoint_day_state(
             else:
                 s2 = c_opp or c_same
             if not s2:
-                s2 = _scan_same_range(work, st_idx, -psign, mid, range_high, range_low, allow_imp=True, imp_max_hm="09:45", imp_only=True)
-            if not s2:
                 break
-            s2 = {**s2, "kind": "MWS_IMP_OPP" if s2["kind"] in ("IMP_BO", "IMP_BO_GT70") else "MWS_COOL"}
+            s2 = {**s2, "kind": "MWS_COOL"}
         elif preason != "TRAIL_STOP":
             break
         else:
@@ -544,6 +528,7 @@ def midpoint_day_state(
     return {
         "closed": [(_unscale_sig(s, scale), _unscale_exit(e, scale)) for s, e in closed],
         "open": _unscale_sig(open_sig, scale),
+        "armed": None,
     }
 
 
