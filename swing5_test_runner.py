@@ -35,20 +35,19 @@ def run_today_swing_test_loop(
     log_order_fn: Callable[..., None],
     notify_fn: Callable[..., None],
     engines_dict: dict,
-    only_date: str = "2026-12-17",
+    is_enabled_fn: Optional[Callable[[], bool]] = None,
     sl_pts: float = 15.0,
     tgt_pts: float = 40.0,
     trail_arm: float = 15.0,
     trail_gap: float = 4.0,
 ) -> None:
-    """One-day live verification loop: 1m 5-bar Swing-High Long (SL 15 / Trail 15-4 / TGT 40) on NIFTY."""
-    if datetime.now(IST).strftime("%Y-%m-%d") != only_date:
-        return
+    """Live verification loop: 1m 5-bar Swing-High Long (SL 15 / Trail 15-4 / TGT 40) on NIFTY."""
     logger.info(
-        f"[SWING5_TEST] Started for {only_date} only "
+        f"[SWING5_TEST] Loop ready "
         f"(NIFTY 1m 5-bar Swing-High Long, SL={sl_pts}, Trail={trail_arm}/{trail_gap}, TGT={tgt_pts})."
     )
-    live_file = live_dir / f"nifty_1min_{only_date}.csv"
+    cur_day = datetime.now(IST).strftime("%Y-%m-%d")
+    live_file = live_dir / f"nifty_1min_{cur_day}.csv"
     last_mtime = 0.0
     last_bar_hm = ""
     active_pos: Optional[dict] = None
@@ -57,10 +56,20 @@ def run_today_swing_test_loop(
     while not stop_event.is_set():
         try:
             now = datetime.now(IST)
-            if now.strftime("%Y-%m-%d") != only_date or now.strftime("%H:%M") >= "15:15":
-                break
+            today_d = now.strftime("%Y-%m-%d")
+            if today_d != cur_day:
+                cur_day = today_d
+                live_file = live_dir / f"nifty_1min_{cur_day}.csv"
+                last_mtime = 0.0
+                last_bar_hm = ""
+                entered_hms.clear()
+                active_pos = None
+            enabled = True if is_enabled_fn is None else bool(is_enabled_fn())
+            if not enabled and active_pos is None:
+                time.sleep(2.0)
+                continue
             if active_pos is not None:
-                live_spot = _get_live_spot_ltp("nifty", live_dir, only_date)
+                live_spot = _get_live_spot_ltp("nifty", live_dir, cur_day)
                 if live_spot > 0:
                     en = float(active_pos["entry_spot"])
                     stop_lvl = float(active_pos.get("sw_stop", en - sl_pts))
@@ -90,7 +99,7 @@ def run_today_swing_test_loop(
                             ex_time=now.strftime("%H:%M"),
                             ex_spot=float(live_spot),
                             perf_dir=None,
-                            cur_day=only_date,
+                            cur_day=cur_day,
                             label="5-Bar Swing",
                             tag="SWING5_TEST",
                         )
@@ -117,7 +126,7 @@ def run_today_swing_test_loop(
                 time.sleep(0.25)
                 continue
             last_bar_hm = latest_hm
-            if active_pos is None and latest_hm not in entered_hms and is_realtime_bar_fn(latest_hm):
+            if enabled and active_pos is None and now.strftime("%H:%M") < "15:15" and latest_hm not in entered_hms and is_realtime_bar_fn(latest_hm):
                 prev5_hi = max(b["high"] for b in bars[-6:-1])
                 prev6_hi = max(b["high"] for b in bars[-7:-2])
                 if bars[-1]["close"] > prev5_hi and bars[-2]["close"] <= prev6_hi:
@@ -132,8 +141,8 @@ def run_today_swing_test_loop(
                     }
                     pos = _execute_midpoint_entry(
                         open_sig=sig,
-                        cur_day=only_date,
-                        tkey=(only_date, f"SW5_{latest_hm}"),
+                        cur_day=cur_day,
+                        tkey=(cur_day, f"SW5_{latest_hm}"),
                         sym_u="NIFTY",
                         tel_key="swing5_test",
                         ex_seg="nse_fo",

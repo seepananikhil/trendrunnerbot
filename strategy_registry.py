@@ -28,6 +28,13 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "instruments": ["NIFTY", "SENSEX"],
         "default_enabled": True,
     },
+    {
+        "id": "swing5_test",
+        "name": "5-Bar Swing (Test)",
+        "description": "NIFTY 1m 5-bar Swing-High Long scalper (execution test)",
+        "instruments": ["NIFTY"],
+        "default_enabled": False,
+    },
 ]
 
 
