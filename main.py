@@ -924,7 +924,7 @@ def main() -> None:
         ).start()
 
     if datetime.now(IST).strftime("%Y-%m-%d") == "2026-12-17":
-        from midpoint_runner import run_today_swing_test_loop
+        from swing5_test_runner import run_today_swing_test_loop
         threading.Thread(
             target=run_today_swing_test_loop,
             kwargs={
