@@ -923,6 +923,27 @@ def main() -> None:
             name=mp_name,
         ).start()
 
+    if datetime.now(IST).strftime("%Y-%m-%d") == "2026-12-17":
+        from midpoint_runner import run_today_swing_test_loop
+        threading.Thread(
+            target=run_today_swing_test_loop,
+            kwargs={
+                "live_dir": LIVE_DIR,
+                "stop_event": STOP_EVENT,
+                "stop_file": STOP_FILE,
+                "is_live_fn": is_live_mode,
+                "is_risk_locked_fn": is_risk_locked,
+                "is_realtime_bar_fn": _is_realtime_bar,
+                "get_option_ltp_fn": get_live_option_ltp,
+                "place_order_fn": place_kotak_order,
+                "log_order_fn": log_live_order_event,
+                "notify_fn": notify_system,
+                "engines_dict": LIVE_ENGINES,
+            },
+            daemon=True,
+            name="strategy-swing5-test",
+        ).start()
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 
