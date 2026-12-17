@@ -82,7 +82,8 @@ from strategy_engine import TrendRunnerPaperEngine, compute_indicators, get_vix_
 from telegram_bot import start_telegram_bot
 from telegram_notifier import dispatch_daily_eod_report, notify_system
 from web_panel import start_web_panel
-from midpoint_runner import run_midpoint_loop
+from midpoint_runner import NIFTY_LOT_SIZE, SENSEX_LOT_SIZE, run_midpoint_loop
+from swing5_test_runner import run_sensex_swing5_loop
 
 STOP_EVENT = threading.Event()
 LIVE_ENGINES: Dict[str, Any] = {}
@@ -563,7 +564,7 @@ def strategy_runner_loop(symbol: str) -> None:
     """Run autonomous 1-min bar evaluation loop for NIFTY or SENSEX."""
     sym_upper = symbol.upper()
     sym_lower = symbol.lower()
-    lot_size = 20 if sym_upper == "SENSEX" else 65
+    lot_size = SENSEX_LOT_SIZE if sym_upper == "SENSEX" else NIFTY_LOT_SIZE
     settings_key = "sensex_settings" if sym_upper == "SENSEX" else "nifty_settings"
     trailing_key = "sensex_trailing_mode" if sym_upper == "SENSEX" else "nifty_trailing_mode"
 
@@ -918,8 +919,8 @@ def main() -> None:
         return inst in ("BOTH", "SENSEX", "SENSEX_ONLY", "PARALLEL_FIRST_TRIGGERED")
 
     for mp_sym, mp_scale, mp_lot, mp_step, mp_name in (
-        ("NIFTY", 1.0, 65, 50, "strategy-midpoint"),
-        ("SENSEX", 3.0, 20, 100, "strategy-midpoint-sensex"),
+        ("NIFTY", 1.0, NIFTY_LOT_SIZE, 50, "strategy-midpoint"),
+        ("SENSEX", 3.0, SENSEX_LOT_SIZE, 100, "strategy-midpoint-sensex"),
     ):
         threading.Thread(
             target=run_midpoint_loop,
@@ -946,7 +947,6 @@ def main() -> None:
             name=mp_name,
         ).start()
 
-    from swing5_test_runner import run_sensex_swing5_loop
     threading.Thread(
         target=run_sensex_swing5_loop,
         kwargs={

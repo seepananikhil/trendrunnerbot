@@ -39,6 +39,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 logger = logging.getLogger("engine.midpoint")
 
 NIFTY_LOT_SIZE = 65
+SENSEX_LOT_SIZE = 20
 
 
 def df_to_closed_bars(df: pd.DataFrame) -> list[dict]:
