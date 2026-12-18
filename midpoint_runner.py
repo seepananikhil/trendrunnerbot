@@ -48,19 +48,23 @@ def df_to_closed_bars(df: pd.DataFrame) -> list[dict]:
         return []
     cur_hm = datetime.now(IST).strftime("%H:%M")
     bars = []
-    ts_series = pd.to_datetime(df["timestamp"])
+    # errors="coerce": a row half-written by the candle writer (e.g. timestamp "0")
+    # must not abort the whole poll — drop it and keep every valid closed bar.
+    ts_series = pd.to_datetime(df["timestamp"], errors="coerce")
     for idx, row in df.reset_index(drop=True).iterrows():
         ts = ts_series.iloc[idx]
+        if pd.isna(ts):
+            continue
+        try:
+            o, h, l, c = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
+        except (TypeError, ValueError):
+            continue
+        if not (pd.notna(o) and pd.notna(h) and pd.notna(l) and pd.notna(c)):
+            continue
         hm = ts.strftime("%H:%M")
         if hm >= cur_hm:
             continue
-        bars.append({
-            "hm": hm,
-            "open": float(row["open"]),
-            "high": float(row["high"]),
-            "low": float(row["low"]),
-            "close": float(row["close"]),
-        })
+        bars.append({"hm": hm, "open": o, "high": h, "low": l, "close": c})
     return bars
 
 

@@ -8,6 +8,7 @@ import { StatusProvider } from "@/lib/status"
 import { AuthProvider, AuthGate } from "@/lib/auth"
 import { ManualTradingPage } from "@/pages/manual"
 
+const LogsPage = lazy(() => import("@/pages/logs"))
 const LivePage = lazy(() => import("@/pages/live").then(m => ({ default: m.LivePage })))
 const PaperPage = lazy(() => import("@/pages/paper").then(m => ({ default: m.PaperPage })))
 const SettingsPage = lazy(() => import("@/pages/settings").then(m => ({ default: m.SettingsPage })))
@@ -27,8 +28,8 @@ export function App() {
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
       <TooltipProvider delay={300}>
         <AuthProvider>
-          <StatusProvider>
-            <BrowserRouter>
+          <BrowserRouter>
+            <StatusProvider>
               <Routes>
                 <Route path="/login" element={<Suspense fallback={<PageFallback />}><LoginPage /></Suspense>} />
                 <Route
@@ -39,6 +40,7 @@ export function App() {
                         <Suspense fallback={<PageFallback />}>
                           <Routes>
                             <Route path="/" element={<Navigate to="/live" replace />} />
+                            <Route path="/logs" element={<LogsPage />} />
                             <Route path="/live" element={<LivePage />} />
                             <Route path="/scalp" element={<ManualTradingPage />} />
                             <Route path="/performance" element={<PaperPage />} />
@@ -53,9 +55,9 @@ export function App() {
                   }
                 />
               </Routes>
-            </BrowserRouter>
+            </StatusProvider>
             <Toaster position="bottom-right" richColors closeButton />
-          </StatusProvider>
+          </BrowserRouter>
         </AuthProvider>
       </TooltipProvider>
     </ThemeProvider>

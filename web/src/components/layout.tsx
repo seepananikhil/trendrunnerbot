@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react"
 import { NavLink, useLocation } from "react-router-dom"
 import { useTheme } from "next-themes"
-import { Activity, FileText, FlaskConical, Moon, Settings, Sun, Zap } from "lucide-react"
+import { Activity, Terminal, FileText, FlaskConical, Moon, Settings, Sun, Zap } from "lucide-react"
 import { useStatus } from "@/lib/status"
 import { cn } from "@/lib/utils"
 
@@ -24,7 +24,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     cn(
-      "px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all",
+      "px-1.5 md:px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all",
       isActive
         ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shadow-2xs"
         : "text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-transparent"
@@ -38,14 +38,14 @@ export function Layout({ children }: { children: ReactNode }) {
           isScalp ? "hidden md:flex" : "flex"
         )}
       >
-        <div className="flex items-center gap-2 sm:gap-4">
-          <NavLink to="/live" className="flex items-center gap-2 font-black tracking-tight text-sm">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+          <NavLink to="/live" className="hidden md:flex items-center gap-2 font-black tracking-tight text-sm">
             <span className="size-7 rounded-xl bg-gradient-to-br from-emerald-500/25 to-cyan-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shadow-xs">
               <Zap className="size-4" />
             </span>
             <span className="hidden sm:inline">{appTitle}</span>
           </NavLink>
-          <nav className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-full border border-border/50">
+          <nav className="flex items-center gap-1 overflow-x-auto bg-muted/40 p-0.5 rounded-full border border-border/50">
             <NavLink to="/live" className={linkCls}>
               <Activity className="size-3.5" />
               <span>Live</span>
@@ -57,6 +57,10 @@ export function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/performance" className={linkCls}>
               <FileText className="size-3.5" />
               <span>Performance</span>
+            </NavLink>
+            <NavLink to="/logs" className={linkCls}>
+              <Terminal className="size-3.5" />
+              <span>Logs</span>
             </NavLink>
             <NavLink to="/settings" className={linkCls}>
               <Settings className="size-3.5" />
@@ -72,7 +76,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              "text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border",
+              "hidden md:block text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border",
               kotakOk
                 ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
                 : "bg-amber-500/10 text-amber-500 border-amber-500/30"

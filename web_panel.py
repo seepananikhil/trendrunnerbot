@@ -666,13 +666,28 @@ def _read_today_api_orders() -> list[dict]:
     return rows[-30:]
 
 
+def _redact_logs(raw_lines: list[str]) -> list[str]:
+    import re
+    secret_re = re.compile(r"(token|mpin|totp|secret|password|authorization)\s*[:=]\s*\S+", re.IGNORECASE)
+    return [secret_re.sub(r"\1=***", ln) for ln in raw_lines]
+
+
 def _read_recent_logs(limit: int = 60) -> list[str]:
     log_file = ROOT / "logs" / "engine.log"
     if not log_file.exists():
         return []
     try:
-        lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
-        return lines[-limit:]
+        # Tail window scales with the requested line count (capped), so a larger
+        # ?lines= request doesn't silently come back short on a verbose log.
+        window = min(2 * 1024 * 1024, max(256 * 1024, int(limit) * 1024))
+        with log_file.open("rb") as stream:
+            end = stream.seek(0, os.SEEK_END)
+            start = max(0, end - window)
+            stream.seek(start)
+            tail = stream.read(end - start)
+        if start:
+            tail = tail.partition(b"\n")[2]
+        return tail.decode("utf-8", errors="replace").splitlines()[-limit:]
     except Exception:
         return []
 
@@ -1462,12 +1477,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 cc = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "public, max-age=3600"
                 self._send_bytes(200, ctype or "application/octet-stream", body, extra_headers={"Cache-Control": cc})
                 return
-            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/settings", "/playground", "/login") and (WEB_DIST / "index.html").is_file():
+            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/logs", "/settings", "/playground", "/login") and (WEB_DIST / "index.html").is_file():
                 body = (WEB_DIST / "index.html").read_bytes()
                 self._send_bytes(200, "text/html; charset=utf-8", body, extra_headers={"Cache-Control": "no-store"})
                 return
 
-        if parsed_path in ("/", "/scalp", "/performance", "/live", "/paper", "/settings", "/playground", "/login"):
+        if parsed_path in ("/", "/scalp", "/performance", "/logs", "/live", "/paper", "/settings", "/playground", "/login"):
             self._send_json(503, {"error": "React UI build missing (web/dist/index.html). Run npm run build in web/."})
             return
 
@@ -1497,8 +1512,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 if filt:
                     raw_lines = [ln for ln in raw_lines if filt in ln.lower()]
                 raw_lines = raw_lines[-limit:]
-                secret_re = re.compile(r"(token|mpin|totp|secret|password|authorization)\s*[:=]\s*\S+", re.IGNORECASE)
-                safe_lines = [secret_re.sub(r"\1=***", ln) for ln in raw_lines]
+                safe_lines = _redact_logs(raw_lines)
 
                 tok = kotak_token_status(auto_login=False)
                 from kotak_ws import get_ws_index_quotes, get_ws_status
@@ -1529,6 +1543,41 @@ class PanelHandler(BaseHTTPRequestHandler):
 
         if not self._is_authorized():
             self._send_json(401, {"ok": False, "locked": True, "error": "Kotak Neo PIN required"})
+            return
+
+        if parsed_path in ("/api/live-logs", "/api/execution-log", "/api/exececution-log"):
+            try:
+                stat = (ROOT / "logs" / "engine.log").stat()
+                version = f"{stat.st_ino}-{stat.st_mtime_ns}-{stat.st_size}"
+            except FileNotFoundError:
+                version = "empty"
+            qs = parse_qs(urlparse(self.path).query)
+            previous = qs.get("version", [""])[0]
+            try:
+                limit = max(10, min(1000, int((qs.get("lines") or ["400"])[0])))
+            except Exception:
+                limit = 400
+            filt = str((qs.get("filter") or [""])[0]).strip().lower()
+            level = str((qs.get("level") or [""])[0]).strip().upper()
+            # Version short-circuit only applies to an unfiltered tail poll.
+            if previous == version and not filt and not level:
+                self._send_json(200, {"ok": True, "version": version})
+                return
+            raw_lines = _read_recent_logs(limit=1000 if (filt or level) else limit)
+            if filt:
+                raw_lines = [ln for ln in raw_lines if filt in ln.lower()]
+            if level == "WARN+":
+                raw_lines = [ln for ln in raw_lines if any(f"[{lv}]" in ln for lv in ("WARNING", "ERROR", "CRITICAL"))]
+            elif level:
+                raw_lines = [ln for ln in raw_lines if f"[{level}]" in ln]
+            raw_lines = raw_lines[-limit:]
+            self._send_json(200, {
+                "ok": True,
+                "version": version,
+                "time_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
+                "count": len(raw_lines),
+                "lines": _redact_logs(raw_lines),
+            })
             return
 
         if parsed_path == "/api/state":
@@ -1669,6 +1718,7 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(200, {
                 "today": today_s,
                 "now": now_s,
+                "strategy_state": copy.deepcopy(_TELEMETRY_REF),
                 "market_open_day": is_market_hours(),
                 "mode": str(os.getenv("TRADING_MODE", "paper")).upper(),
                 "killed": STOP_FILE.exists(),

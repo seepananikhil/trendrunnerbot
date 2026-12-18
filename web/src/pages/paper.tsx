@@ -1,6 +1,7 @@
 import { ClosedTradeCard } from "@/components/closed-trade-card"
 import { useEffect, useState } from "react"
 import { Maximize2, Minimize2, CalendarDays, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react"
+import { useStatus } from "@/lib/status"
 import { getJSON } from "@/lib/api"
 import { compactPnl, summarize, type Daily } from "./strategy-report"
 
@@ -21,10 +22,12 @@ const monthKey = (d:Date) => d.getFullYear()+"-"+pad(d.getMonth()+1)
 export function PaperPage() {
   const [days,setDays] = useState<Daily[]>([])
   const [status,setStatus] = useState("Loading closed trades…")
-  const [mtm,setMtm] = useState<number>()
+  const { status: engine } = useStatus()
+  const mtm = engine?.kotak_mtm
+  const tradingDay = engine?.today ?? new Date().toLocaleDateString("sv-SE", {timeZone:"Asia/Kolkata"})
   const [strategy,setStrategy] = useState("ALL")
   const [symbol,setSymbol] = useState("ALL")
-  const [month,setMonth] = useState(() => monthKey(new Date()))
+  const [month,setMonth] = useState(() => tradingDay.slice(0,7))
   const [monthly,setMonthly] = useState(false)
   const [mode,setMode] = useState("COMBINED")
   const [picked,setDate] = useState<string | undefined>()
@@ -46,14 +49,10 @@ export function PaperPage() {
         if (active) setStatus("Ledger unavailable. Check your connection and refresh. Previous results may be stale.")
       }
     }
-    function update() {
-      void load()
-      getJSON<{mtm_pnl:number}>("/api/state",5000)
-        .then(s => {if (active) setMtm(s.mtm_pnl)})
-        .catch(() => {if (active) setMtm(undefined)})
-    }
-    update()
-    const timer = setInterval(update,10000)
+    void load()
+    const timer = setInterval(() => {
+      if (!document.hidden) void load()
+    },10000)
     return () => {active = false; clearInterval(timer)}
   },[refresh])
 
@@ -83,7 +82,7 @@ export function PaperPage() {
   const offset = (new Date(year,m-1,1).getDay()+6)%7
   const count = new Date(year,m,0).getDate()
   const [hover,setHover] = useState("")
-  const today = monthKey(new Date())
+  const today = tradingDay.slice(0,7)
   const first = days[0]?.date.slice(0,7) || today
   const jump = (key:string) => {setMonth(key); setDate(undefined); setHover("")}
   const shift = (step:number) => jump(monthKey(new Date(year,m-1+step,1)))
@@ -99,6 +98,8 @@ export function PaperPage() {
   const nav = "grid size-8 place-items-center rounded-md border bg-background disabled:opacity-40"
   const modeName = mode[0]+mode.slice(1).toLowerCase()
   const total = summarize(calendar)
+  const paperStats = summarize(report.filter(d=>d.mode==="PAPER"))
+  const liveStats = summarize(report.filter(d=>d.mode==="LIVE"))
   const stats = (key:string) => summarize(calendar.filter(d=>d.date===key))
   const inspect = hover || date
   const info = stats(inspect)
@@ -120,6 +121,12 @@ export function PaperPage() {
         <p className="text-xs text-muted-foreground">Closed trades · {monthly ? label : days.length ? "Since "+days[0].date : "All history"}</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        <button className={control} onClick={() => {
+          setStrategy("ALL")
+          setSymbol("ALL")
+          setMode("COMBINED")
+          selectDay(tradingDay)
+        }}>Today's trades ({summarize(days.filter(d => d.date === tradingDay)).trades})</button>
         <select className={control} aria-label="Strategy" value={strategy} onChange={e => {setStrategy(e.target.value); setDate(undefined)}}>
           <option value="ALL">All strategies</option>
           {[...new Set(days.map(d=>d.strategy_id))].map(id=>id && <option key={id} value={id}>{names[id] || id}</option>)}
@@ -140,6 +147,31 @@ export function PaperPage() {
         <button className={control} aria-label="Refresh" onClick={()=>setRefresh(r=>r+1)}><RefreshCw size={15}/></button>
       </div>
     </header>
+
+    {/* STATS CARDS */}
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 min-w-0">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">Paper Net P&L</div>
+        <div className={"my-1 text-lg font-semibold sm:text-2xl "+tone(paperStats.net)}>{paperStats.trades ? money(paperStats.net) : "—"}</div>
+        <div className="text-xs text-muted-foreground">{paperStats.trades} trades · {paperStats.winRate}% win</div>
+      </div>
+      <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 min-w-0">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">Live Net P&L</div>
+        <div className={"my-1 text-lg font-semibold sm:text-2xl "+tone(liveStats.net)}>{liveStats.trades ? money(liveStats.net) : "—"}</div>
+        <div className="text-xs text-muted-foreground">{liveStats.trades} trades · {liveStats.winRate}% win</div>
+      </div>
+      <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 min-w-0">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Broker MTM Today</div>
+        <div className={"my-1 text-lg font-semibold sm:text-2xl "+tone(mtm ?? 0)}>{mtm == null ? "—" : money(mtm)}</div>
+        <div className="text-xs text-muted-foreground">Kotak live account</div>
+      </div>
+      <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 min-w-0">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Ledger Trades</div>
+        <div className="my-1 text-lg font-semibold text-foreground">{paperStats.trades + liveStats.trades}</div>
+        <div className="text-xs text-muted-foreground">Closed-trade ledger</div>
+      </div>
+    </div>
+
     {status && <p role="status" className="text-sm">{status}</p>}
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="grid grid-cols-2 divide-x">
@@ -154,17 +186,7 @@ export function PaperPage() {
       </div>
       {!days.length && !status && <p className="border-t px-4 py-3 text-sm text-muted-foreground">No closed trades yet. Results will appear after the first trade closes.</p>}
     </section>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="grid grid-cols-3 gap-1 rounded-md border bg-muted/80 p-0.5 text-xs font-semibold">
-        {["Combined","Paper","Live"].map(k=><button key={k} aria-pressed={mode===k.toUpperCase()}
-          className="flex items-center justify-center gap-1 rounded px-2 py-2 aria-pressed:bg-background aria-pressed:shadow-sm"
-          onClick={()=>{setMode(k.toUpperCase()); setDate(undefined)}}>
-          <span className={"size-2 rounded-full "+(k==="Combined"?"bg-violet-500":k==="Paper"?"bg-sky-400":"bg-rose-500")}/>
-          {k} ({summarize(current.filter(d=>k==="Combined" || k.toUpperCase()===d.mode)).trades})
-        </button>)}
-      </div>
-      <span className="text-xs text-muted-foreground">Broker MTM today {mtm == null ? "—" : money(mtm)}</span>
-    </div>
+    {/* MODE TABS MOVED INSIDE CALENDAR CARD */}
     <section className="rounded-xl border bg-card text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5">
         <h2 className="flex items-center gap-2 font-bold uppercase tracking-wider"><CalendarDays className="size-4 text-emerald-500"/>P&amp;L calendar</h2>
@@ -176,6 +198,15 @@ export function PaperPage() {
           <button className={control} aria-label="Next month" disabled={month>=today} onClick={()=>shift(1)}><ChevronRight size={14}/></button>
           {month!==today && <button className="text-sky-500" onClick={()=>jump(today)}>This month</button>}
         </div>
+      </div>
+      {/* MODE TABS INSIDE CALENDAR */}
+      <div className="grid grid-cols-3 gap-1 rounded-md border bg-muted/80 p-0.5 text-xs font-semibold mx-2">
+        {["Combined","Paper","Live"].map(k=><button key={k} aria-pressed={mode===k.toUpperCase()}
+          className="flex items-center justify-center gap-1 rounded px-2 py-2 aria-pressed:bg-background aria-pressed:shadow-sm"
+          onClick={()=>{setMode(k.toUpperCase()); setDate(undefined)}}>
+          <span className={"size-2 rounded-full "+(k==="Combined"?"bg-violet-500":k==="Paper"?"bg-sky-400":"bg-rose-500")}/>
+          {k} ({summarize(current.filter(d=>k==="Combined" || k.toUpperCase()===d.mode)).trades})
+        </button>)}
       </div>
       <div className={"grid items-start gap-3 p-2 sm:p-3 "+(expanded && date ? "grid-cols-1":"grid-cols-1 md:grid-cols-[minmax(290px,35%)_minmax(0,1fr)]")}>
         {!(expanded && date) && <div className="flex flex-col gap-4 overflow-x-auto rounded-xl border bg-muted/20 px-2 py-4 md:sticky md:top-16">

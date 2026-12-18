@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 export type Status = {
+  strategy_state?: Record<string, any>
+  kotak_mtm?: number
+  today?: string
   now: string
   token: {
     valid: boolean
