@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -91,6 +92,7 @@ class MarketDataStreamer:
         self.day = now_ist().strftime("%Y-%m-%d")
         self._auth_alerted = False
         self._idx_cur_bars: dict[str, dict] = {}
+        self._candle_write_lock = threading.Lock()
 
     def _record_index_1m_quote(self, sym_key: str, day: str, ts: datetime, ltp: float) -> None:
         """Build 1m OHLC bars from live ticks so strategy loops never stall on historical_data 429s."""
@@ -115,7 +117,7 @@ class MarketDataStreamer:
                 "open": ltp, "high": ltp, "low": ltp, "close": ltp, "volume": 0.0,
             }
             if rolled and prev_closed is not None:
-                self._merge_bars_to_csv(
+                self._merge_tick_bars(
                     LIVE_DIR / f"{sym_key}_1min_{day}.csv",
                     day,
                     [prev_closed, self._idx_cur_bars[sym_key]],
@@ -128,20 +130,28 @@ class MarketDataStreamer:
             cur["close"] = ltp
 
     def _merge_bars_to_csv(self, target_file: Path, day: str, new_rows: list[dict]) -> None:
-        try:
+        columns = ("timestamp", "open", "high", "low", "close", "volume")
+        clean_new = [{key: row[key] for key in columns} for row in new_rows]
+        with self._candle_write_lock:
             existing = []
-            if target_file.exists() and target_file.stat().st_size > 0:
+            try:
                 existing = pd.read_csv(target_file).to_dict("records")
-            clean_new = [
-                {k: r[k] for k in ("timestamp", "open", "high", "low", "close", "volume")}
-                for r in new_rows
-            ]
+            except (FileNotFoundError, pd.errors.EmptyDataError):
+                pass
             df = pd.DataFrame(existing + clean_new)
             df = df.drop_duplicates("timestamp", keep="last").sort_values("timestamp")
             df = ensure_continuous_1min_candles(df, day)
-            tmp_file = target_file.with_suffix(".csv.tmp")
-            df.to_csv(tmp_file, index=False)
-            os.replace(tmp_file, target_file)
+            with tempfile.NamedTemporaryFile(dir=target_file.parent, prefix=f"{target_file.name}.", suffix=".tmp", delete=False) as pending:
+                tmp_file = Path(pending.name)
+            try:
+                df.to_csv(tmp_file, index=False)
+                os.replace(tmp_file, target_file)
+            finally:
+                tmp_file.unlink(missing_ok=True)
+
+    def _merge_tick_bars(self, target_file: Path, day: str, new_rows: list[dict]) -> None:
+        try:
+            self._merge_bars_to_csv(target_file, day, new_rows)
         except Exception as exc:
             logger.debug(f"Live 1m bar merge error ({target_file.name}): {exc}")
 
@@ -171,18 +181,7 @@ class MarketDataStreamer:
                     })
 
             if rows:
-                existing = []
-                if target_file.exists() and target_file.stat().st_size > 0:
-                    try:
-                        existing = pd.read_csv(target_file).to_dict("records")
-                    except Exception:
-                        existing = []
-                df = pd.DataFrame(existing + rows)
-                df = df.drop_duplicates("timestamp", keep="last").sort_values("timestamp")
-                df = ensure_continuous_1min_candles(df, day)
-                tmp_file = target_file.with_suffix(".csv.tmp")
-                df.to_csv(tmp_file, index=False)
-                os.replace(tmp_file, target_file)
+                self._merge_bars_to_csv(target_file, day, rows)
                 return True
         except Exception as exc:
             if "429" in str(exc):

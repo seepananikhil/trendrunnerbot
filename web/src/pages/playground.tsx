@@ -148,8 +148,8 @@ export function PlaygroundPage() {
                 {result.action === "check" ? (
                   <>
                     <div>Spot {result.symbol}: <span className="text-emerald-400 font-bold">{result.spot}</span> (ATM {result.strike})</div>
-                    <div>CE: {result.ce?.symbol || "—"} @ ₹{result.ce?.ltp ?? 0}</div>
-                    <div>PE: {result.pe?.symbol || "—"} @ ₹{result.pe?.ltp ?? 0}</div>
+                    <div>CE: {result.ce ? `${result.ce.symbol} @ ₹${result.ce.ltp}` : "Quote unavailable"}</div>
+                    <div>PE: {result.pe ? `${result.pe.symbol} @ ₹${result.pe.ltp}` : "Quote unavailable"}</div>
                     <div className="text-zinc-400">WS: market={String(result.ws?.market_ws)} · order={String(result.ws?.order_ws)}</div>
                   </>
                 ) : (

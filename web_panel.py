@@ -2737,28 +2737,25 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
         strike = int(round(spot / float(step)) * step)
 
         if action == "check":
-            logger.info(f"[PLAYGROUND] Calling get_live_option_ltp for {sym} {strike} CE/PE")
+            logger.info(f"[PLAYGROUND] Checking option pair for {sym} {strike}")
             try:
-                ce_q = _run_with_timeout(get_live_option_ltp, sym, strike, "CE", bypass_cache=True, timeout_s=6.0)
+                ce_q, pe_q = _run_with_timeout(
+                    get_live_option_pair_ltp, sym, strike, allow_reconnect=False, timeout_s=6.0,
+                )
             except FuturesTimeout:
-                ce_q = None
-                logger.error(f"[PLAYGROUND] Timeout (6s) in get_live_option_ltp {sym} {strike} CE")
-            try:
-                pe_q = _run_with_timeout(get_live_option_ltp, sym, strike, "PE", bypass_cache=True, timeout_s=6.0)
-            except FuturesTimeout:
-                pe_q = None
-                logger.error(f"[PLAYGROUND] Timeout (6s) in get_live_option_ltp {sym} {strike} PE")
+                logger.warning(f"[PLAYGROUND] Kotak option pair timed out for {sym} {strike}")
+                return 504, {"ok": False, "error": f"Kotak quote check timed out for {sym} {strike} CE/PE."}
 
-            ce_q = ce_q or {"symbol": None, "ltp": 0.0}
-            pe_q = pe_q or {"symbol": None, "ltp": 0.0}
+            if not ce_q and not pe_q:
+                return 503, {"ok": False, "error": f"Kotak quotes unavailable for {sym} {strike} CE/PE."}
             return 200, {
                 "ok": True,
                 "action": "check",
                 "symbol": sym,
                 "spot": round(spot, 2),
                 "strike": strike,
-                "ce": {"symbol": ce_q.get("symbol"), "ltp": ce_q.get("ltp")},
-                "pe": {"symbol": pe_q.get("symbol"), "ltp": pe_q.get("ltp")},
+                "ce": {"symbol": ce_q.get("symbol"), "ltp": ce_q.get("ltp")} if ce_q else None,
+                "pe": {"symbol": pe_q.get("symbol"), "ltp": pe_q.get("ltp")} if pe_q else None,
                 "ws": get_ws_status(),
                 "ws_quotes": list(get_ws_index_quotes().keys()),
             }
@@ -2855,15 +2852,12 @@ def _handle_test_roundtrip(data: dict) -> tuple[int, dict]:
         try:
             q = _run_with_timeout(get_live_option_ltp, sym, strike, opt_type, bypass_cache=True, timeout_s=8.0)
         except FuturesTimeout:
-            q = None
             logger.error(f"[PLAYGROUND] Timeout (8s) in get_live_option_ltp {sym} {strike} {opt_type}")
+            return 504, {"ok": False, "error": f"Kotak timed out looking up {sym} {strike} {opt_type}. Round-trip stopped before BUY."}
         opt_sym = str((q or {}).get("symbol") or "")
         sig_ltp = float((q or {}).get("ltp") or 0.0)
-        if not opt_sym or " " in opt_sym:
-            info = _run_with_timeout(resolve_option_symbol, sym, strike, opt_type, timeout_s=6.0)
-            opt_sym = str((info or {}).get("symbol") or "")
-        if not opt_sym or " " in opt_sym:
-            return 400, {"ok": False, "error": f"Could not resolve real contract for {sym} {strike} {opt_type}."}
+        if not opt_sym or " " in opt_sym or sig_ltp <= 0:
+            return 503, {"ok": False, "error": f"No usable Kotak quote for {sym} {strike} {opt_type}. Round-trip stopped before BUY."}
 
         logger.info(f"[PLAYGROUND] Placing BUY {opt_sym} qty={lot_size}")
         t0 = time.perf_counter()

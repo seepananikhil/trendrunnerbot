@@ -9,6 +9,7 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,7 @@ _QUOTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _HIST_OPT_CACHE: Dict[str, Tuple[str, Dict[str, float]]] = {}
 _QUOTE_TTL_SEC: float = 2.5
 _SCRIP_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="scrip_lookup")
+_NSE_EXPIRY_EPOCH_OFFSET = 315511200
 
 
 def clear_scrip_cache() -> None:
@@ -92,6 +94,23 @@ _SCRIP_LOAD_LOCK = threading.Lock()
 _SEGMENT_LOADED: Dict[str, str] = {}  # symbol_name -> YYYY-MM-DD
 
 
+def _parse_scrip_expiry(value: Any, exchange_segment: str) -> datetime:
+    """Read dates formatted by the SDK or raw expiry seconds from the scrip master."""
+    text = str(value).strip()
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(text, "%d%b%Y")
+    except ValueError:
+        pass
+    seconds = float(text)
+    if exchange_segment == "nse_fo":
+        seconds += _NSE_EXPIRY_EPOCH_OFFSET
+    return datetime.fromtimestamp(seconds, timezone.utc)
+
+
 def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
     """Load all active CE/PE contracts for symbol_name directly from Kotak's scrip_master CSV in <0.5s."""
     import csv as _csv
@@ -115,10 +134,10 @@ def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
 
         if csv_bytes is None:
             try:
-                import httpx
+                import requests
                 csv_url = client.scrip_master(exchange_segment=exch_seg)
                 if isinstance(csv_url, str) and csv_url.startswith("http"):
-                    resp = httpx.get(csv_url, timeout=25, follow_redirects=True)
+                    resp = requests.get(csv_url, timeout=(3, 5))
                     resp.raise_for_status()
                     csv_bytes = resp.content
                     if scrip_cache is not None:
@@ -150,7 +169,6 @@ def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
             return 0
 
         now_d = datetime.now().date()
-        is_nse_fo = exch_seg == "nse_fo"
         grouped: Dict[Tuple[int, str], List[Tuple[datetime, Dict[str, Any]]]] = {}
         for row in reader:
             if len(row) <= max(i_sym_name, i_trd, i_tok, i_opt, i_exp, i_strk):
@@ -168,10 +186,7 @@ def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
                 strike_i = int(round(st_f))
                 if strike_i <= 0:
                     continue
-                exp_epoch = float(row[i_exp].strip())
-                if is_nse_fo:
-                    exp_epoch += 315511200.0
-                exp_dt = datetime.utcfromtimestamp(exp_epoch)
+                exp_dt = _parse_scrip_expiry(row[i_exp], exch_seg)
                 if exp_dt.date() < now_d:
                     continue
             except Exception:
@@ -263,7 +278,8 @@ def _get_or_search_scrip(
         logger.info(f"[SCRIP] Calling search_scrip {exch_seg} {symbol_name} {strike} {opt_type}")
         res = client.search_scrip(
             exchange_segment=exch_seg,
-            symbol=symbol_name,
+            # Kotak's SDK uses a regex substring match for pSymbolName.
+            symbol=f"^{re.escape(symbol_name.strip().lower())}$",
             strike_price=str(strike),
             option_type=opt_type,
         )
@@ -273,20 +289,24 @@ def _get_or_search_scrip(
         if isinstance(res, list):
             now = datetime.now()
             valid: List[Tuple[datetime, Dict[str, Any]]] = []
+            rejected_expiries = []
             for item in res:
-                if str(item.get("pSymbolName", "")).upper() != symbol_name.upper():
+                if str(item.get("pSymbolName", "")).strip().upper() != symbol_name.strip().upper():
                     continue
                 if not str(item.get("pTrdSymbol", "")).startswith(symbol_name.upper()):
                     continue
-                exp_str = item.get("pExpiryDate")
+                raw_expiry = item.get("pExpiryDate")
                 try:
-                    exp_dt = datetime.strptime(exp_str, "%d%b%Y")
-                    if exp_dt.date() >= now.date():
-                        valid.append((exp_dt, item))
-                except Exception:
-                    pass
+                    exp_dt = _parse_scrip_expiry(raw_expiry, exch_seg)
+                except (ValueError, OverflowError, OSError):
+                    rejected_expiries.append((raw_expiry, "unreadable"))
+                    continue
+                if exp_dt.date() >= now.date():
+                    valid.append((exp_dt, item))
+                else:
+                    rejected_expiries.append((raw_expiry, "expired"))
             if valid:
-                valid.sort(key=lambda x: x[0])
+                valid.sort(key=lambda x: x[0].date())
                 target_exp, target_item = select_target_expiry(
                     valid, now.date(), expiry_date=expiry_date, expiry_mode=expiry_mode
                 )
@@ -306,7 +326,10 @@ def _get_or_search_scrip(
                         "exchange_segment": exch_seg,
                     }
                 return target_info
-            logger.warning(f"[SCRIP] No valid expiry for {cache_key} (raw len={len(res)} sample={str(res[0])[:180] if res else None})")
+            logger.warning(
+                "[SCRIP] No valid expiry for %s (%d rows, rejected expiries: %s)",
+                cache_key, len(res), rejected_expiries[:3],
+            )
         else:
             logger.warning(f"[SCRIP] Unexpected search_scrip payload for {cache_key}: {str(res)[:180]}")
     except Exception as exc:
