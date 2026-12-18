@@ -184,11 +184,15 @@ def _execute_midpoint_exit(
     _side = "LONG" if int(active_pos.get("sign") or 0) >= 0 else "SHORT"
     # An open trade retains its original mode across settings updates.
     live_on = active_pos.get("execution_live", live_on)
+    from kotak_ws import set_position_scrip
+    owner = active_pos.get("subscription_owner")
     if live_on:
         try:
             oid, fill_px = place_order_fn(
                 symbol=opt_sym, qty=qty, side=-1, product=product, exchange_segment=ex_seg
             )
+            if owner:
+                set_position_scrip(owner)
             px_est = False
             if fill_px <= 0:
                 q_ex = get_option_ltp_fn(sym_u, active_pos["strike"], active_pos["opt_type"], bypass_cache=True)
@@ -218,6 +222,8 @@ def _execute_midpoint_exit(
             log_order_fn("SELL", opt_sym, qty, "", 0.0, f"{tag}:{ex_reason}", "LIVE", status=f"ERR: {exc}")
             notify_fn(f"{label} {sym_u} Exit Error", f"{opt_sym}: {exc}", level="ERROR")
     else:
+        if owner:
+            set_position_scrip(owner)
         q_ex = get_option_ltp_fn(sym_u, active_pos["strike"], active_pos["opt_type"], bypass_cache=True)
         ex_ltp = float((q_ex or {}).get("ltp") or 0.0)
         if perf_dir is not None and cur_day:
@@ -275,24 +281,26 @@ def _execute_midpoint_entry(
     strike = resolve_non_conflicting_strike(tel_key, sym_u, strike, opt_type, engines_dict)
     opt_sym = ""
     sig_ltp = 0.0
+    tok = ""
+    seg = ex_seg
     try:
         from option_pricing import resolve_option_symbol
-        from kotak_ws import get_ws_scrip_ltp, request_ws_scrip
+        from kotak_ws import get_ws_scrip_ltp
         info = resolve_option_symbol(sym_u, strike, opt_type)
         if info and info.get("symbol"):
             opt_sym = str(info["symbol"])
             tok = str(info.get("token") or "")
             seg = str(info.get("exchange_segment") or ex_seg)
             if tok:
-                request_ws_scrip(seg, tok)
                 wt = get_ws_scrip_ltp(tok, seg)
                 if wt and float(wt.get("ltp") or 0.0) > 0:
                     sig_ltp = float(wt["ltp"])
     except Exception as exc:
         logger.warning(f"[{tag} {sym_u}] resolve_option_symbol failed: {exc}")
-    if not opt_sym or " " in opt_sym:
+    if not opt_sym or " " in opt_sym or (not live_on and sig_ltp <= 0):
         q = get_option_ltp_fn(sym_u, strike, opt_type, bypass_cache=True)
-        opt_sym = str((q or {}).get("symbol") or "")
+        opt_sym = str((q or {}).get("symbol") or opt_sym)
+        tok = str((q or {}).get("token") or tok)
         sig_ltp = float((q or {}).get("ltp") or 0.0)
 
     entry_fill_px = sig_ltp
@@ -338,10 +346,13 @@ def _execute_midpoint_entry(
         )
     if not entry_ok:
         return None
+    from kotak_ws import set_position_scrip
+    set_position_scrip(tel_key, seg, tok)
     sl_pts, tgt_pts, trail_arm, trail_gap, floor_pts = _midpoint_exit_params(sym_u, open_sig["kind"], scale)
     s_sign = int(open_sig["sign"])
     s_entry = s_sign * float(open_sig["entry"])
     return {
+        "subscription_owner": tel_key,
         "tkey": tkey,
         "sign": s_sign,
         "side": side_str,

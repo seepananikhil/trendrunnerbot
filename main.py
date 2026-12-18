@@ -779,11 +779,8 @@ def strategy_runner_loop(symbol: str) -> None:
 
 
 def _prewarm_indices() -> None:
-    from broker_kotak import get_kotak_client
     from option_pricing import prewarm_option_scrips
-    from test_live_pipeline import _resolve_live_spot
 
-    ready = []
     for symbol in ("NIFTY", "SENSEX"):
         try:
             count = prewarm_option_scrips(symbol)
@@ -791,20 +788,8 @@ def _prewarm_indices() -> None:
                 logger.warning("[SCRIP] %s contract cache unavailable", symbol)
                 continue
             logger.info("[SCRIP] %s contract cache ready", symbol)
-            ready.append(symbol)
         except Exception as exc:
             logger.warning("[SCRIP] %s contract load failed: %s", symbol, exc)
-
-    for symbol in ready:
-        try:
-            client = get_kotak_client()
-            spot = _resolve_live_spot(symbol, client) if client else 0.0
-            if spot > 0:
-                prewarm_option_scrips(symbol, spot)
-            else:
-                logger.warning("[SCRIP] %s spot unavailable for ATM subscriptions", symbol)
-        except Exception as exc:
-            logger.warning("[SCRIP] %s pre-warm failed: %s", symbol, exc)
 
 
 def scheduler_loop() -> None:

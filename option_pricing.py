@@ -29,6 +29,7 @@ _NSE_EXPIRY_EPOCH_OFFSET = 315511200
 
 def clear_scrip_cache() -> None:
     """Clear daily scrip token cache (e.g., on midnight rollover)."""
+    _SEGMENT_LOADED.clear()
     _SCRIP_CACHE.clear()
     _QUOTE_CACHE.clear()
     _HIST_OPT_CACHE.clear()
@@ -226,30 +227,10 @@ def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
         return cached_count
 
 
-def prewarm_option_scrips(symbol_name: str = "NIFTY", spot: float = 0.0) -> int:
-    """Pre-warm all active CE/PE contracts into _SCRIP_CACHE and pre-subscribe ATM +/- 5 strikes on WS."""
-    sym_u = symbol_name.strip().upper()
+def prewarm_option_scrips(symbol_name: str = "NIFTY") -> int:
+    """Cache active contracts without requesting option quotes."""
     client = get_kotak_client()
-    if not client:
-        return 0
-    cnt = _load_segment_scrips_fast(client, sym_u)
-    if spot > 0 and cnt > 0:
-        try:
-            from kotak_ws import request_ws_scrip
-            step = 100 if sym_u == "SENSEX" else 50
-            center = int(round(spot / float(step)) * step)
-            sub_cnt = 0
-            for offset in range(-5, 6):
-                st = center + offset * step
-                for opt_t in ("CE", "PE"):
-                    info = _SCRIP_CACHE.get(f"{sym_u}_{st}_{opt_t}_{_expiry_cache_tag(None, None)}")
-                    if info and info.get("token"):
-                        request_ws_scrip(info.get("exchange_segment", "nse_fo"), str(info["token"]))
-                        sub_cnt += 1
-            logger.info(f"[SCRIP] Pre-subscribed {sub_cnt} {sym_u} ATM+/-5 option tokens on WebSocket (center={center})")
-        except Exception as exc:
-            logger.debug(f"[SCRIP] WS pre-subscribe skipped: {exc}")
-    return cnt
+    return _load_segment_scrips_fast(client, symbol_name) if client else 0
 
 
 def _get_or_search_scrip(
@@ -534,6 +515,10 @@ def resolve_option_symbol(
     expiry_mode: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Resolve option trading symbol/token without requiring live quote LTP to succeed."""
+    tag = _expiry_cache_tag(expiry_date, expiry_mode)
+    cached = _SCRIP_CACHE.get(f"{symbol_name}_{strike}_{opt_type.upper()}_{tag}")
+    if cached:
+        return cached
     client = get_kotak_client()
     if not client:
         return None

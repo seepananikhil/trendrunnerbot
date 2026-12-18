@@ -37,6 +37,18 @@ _STARTED = False
 _FRESH_TTL_SEC = 12.0
 
 
+_POSITION_SCRIPS: dict[str, tuple[str, str]] = {}
+
+
+def set_position_scrip(owner: str, segment: str = "", token: str = "") -> None:
+    """Keep subscriptions shared by multiple positions or quote consumers."""
+    with _LOCK:
+        if token and segment:
+            _POSITION_SCRIPS[owner] = (segment.lower(), token)
+        else:
+            _POSITION_SCRIPS.pop(owner, None)
+
+
 def request_ws_scrip(exchange_segment: str, token: str) -> None:
     """Register an option/scrip token to be streamed via SFeedWebSocket."""
     seg = str(exchange_segment or "").strip().lower()
@@ -194,7 +206,7 @@ async def _market_ws_loop(stop_event: Optional[threading.Event]) -> None:
                 with _LOCK:
                     _MARKET_WS_CONNECTED = True
                     _SUBSCRIBED_SCRIPS.clear()
-                    initial_scrips = list(_WANTED_SCRIPS)
+                    initial_scrips = list(_WANTED_SCRIPS.union(_POSITION_SCRIPS.values()))
 
                 await ws.subscribe_index(index_tokens)
                 if initial_scrips:
@@ -208,7 +220,13 @@ async def _market_ws_loop(stop_event: Optional[threading.Event]) -> None:
                     while ws.is_connected and not (stop_event and stop_event.is_set()):
                         await asyncio.sleep(0.5)
                         with _LOCK:
-                            pending = list(_WANTED_SCRIPS - _SUBSCRIBED_SCRIPS)
+                            wanted = _WANTED_SCRIPS.union(_POSITION_SCRIPS.values())
+                            pending = list(wanted - _SUBSCRIBED_SCRIPS)
+                            retired = _SUBSCRIBED_SCRIPS - wanted
+                        if retired:
+                            await ws.unsubscribe_scrips([WsToken(seg, tok) for seg, tok in retired])
+                            with _LOCK:
+                                _SUBSCRIBED_SCRIPS.difference_update(retired)
                         if pending:
                             await ws.subscribe_scrips([WsToken(seg, tok) for seg, tok in pending])
                             with _LOCK:
