@@ -778,6 +778,35 @@ def strategy_runner_loop(symbol: str) -> None:
         time.sleep(2)
 
 
+def _prewarm_indices() -> None:
+    from broker_kotak import get_kotak_client
+    from option_pricing import prewarm_option_scrips
+    from test_live_pipeline import _resolve_live_spot
+
+    ready = []
+    for symbol in ("NIFTY", "SENSEX"):
+        try:
+            count = prewarm_option_scrips(symbol)
+            if not count:
+                logger.warning("[SCRIP] %s contract cache unavailable", symbol)
+                continue
+            logger.info("[SCRIP] %s contract cache ready", symbol)
+            ready.append(symbol)
+        except Exception as exc:
+            logger.warning("[SCRIP] %s contract load failed: %s", symbol, exc)
+
+    for symbol in ready:
+        try:
+            client = get_kotak_client()
+            spot = _resolve_live_spot(symbol, client) if client else 0.0
+            if spot > 0:
+                prewarm_option_scrips(symbol, spot)
+            else:
+                logger.warning("[SCRIP] %s spot unavailable for ATM subscriptions", symbol)
+        except Exception as exc:
+            logger.warning("[SCRIP] %s pre-warm failed: %s", symbol, exc)
+
+
 def scheduler_loop() -> None:
     """Handle pre-market auth refresh (08:55), EOD summary (15:30), and midnight rollover."""
     last_day = today_str()
@@ -813,24 +842,11 @@ def scheduler_loop() -> None:
                     else:
                         notify_system("Pre-Market Login Failed", str(res.get("error")), level="ERROR")
 
-                # 09:00-09:10 IST: Pre-warm NIFTY ATM +/- 3 strikes into _SCRIP_CACHE
                 if (9, 0) <= (now.hour, now.minute) <= (9, 10) and prewarm_tag != cur_day:
                     prewarm_tag = cur_day
-                    try:
-                        from broker_kotak import get_kotak_client
-                        from option_pricing import prewarm_option_scrips
-                        from test_live_pipeline import _resolve_live_spot
-                        cl = get_kotak_client()
-                        sp = _resolve_live_spot("NIFTY", cl) if cl else 0.0
-                        if sp > 0:
-                            threading.Thread(
-                                target=prewarm_option_scrips,
-                                args=("NIFTY", sp),
-                                daemon=True,
-                                name="scrip-prewarm-0900",
-                            ).start()
-                    except Exception as exc:
-                        logger.warning(f"Scheduled scrip pre-warm failed: {exc}")
+                    threading.Thread(
+                        target=_prewarm_indices, daemon=True, name="scrip-prewarm-0900",
+                    ).start()
 
                 # 15:30 IST: Daily EOD P&L summary (live engine only)
                 if (now.hour, now.minute) == (15, 30) and eod_tag != cur_day:
@@ -890,18 +906,7 @@ def main() -> None:
     streamer.stop_event = STOP_EVENT
     threading.Thread(target=streamer.run_forever, daemon=True, name="market-data").start()
 
-    def _boot_prewarm() -> None:
-        try:
-            from broker_kotak import get_kotak_client
-            from option_pricing import prewarm_option_scrips
-            from test_live_pipeline import _resolve_live_spot
-            cl = get_kotak_client()
-            sp = _resolve_live_spot("NIFTY", cl) if cl else 0.0
-            prewarm_option_scrips("NIFTY", sp)
-        except Exception as exc:
-            logger.debug(f"Boot scrip pre-warm skipped: {exc}")
-
-    threading.Thread(target=_boot_prewarm, daemon=True, name="scrip-prewarm-boot").start()
+    threading.Thread(target=_prewarm_indices, daemon=True, name="scrip-prewarm-boot").start()
 
     start_risk_guardian(STOP_EVENT)
     start_telegram_bot(STOP_EVENT, status_provider=get_status_summary)
