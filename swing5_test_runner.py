@@ -1,4 +1,4 @@
-"""Standalone SENSEX 1m 5-Bar Swing runner (-15pt pullback · SL 35 · Trail 45/10 · VIX >= 14.0)."""
+"""Standalone SENSEX 1m 5-Bar Swing runner (-25pt pullback within 10 bars · SL 35 · Trail 45/10 · VIX >= 14.0)."""
 
 import logging
 import os
@@ -68,12 +68,13 @@ def run_sensex_swing5_loop(
     trail_arm: float = 45.0,
     trail_gap: float = 10.0,
     body_min: float = 10.0,
-    pullback_pts: float = 15.0,
+    pullback_pts: float = 25.0,
+    arm_window_bars: int = 10,
     vix_min: float = 14.0,
 ) -> None:
     """Live SENSEX 1m 5-Bar Swing CE+PE loop with WS-tick SL/Trailing monitoring."""
     logger.info(
-        f"[SWING5_SENSEX] Loop ready (SENSEX 1m CE+PE · -15pt pullback · SL={sl_pts}, Trail={trail_arm}/{trail_gap}, VIX>={vix_min})."
+        f"[SWING5_SENSEX] Loop ready (SENSEX 1m CE+PE · -{pullback_pts:.0f}pt pullback within {arm_window_bars} bars · SL={sl_pts}, Trail={trail_arm}/{trail_gap}, VIX>={vix_min})."
     )
     cur_day = datetime.now(IST).strftime("%Y-%m-%d")
     live_file = live_dir / f"sensex_1min_{cur_day}.csv"
@@ -81,7 +82,8 @@ def run_sensex_swing5_loop(
     last_bar_hm = ""
     active_pos: Optional[dict] = None
     entered_hms: set[str] = set()
-    armed_sig: Optional[tuple[str, float, float, int]] = None
+    armed_sig: Optional[tuple[str, float, float, int, str]] = None
+    armed_deepest: float = 0.0  # deepest pullback (pts) seen since arming, for EXPIRED logging
     day_vix_checked: Optional[str] = None
     day_vix_ok: bool = True
 
@@ -97,6 +99,7 @@ def run_sensex_swing5_loop(
                 entered_hms.clear()
                 active_pos = None
                 armed_sig = None
+                armed_deepest = 0.0
                 day_vix_checked = None
                 day_vix_ok = True
 
@@ -189,9 +192,18 @@ def run_sensex_swing5_loop(
             b = bars[i]
 
             if armed_sig is not None:
-                as_side, as_lvl, as_close, as_exp = armed_sig
+                as_side, as_lvl, as_close, as_exp, as_hm = armed_sig
+                armed_deepest = max(
+                    armed_deepest,
+                    (as_close - b["low"]) if as_side == "LONG" else (b["high"] - as_close),
+                )
                 if i > as_exp:
+                    logger.info(
+                        f"[SWING5_SENSEX] EXPIRED {'CE' if as_side == 'LONG' else 'PE'} armed@{as_hm} lvl={as_lvl:.2f} "
+                        f"deepest={'dip' if as_side == 'LONG' else 'bounce'} {armed_deepest:.0f}pts (needed {pullback_pts:.0f} + reclaim, window {arm_window_bars} bars)"
+                    )
                     armed_sig = None
+                    armed_deepest = 0.0
                 else:
                     lim = as_close - pullback_pts if as_side == "LONG" else as_close + pullback_pts
                     trig = (
@@ -207,7 +219,7 @@ def run_sensex_swing5_loop(
                             "entry": lim,
                             "midpoint": as_lvl,
                             "hm": latest_hm,
-                            "kind": "SWING5_PB15",
+                            "kind": f"SWING5_PB{pullback_pts:.0f}",
                         }
                         pos = _execute_midpoint_entry(
                             open_sig=sig,
@@ -232,13 +244,16 @@ def run_sensex_swing5_loop(
                             tag="SWING5_SENSEX",
                         )
                         armed_sig = None
+                        armed_deepest = 0.0
                         if pos is not None:
                             pos["sw_stop"] = lim - sgn * sl_pts
                             pos["sw_best"] = lim
                             pos["sw_armed"] = False
                             active_pos = pos
                             engines_dict["sensex_swing5"] = {"active_position": {**pos, "symbol": "SENSEX"}}
-                            logger.info(f"[SWING5_SENSEX] Entered {'CE' if sgn == 1 else 'PE'} @ {lim:.2f} (-15pt pullback, lvl {as_lvl:.2f})")
+                            logger.info(f"[SWING5_SENSEX] ENTERED {'CE' if sgn == 1 else 'PE'} @ {lim:.2f} @{latest_hm} (arm @{as_hm}, -{pullback_pts:.0f}pt pullback, lvl {as_lvl:.2f})")
+                        else:
+                            logger.warning(f"[SWING5_SENSEX] ENTRY_FAIL {'CE' if sgn == 1 else 'PE'} @{latest_hm} lim={lim:.2f} arm@{as_hm} (entry returned None, signal dropped)")
                         continue
 
             if "09:30" <= latest_hm <= "14:45":
@@ -282,10 +297,26 @@ def run_sensex_swing5_loop(
                     and b["close"] < vwap
                     and any(x["high"] >= e20 - 25.0 for x in bars[i - 5 : i])
                 )
+                new_arm = None
                 if ce_ok:
-                    armed_sig = ("LONG", p5h, b["close"], i + 3)
+                    new_arm = ("LONG", p5h)
                 elif pe_ok:
-                    armed_sig = ("SHORT", p5l, b["close"], i + 3)
+                    new_arm = ("SHORT", p5l)
+                if new_arm is not None:
+                    n_side, n_lvl = new_arm
+                    n_lim = b["close"] - pullback_pts if n_side == "LONG" else b["close"] + pullback_pts
+                    exp_hm = bars[min(i + arm_window_bars, len(bars) - 1)]["hm"]
+                    if armed_sig is not None:
+                        logger.info(
+                            f"[SWING5_SENSEX] OVERRIDE {'CE' if armed_sig[0] == 'LONG' else 'PE'} armed@{armed_sig[4]} "
+                            f"replaced by {'CE' if n_side == 'LONG' else 'PE'} @{latest_hm}"
+                        )
+                    armed_sig = (n_side, n_lvl, b["close"], i + arm_window_bars, latest_hm)
+                    armed_deepest = 0.0
+                    logger.info(
+                        f"[SWING5_SENSEX] ARM {'CE' if n_side == 'LONG' else 'PE'} @{latest_hm} lvl={n_lvl:.2f} "
+                        f"close={b['close']:.2f} pullback_lim={n_lim:.2f} expires~{exp_hm}"
+                    )
         except Exception as exc:
             logger.error(f"[SWING5_SENSEX] Loop error: {exc}", exc_info=True)
             time.sleep(2.0)

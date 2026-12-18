@@ -127,6 +127,10 @@ export type DayData = {
 
 export type Signal = Record<string, string>
 
+/** One SWING5_SENSEX lifecycle event parsed from engine.log (see /api/swing5-events). */
+export type SwingEvent = { hm: string; kind: "ARM" | "EXPIRED" | "OVERRIDE" | "ENTRY_FAIL" | "ENTERED" | "EXIT"; side: string; text?: string }
+export type SwingEventsResponse = { ok: boolean; date: string; events: SwingEvent[] }
+
 /** Pair live ENTRY/EXIT signals into trades; an ENTRY without EXIT is still open. */
 export function tradesFromSignals(signals: Signal[]): RuleTrade[] {
   const out: RuleTrade[] = []

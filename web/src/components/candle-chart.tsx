@@ -32,7 +32,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts"
-import { fmtPts, type Candle, type RuleTrade, type Setup } from "@/lib/api"
+import { fmtPts, type Candle, type RuleTrade, type Setup, type SwingEvent } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { PriceBandPrimitive, type Band } from "@/components/price-band"
 import { BoxPrimitive, type TimeBoundedBox } from "@/components/box-primitive"
@@ -182,6 +182,8 @@ type Props = {
   currentPrice?: number
   setup?: Setup
   trades?: RuleTrade[]
+  /** SWING5 lifecycle events (ARM/EXPIRED/...) rendered as extra chart markers. */
+  swingEvents?: SwingEvent[]
   keyLevelZone?: { level: number; buffer: number } | null
   showKeyLevels?: boolean
   showTradeLevels?: boolean
@@ -212,6 +214,7 @@ export function CandleChart({
   currentPrice,
   setup,
   trades = [],
+  swingEvents = [],
   keyLevelZone,
   showKeyLevels = false,
   showTradeLevels = false,
@@ -1155,6 +1158,61 @@ export function CandleChart({
         })
       }
     }
+    // SWING5 lifecycle markers: ARM = trigger candle, EXP = armed signal died,
+    // OVR = replaced by a newer arm, FAIL = entry execution returned nothing.
+    // CE always green, PE always red; BUY arrows reuse the trade-marker style.
+    for (const ev of swingEvents) {
+      const call = ev.side !== "PE"
+      if (ev.kind === "ARM") {
+        m.push({
+          time: toTime(date, ev.hm),
+          position: call ? "belowBar" : "aboveBar",
+          color: call ? "#10b981" : "#f43f5e",
+          shape: "circle",
+          size: 1,
+          text: call ? "ARM CE" : "ARM PE",
+        })
+      } else if (ev.kind === "EXPIRED") {
+        m.push({
+          time: toTime(date, ev.hm),
+          position: call ? "belowBar" : "aboveBar",
+          color: "#a8a29e",
+          shape: "circle",
+          size: 0.8,
+          text: "EXP",
+        })
+      } else if (ev.kind === "OVERRIDE") {
+        m.push({
+          time: toTime(date, ev.hm),
+          position: "aboveBar",
+          color: "#f59e0b",
+          shape: "circle",
+          size: 0.8,
+          text: "OVR",
+        })
+      } else if (ev.kind === "ENTRY_FAIL") {
+        m.push({
+          time: toTime(date, ev.hm),
+          position: call ? "belowBar" : "aboveBar",
+          color: "#f59e0b",
+          shape: "square",
+          size: 1,
+          text: "FAIL",
+        })
+      } else if (ev.kind === "ENTERED") {
+        const dup = trades.some((t) => t.entry?.slice(0, 5) === ev.hm)
+        if (!dup) {
+          m.push({
+            time: toTime(date, ev.hm),
+            position: call ? "belowBar" : "aboveBar",
+            color: call ? "#10b981" : "#f43f5e",
+            shape: call ? "arrowUp" : "arrowDown",
+            size: 1.2,
+            text: call ? "BUY CE" : "BUY PE",
+          })
+        }
+      }
+    }
     m.sort((a, b) => (a.time as number) - (b.time as number))
     try {
       markers.current?.setMarkers(m)
@@ -1196,6 +1254,7 @@ export function CandleChart({
     currentPrice,
     setup,
     trades,
+    swingEvents,
     keyLevelZone,
     showKeyLevels,
     showTradeLevels,

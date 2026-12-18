@@ -717,6 +717,48 @@ def _read_telemetry_logs(limit: int = 50) -> list[dict]:
     return out
 
 
+def _swing5_events_from_lines(raw_lines: list[str], today_s: str) -> list[dict]:
+    """Parse today's SWING5_SENSEX log lines into chart events for /live."""
+    import re
+
+    out: list[dict] = []
+    line_re = re.compile(r"^\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}):\d{2}\] \[(\w+)\] \[[^\]]+\] \[SWING5_SENSEX\] (.*)$")
+    for raw in raw_lines:
+        m = line_re.match(raw.strip())
+        if not m or m.group(1) != today_s:
+            continue
+        log_hm, msg = m.group(2), m.group(4)
+        kind = side = hm = ""
+        if msg.startswith("ARM "):
+            kind = "ARM"
+            side = "CE" if " CE " in msg[:12] else "PE"
+            mm = re.search(r"@(\d{2}:\d{2})", msg)
+            hm = mm.group(1) if mm else log_hm
+        elif msg.startswith("EXPIRED "):
+            kind = "EXPIRED"
+            side = "CE" if " CE " in msg[:14] else "PE"
+            hm = log_hm
+        elif msg.startswith("OVERRIDE "):
+            kind = "OVERRIDE"
+            side = "CE" if " CE " in msg[:14] else "PE"
+            hm = log_hm
+        elif msg.startswith("ENTRY_FAIL "):
+            kind = "ENTRY_FAIL"
+            side = "CE" if " CE " in msg[:16] else "PE"
+            hm = log_hm
+        elif msg.startswith("ENTERED ") or msg.startswith("Entered "):
+            kind = "ENTERED"
+            side = "CE" if " CE " in msg[:12] else "PE"
+            hm = log_hm
+        elif "[WS-TICK] Exit" in msg:
+            kind = "EXIT"
+            hm = log_hm
+        else:
+            continue
+        out.append({"hm": hm, "kind": kind, "side": side, "text": msg[:160]})
+    return out[-80:]
+
+
 def _format_open_broker_trades() -> list[dict]:
     """Format open Kotak Neo positions from _BROKER_CACHE for /api/trades & /live."""
     today_s = datetime.now(IST).strftime("%Y-%m-%d")
@@ -1578,6 +1620,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "count": len(raw_lines),
                 "lines": _redact_logs(raw_lines),
             })
+            return
+
+        if parsed_path == "/api/swing5-events":
+            today_s = datetime.now(IST).strftime("%Y-%m-%d")
+            events = _swing5_events_from_lines(_read_recent_logs(limit=2000), today_s)
+            self._send_json(200, {"ok": True, "date": today_s, "events": events})
             return
 
         if parsed_path == "/api/state":
