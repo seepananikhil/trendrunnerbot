@@ -46,6 +46,7 @@ SLOW_VIX_PUT_BODY_TH: float = 0.85
 
 NIFTY_SL_SPOT_PCT: float = 0.0023
 SENSEX_SL_SPOT_PCT: float = 0.0026
+MAX_OR_STRETCH_PCT: float = 0.0025  # 0.25% max distance beyond OR High/Low; wait for pullback if stretched
 
 
 def get_initial_sl_pts(symbol: str, spot_px: float = 0.0) -> float:
@@ -106,9 +107,12 @@ def evaluate_bo_candle(
     )
     valid_put_vix = body_ratio >= BODY_STANDARD_TH and vix_chg >= VIX_PUT_TH
 
-    if (c > level_high) and (c > o) and vwap_long_ok and long_wick_ok and valid_call_vix and call_time_ok:
+    long_stretch_ok = True if c <= 0 else ((c - level_high) / c <= MAX_OR_STRETCH_PCT)
+    short_stretch_ok = True if c <= 0 else ((level_low - c) / c <= MAX_OR_STRETCH_PCT)
+
+    if (c > level_high) and (c > o) and vwap_long_ok and long_wick_ok and valid_call_vix and call_time_ok and long_stretch_ok:
         return "CALL"
-    if (c < level_low) and (c < o) and vwap_short_ok and short_wick_ok and valid_put_vix:
+    if (c < level_low) and (c < o) and vwap_short_ok and short_wick_ok and valid_put_vix and short_stretch_ok:
         return "PUT"
     return None
 
