@@ -83,7 +83,6 @@ from telegram_bot import start_telegram_bot
 from telegram_notifier import dispatch_daily_eod_report, notify_system
 from web_panel import start_web_panel
 from midpoint_runner import NIFTY_LOT_SIZE, SENSEX_LOT_SIZE, run_midpoint_loop
-from swing5_test_runner import run_sensex_swing5_loop
 
 STOP_EVENT = threading.Event()
 LIVE_ENGINES: Dict[str, Any] = {}
@@ -131,7 +130,7 @@ def load_portfolio_config() -> dict:
             return json.loads(PORTFOLIO_CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception as exc:
             logger.warning(f"Failed to parse portfolio_config.json: {exc}")
-            return {"modes": {key: "paper" for key in ("trend_runner", "midpoint", "sensex_swing5")}}
+            return {"modes": {key: "paper" for key in ("trend_runner", "midpoint")}}
     return {
         "trading_instruments": "BOTH",
         "cross_instrument_concurrency": "FIRST_TRIGGERED",
@@ -874,7 +873,7 @@ def main() -> None:
     logger.info(f"Starting Single-Tenant Trading Execution Engine [Global Mode: {mode}]")
     logger.info(
         "Per-strategy modes: "
-        + ", ".join(f"{s}={'LIVE' if strategy_is_live(s) else 'PAPER'}" for s in ("trend_runner", "midpoint", "sensex_swing5"))
+        + ", ".join(f"{s}={'LIVE' if strategy_is_live(s) else 'PAPER'}" for s in ("trend_runner", "midpoint"))
     )
 
     # Authenticate Kotak Neo on startup
@@ -936,26 +935,6 @@ def main() -> None:
             daemon=True,
             name=mp_name,
         ).start()
-
-    threading.Thread(
-        target=run_sensex_swing5_loop,
-        kwargs={
-            "live_dir": LIVE_DIR,
-            "stop_event": STOP_EVENT,
-            "stop_file": STOP_FILE,
-            "is_live_fn": (lambda: strategy_is_live("sensex_swing5")),
-            "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
-            "is_realtime_bar_fn": _is_realtime_bar,
-            "get_option_ltp_fn": get_live_option_ltp,
-            "place_order_fn": place_kotak_order,
-            "log_order_fn": log_live_order_event,
-            "notify_fn": notify_system,
-            "engines_dict": LIVE_ENGINES,
-            "is_enabled_fn": (lambda: __import__("strategy_registry").is_strategy_enabled("sensex_swing5", load_portfolio_config())),
-        },
-        daemon=True,
-        name="strategy-sensex-swing5",
-    ).start()
 
     while not STOP_EVENT.is_set():
         time.sleep(1)
