@@ -42,7 +42,6 @@ import {
   type DayData,
   type OptionTrade,
   type RuleTrade,
-  type SwingEventsResponse,
 } from "@/lib/api"
 import { useStatus } from "@/lib/status"
 
@@ -634,9 +633,6 @@ export function LivePage() {
 
   // Polling feeds: All strategy and broker positions (strictly for today)
   const liveTradesPoll = usePoll<OptionTrade[]>(today ? `/api/trades?date=${today}` : "/api/trades", 2500)
-
-  // SWING5 lifecycle events (ARM/EXP/OVR/FAIL) for Sensex chart markers
-  const swingEventsPoll = usePoll<SwingEventsResponse>("/api/swing5-events", 5000)
 
   const [tradeModeFilter, setTradeModeFilter] = useState<"LIVE" | "PAPER">("PAPER")
   const modeFilterInit = useRef(false)
@@ -1942,16 +1938,6 @@ export function LivePage() {
                     currentPrice={sensexLtp}
                     setup={sensexDay.data?.setup}
                     trades={sensexChartTrades}
-                    swingEvents={swingEventsPoll.data?.events ?? []}
-                    overlay={
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-md border border-border/60 bg-background/85 px-2 py-1 text-[10px] font-medium backdrop-blur-sm">
-                        <span><span className="text-emerald-500">●</span> trigger CE</span>
-                        <span><span className="text-rose-500">●</span> trigger PE</span>
-                        <span><span className="text-emerald-500">▲</span> BUY CE</span>
-                        <span><span className="text-rose-500">▼</span> BUY PE</span>
-                        <span><span className="text-amber-500">■</span> FAIL</span>
-                      </div>
-                    }
                     showKeyLevels={true}
                     showTradeLevels={true}
                     className="h-full w-full"
