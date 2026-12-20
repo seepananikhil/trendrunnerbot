@@ -36,6 +36,13 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "instruments": ["SENSEX"],
         "default_enabled": False,
     },
+    {
+        "id": "nifty_first_red_bo",
+        "name": "NIFTY First Red Pullback BO",
+        "description": "NIFTY CE: 09:15 green -> break above 1st red bar high <= 10:30 (SL 20 · TGT 65 · Trail 22/7)",
+        "instruments": ["NIFTY"],
+        "default_enabled": False,
+    },
 ]
 
 

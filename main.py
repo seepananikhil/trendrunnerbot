@@ -957,6 +957,27 @@ def main() -> None:
         name="strategy-sensex-swing5",
     ).start()
 
+    from first_red_bo_runner import run_nifty_first_red_bo_loop
+    threading.Thread(
+        target=run_nifty_first_red_bo_loop,
+        kwargs={
+            "live_dir": LIVE_DIR,
+            "stop_event": STOP_EVENT,
+            "stop_file": STOP_FILE,
+            "is_live_fn": is_live_mode,
+            "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
+            "is_realtime_bar_fn": _is_realtime_bar,
+            "get_option_ltp_fn": get_live_option_ltp,
+            "place_order_fn": place_kotak_order,
+            "log_order_fn": log_live_order_event,
+            "notify_fn": notify_system,
+            "engines_dict": LIVE_ENGINES,
+            "is_enabled_fn": (lambda: __import__("strategy_registry").is_strategy_enabled("nifty_first_red_bo", load_portfolio_config())),
+        },
+        daemon=True,
+        name="strategy-nifty-first-red-bo",
+    ).start()
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 
