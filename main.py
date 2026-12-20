@@ -130,7 +130,7 @@ def load_portfolio_config() -> dict:
             return json.loads(PORTFOLIO_CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception as exc:
             logger.warning(f"Failed to parse portfolio_config.json: {exc}")
-            return {"modes": {key: "paper" for key in ("trend_runner", "midpoint")}}
+            return {"modes": {key: "paper" for key in ("trend_runner", "midpoint", "midpoint_sensex")}}
     return {
         "trading_instruments": "BOTH",
         "cross_instrument_concurrency": "FIRST_TRIGGERED",
@@ -138,7 +138,7 @@ def load_portfolio_config() -> dict:
         "require_dual_ema20_cross": True,
         "dual_activation_window_mins": 60,
         "trailing_mode": "ema20_5m",
-        "setups": {"trend_runner": True, "midpoint": True},
+        "setups": {"trend_runner": True, "midpoint": True, "midpoint_sensex": True},
     }
 
 
@@ -873,7 +873,7 @@ def main() -> None:
     logger.info(f"Starting Single-Tenant Trading Execution Engine [Global Mode: {mode}]")
     logger.info(
         "Per-strategy modes: "
-        + ", ".join(f"{s}={'LIVE' if strategy_is_live(s) else 'PAPER'}" for s in ("trend_runner", "midpoint"))
+        + ", ".join(f"{s}={'LIVE' if strategy_is_live(s) else 'PAPER'}" for s in ("trend_runner", "midpoint", "midpoint_sensex"))
     )
 
     # Authenticate Kotak Neo on startup
@@ -900,16 +900,17 @@ def main() -> None:
     threading.Thread(target=strategy_runner_loop, args=("SENSEX",), daemon=True, name="strategy-sensex").start()
     def _mp_enabled(sym_u: str) -> bool:
         cfg = load_portfolio_config()
-        if not __import__("strategy_registry").is_strategy_enabled("midpoint", cfg):
+        sid = "midpoint" if sym_u == "NIFTY" else "midpoint_sensex"
+        if not __import__("strategy_registry").is_strategy_enabled(sid, cfg):
             return False
         inst = str(cfg.get("trading_instruments", "BOTH")).upper()
         if sym_u == "NIFTY":
             return inst in ("BOTH", "NIFTY", "NIFTY_ONLY", "PARALLEL_FIRST_TRIGGERED")
         return inst in ("BOTH", "SENSEX", "SENSEX_ONLY", "PARALLEL_FIRST_TRIGGERED")
 
-    for mp_sym, mp_scale, mp_lot, mp_step, mp_name in (
-        ("NIFTY", 1.0, NIFTY_LOT_SIZE, 50, "strategy-midpoint"),
-        ("SENSEX", 3.0, SENSEX_LOT_SIZE, 100, "strategy-midpoint-sensex"),
+    for mp_sym, mp_scale, mp_lot, mp_step, mp_name, mp_sid in (
+        ("NIFTY", 1.0, NIFTY_LOT_SIZE, 50, "strategy-midpoint", "midpoint"),
+        ("SENSEX", 3.0, SENSEX_LOT_SIZE, 100, "strategy-midpoint-sensex", "midpoint_sensex"),
     ):
         threading.Thread(
             target=run_midpoint_loop,
@@ -917,7 +918,7 @@ def main() -> None:
                 "live_dir": LIVE_DIR,
                 "stop_event": STOP_EVENT,
                 "stop_file": STOP_FILE,
-                "is_live_fn": (lambda: strategy_is_live("midpoint")),
+                "is_live_fn": (lambda s=mp_sid: strategy_is_live(s)),
                 "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
                 "is_realtime_bar_fn": _is_realtime_bar,
                 "get_option_ltp_fn": get_live_option_ltp,

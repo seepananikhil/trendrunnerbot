@@ -24,10 +24,18 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
     },
     {
         "id": "midpoint",
-        "name": "50% Midpoint",
-        "description": "NIFTY & SENSEX ATM 1m midpoint scalper",
-        "instruments": ["NIFTY", "SENSEX"],
+        "name": "50% Midpoint (NIFTY)",
+        "description": "NIFTY ATM 1m midpoint scalper",
+        "instruments": ["NIFTY"],
         "default_enabled": True,
+    },
+    {
+        "id": "midpoint_sensex",
+        "name": "50% Midpoint (SENSEX)",
+        "description": "SENSEX ATM 1m midpoint scalper",
+        "instruments": ["SENSEX"],
+        "default_enabled": True,
+        "default_mode": "paper",
     },
 ]
 
@@ -51,8 +59,15 @@ def _global_live() -> bool:
 def strategy_configured_mode(strategy_id: str, portfolio_cfg: Dict[str, Any]) -> str:
     """Configured per-strategy mode: 'global' (follow TRADING_MODE), 'paper', or 'live'."""
     modes = (portfolio_cfg or {}).get("modes") or {}
-    v = str(modes.get(strategy_id) or "global").strip().lower()
-    return v if v in ("paper", "live") else "global"
+    v = str(modes.get(strategy_id) or "").strip().lower()
+    if v in ("paper", "live", "global"):
+        return v
+    for item in STRATEGY_CATALOG:
+        if item["id"] == strategy_id:
+            dm = str(item.get("default_mode") or "global").strip().lower()
+            if dm in ("paper", "live"):
+                return dm
+    return "global"
 
 
 def is_strategy_live(strategy_id: str, portfolio_cfg: Dict[str, Any]) -> bool:
