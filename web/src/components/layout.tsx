@@ -12,11 +12,9 @@ export function Layout({ children }: { children: ReactNode }) {
   const isDark = resolvedTheme === "dark"
   const isScalp = pathname === "/scalp"
   const isLive = pathname === "/live" || pathname === "/"
-  const kotakInfo = (status as { kotak?: { connected?: boolean; greeting_name?: string; ucc?: string } } | null)?.kotak
+  const kotakInfo = (status as { kotak?: { connected?: boolean } } | null)?.kotak
   const kotakOk = Boolean(kotakInfo?.connected)
-  const rawName = (kotakInfo?.greeting_name || kotakInfo?.ucc || "").trim()
-  const firstName = rawName ? rawName.split(/\s+/)[0] : ""
-  const appTitle = firstName ? `${firstName}'s Trading Room` : "Trading Room"
+  const appTitle = "AlgoNeo"
 
   useEffect(() => {
     document.title = appTitle
@@ -39,7 +37,7 @@ export function Layout({ children }: { children: ReactNode }) {
         )}
       >
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-          <NavLink to="/live" className="hidden md:flex items-center gap-2 font-black tracking-tight text-sm">
+          <NavLink to="/live" className="hidden md:flex items-center gap-2 font-black tracking-tight text-sm whitespace-nowrap shrink-0">
             <span className="size-7 rounded-xl bg-gradient-to-br from-emerald-500/25 to-cyan-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shadow-xs">
               <Zap className="size-4" />
             </span>
