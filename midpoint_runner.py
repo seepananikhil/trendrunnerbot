@@ -421,6 +421,11 @@ def run_midpoint_loop(
             now = datetime.now(IST)
             day = now.strftime("%Y-%m-%d")
             hm_now = now.strftime("%H:%M")
+            if hm_now > "10:15" and active_pos is None and armed_pending is None:
+                if tel_key in telemetry_dict:
+                    telemetry_dict[tel_key]["status"] = "CUTOFF"
+                time.sleep(5)
+                continue
             fast_poll = active_pos is not None or ("09:15" <= hm_now <= "10:30")
             if day != cur_day:
                 cur_day = day
@@ -437,9 +442,12 @@ def run_midpoint_loop(
                 time.sleep(3)
                 continue
 
-            # 0a. Real-time WebSocket spot trigger for armed pullback entries (_arm_wait_pullback)
+    # 0a. Real-time WebSocket spot trigger for armed pullback entries (_arm_wait_pullback)
             if active_pos is None and armed_pending is not None:
-                live_spot = _get_live_spot_ltp(sym_l, live_dir, cur_day)
+                if datetime.now(IST).strftime("%H:%M") > "10:15":
+                    armed_pending = None
+                else:
+                    live_spot = _get_live_spot_ltp(sym_l, live_dir, cur_day)
                 if live_spot > 0:
                     a_sign = int(armed_pending["sign"])
                     target_px = float(armed_pending["entry"])
@@ -567,6 +575,9 @@ def run_midpoint_loop(
             last_bar_hm = latest_hm
 
             state = step_midpoint_state(bars, symbol=sym_u, scale=scale)
+            if datetime.now(IST).strftime("%H:%M") > "10:15" and active_pos is None:
+                state["open_signals"] = []
+                state["armed_pending"] = None
             lots = max(1, int(os.getenv(lot_env, os.getenv("MIDPOINT_LOTS", os.getenv("TRADING_LOTS", "1"))) or 1))
             qty = lots * lot_size
             product = os.getenv("ORDER_PRODUCT", "NRML").strip().upper() or "NRML"

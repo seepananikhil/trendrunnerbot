@@ -1945,12 +1945,11 @@ export function LivePage() {
                     swingEvents={swingEventsPoll.data?.events ?? []}
                     overlay={
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-md border border-border/60 bg-background/85 px-2 py-1 text-[10px] font-medium backdrop-blur-sm">
-                        <span><span className="text-emerald-500">●</span> ARM CE trigger</span>
-                        <span><span className="text-rose-500">●</span> ARM PE trigger</span>
+                        <span><span className="text-emerald-500">●</span> trigger CE</span>
+                        <span><span className="text-rose-500">●</span> trigger PE</span>
                         <span><span className="text-emerald-500">▲</span> BUY CE</span>
                         <span><span className="text-rose-500">▼</span> BUY PE</span>
-                        <span><span className="text-stone-400">●</span> EXP expired</span>
-                        <span><span className="text-amber-500">●</span> OVR replaced</span>
+                        <span><span className="text-amber-500">■</span> FAIL</span>
                       </div>
                     }
                     showKeyLevels={true}

@@ -1158,9 +1158,7 @@ export function CandleChart({
         })
       }
     }
-    // SWING5 lifecycle markers: ARM = trigger candle, EXP = armed signal died,
-    // OVR = replaced by a newer arm, FAIL = entry execution returned nothing.
-    // CE always green, PE always red; BUY arrows reuse the trade-marker style.
+    // SWING5 lifecycle markers: ARM = power symbol (⚡), ENTER = clean arrows.
     for (const ev of swingEvents) {
       const call = ev.side !== "PE"
       if (ev.kind === "ARM") {
@@ -1168,27 +1166,9 @@ export function CandleChart({
           time: toTime(date, ev.hm),
           position: call ? "belowBar" : "aboveBar",
           color: call ? "#10b981" : "#f43f5e",
-          shape: "circle",
-          size: 1,
-          text: call ? "ARM CE" : "ARM PE",
-        })
-      } else if (ev.kind === "EXPIRED") {
-        m.push({
-          time: toTime(date, ev.hm),
-          position: call ? "belowBar" : "aboveBar",
-          color: "#a8a29e",
-          shape: "circle",
+          shape: "arrowUp",
           size: 0.8,
-          text: "EXP",
-        })
-      } else if (ev.kind === "OVERRIDE") {
-        m.push({
-          time: toTime(date, ev.hm),
-          position: "aboveBar",
-          color: "#f59e0b",
-          shape: "circle",
-          size: 0.8,
-          text: "OVR",
+          text: "⚡",
         })
       } else if (ev.kind === "ENTRY_FAIL") {
         m.push({

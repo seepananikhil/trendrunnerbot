@@ -8,7 +8,9 @@ services:
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
-      - ./portfolio_config.json:/app/portfolio_config.json:ro
+      - ./portfolio_config.json:/app/portfolio_config.json
+      - ./neo_config.json:/app/neo_config.json
+      - ./telegram_config.json:/app/telegram_config.json
     logging:
       driver: "json-file"
       options:
