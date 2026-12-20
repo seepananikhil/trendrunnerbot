@@ -33,6 +33,7 @@ ARM_PULL_OFFSET = 5.0
 ARM_WAIT_BARS = 10
 IMP_BO_EDGE_TOL = 1.0
 SL_FLIP_MAX_HM = "09:45"
+NIFTY_FIRST_ENTRY_MAX_HM = "09:44"
 REV3_TOUCH_TOL = 5
 BOUNCE_MIN_BODY_RATIO = 0.25
 BOUNCE_TOUCH_TOL = 7
@@ -453,10 +454,14 @@ def midpoint_day_state(
         return {"closed": closed, "open": None, "armed": None}
     if sig_raw["kind"] == "BOUNCE" and sig_raw["index"] <= 3 and abs(sig_raw["entry"] - sig_raw["midpoint"]) > 30:
         return {"closed": closed, "open": None, "armed": None}
+    if scale == 1.0 and sig_raw["hm"] > NIFTY_FIRST_ENTRY_MAX_HM:
+        return {"closed": closed, "open": None, "armed": None}
     sig = _arm_wait_pullback(work, sig_raw)
     if not sig:
         armed_sig = _pending_armed_info(work, sig_raw)
         return {"closed": closed, "open": None, "armed": _unscale_sig(armed_sig, scale) if armed_sig else None}
+    if scale == 1.0 and sig["hm"] > NIFTY_FIRST_ENTRY_MAX_HM:
+        return {"closed": closed, "open": None, "armed": None}
     ex = midpoint_trade_exit(work, sig, sl_pts=s_sl, target_pts=s_tgt, trail_arm=s_arm, trail_gap=s_gap)
     if not ex:
         return {"closed": closed, "open": _unscale_sig(sig, scale), "armed": None}

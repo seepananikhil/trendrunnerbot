@@ -981,8 +981,15 @@ def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[lis
     return broker_orders, broker_trades
 
 
+def _active_strategy_ids() -> set[str]:
+    """Return currently registered strategy IDs so removed strategies stay hidden on /performance."""
+    from strategy_registry import STRATEGY_CATALOG
+    return {str(item.get("id") or "").strip() for item in STRATEGY_CATALOG if item.get("id")}
+
+
 def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) -> dict:
     """Return individual ledger trades for one date, filtered by mode/strategy/symbol."""
+    active_ids = _active_strategy_ids()
     date_str = str(date_str or "").strip()[:10]
     mode_u = str(mode or "").strip().upper()
     if mode_u not in ("PAPER", "LIVE"):
@@ -1009,6 +1016,9 @@ def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) ->
                     if mode_u and r_mode != mode_u:
                         continue
                     if strat and strat != "ALL" and str(r.get("strategy_id") or "").strip() != strat:
+                        continue
+                    row_sid = str(r.get("strategy_id") or "").strip()
+                    if row_sid and active_ids and row_sid not in active_ids:
                         continue
                     if sym and sym != "ALL" and str(r.get("symbol") or "").strip().upper() != sym:
                         continue
@@ -1061,6 +1071,7 @@ def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) ->
 
 def _read_strategy_mode_performance() -> dict:
     """Aggregate the unified strategy_trades ledger by strategy x mode (new data only)."""
+    active_ids = _active_strategy_ids()
     candidates = [
         ROOT / "data" / "performance" / "strategy_trades.csv",
         ROOT / "paper" / "performance" / "strategy_trades.csv",
@@ -1082,6 +1093,9 @@ def _read_strategy_mode_performance() -> dict:
                     if key in seen_keys:
                         continue
                     seen_keys.add(key)
+                    row_sid = str(r.get("strategy_id") or "").strip()
+                    if row_sid and active_ids and row_sid not in active_ids:
+                        continue
                     rows.append(r)
         except Exception:
             pass
@@ -1193,6 +1207,9 @@ def _read_calendar_performance(month_str: str) -> dict:
                     if key in seen_keys:
                         continue
                     seen_keys.add(key)
+                    row_sid = str(r.get("strategy_id") or "").strip()
+                    if row_sid and active_ids and row_sid not in active_ids:
+                        continue
                     rows.append(r)
         except Exception:
             pass
@@ -1693,7 +1710,6 @@ class PanelHandler(BaseHTTPRequestHandler):
                 "api_orders": merged_orders,
                 "telemetry": _TELEMETRY_REF,
                 "dual_gate": {"armed": _DUAL_REF.get("armed", {}), "confirmed": _DUAL_REF.get("confirmed")},
-                "logs": _read_recent_logs(60),
                 "checks": _build_health_checks(tok, locked),
             })
             return
