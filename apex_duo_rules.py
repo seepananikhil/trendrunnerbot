@@ -44,9 +44,9 @@ SLOW_VIX_PUT_END_TIME: str = "12:30"
 SLOW_VIX_PUT_BODY_TH: float = 0.85
 
 
-NIFTY_SL_SPOT_PCT: float = 0.0023
+NIFTY_SL_SPOT_PCT: float = 0.0026
 SENSEX_SL_SPOT_PCT: float = 0.0026
-MAX_OR_STRETCH_PCT: float = 0.0025  # 0.25% max distance beyond OR High/Low; wait for pullback if stretched
+MAX_OR_STRETCH_PCT: float = 1.0  # No OR-stretch cap: enter immediate breakouts without waiting for pullback
 
 
 def get_initial_sl_pts(symbol: str, spot_px: float = 0.0) -> float:
