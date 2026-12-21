@@ -37,6 +37,7 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
   })
   const [instruments, setInstruments] = useState("BOTH")
+  const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
   const [setups, setSetups] = useState<Record<string, boolean>>({ trend_runner: true, midpoint: true })
   const [modes, setModes] = useState<Record<string, string>>({ trend_runner: "global", midpoint: "global" })
   const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>>([
@@ -65,13 +66,16 @@ export function SettingsPage() {
       const d = await getJSON<{
         ok?: boolean
         env?: Record<string, string>
-        portfolio?: { trading_instruments?: string; setups?: Record<string, boolean>; modes?: Record<string, string> }
+        portfolio?: { trading_instruments?: string; max_trades_per_day?: number; setups?: Record<string, boolean>; modes?: Record<string, string> }
         strategy_catalog?: Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>
         strategy_modes?: Record<string, string>
         checks?: HealthCheck[]
       }>("/api/settings")
       if (d?.env) setEnv((prev) => ({ ...prev, ...d.env }))
       if (d?.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
+      if (typeof d?.portfolio?.max_trades_per_day === "number" && d.portfolio.max_trades_per_day >= 1) {
+        setMaxTradesPerDay(d.portfolio.max_trades_per_day)
+      }
       if (Array.isArray(d?.strategy_catalog) && d.strategy_catalog.length > 0) {
         setStrategyCatalog(d.strategy_catalog)
         const nextSetups: Record<string, boolean> = {}
@@ -103,7 +107,7 @@ export function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           env: { ...env, STRIKE_MODE: env.SENSEX_STRIKE_MODE },
-          portfolio: { trading_instruments: instruments, setups, modes },
+          portfolio: { trading_instruments: instruments, max_trades_per_day: maxTradesPerDay, reentry: maxTradesPerDay > 1, setups, modes },
           no_manual_unlock: noManualUnlock,
         }),
       })
@@ -351,6 +355,17 @@ export function SettingsPage() {
                 value={env.MIDPOINT_LOTS || env.TRADING_LOTS || "1"}
                 onChange={(e) => setEnv({ ...env, MIDPOINT_LOTS: e.target.value })}
               />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Trend Runner Max Trades / Day</Label>
+              <select
+                value={String(maxTradesPerDay)}
+                onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="2">2 Trades / Day (Re-entry On)</option>
+                <option value="1">1 Trade / Day (No Re-entry)</option>
+              </select>
             </div>
             <div className="sm:col-span-2 pt-2 border-t border-border/60 space-y-2.5">
               <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Strategy Enable / Disable</Label>
