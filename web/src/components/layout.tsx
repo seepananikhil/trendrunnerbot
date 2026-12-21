@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react"
 import { NavLink, useLocation } from "react-router-dom"
 import { useTheme } from "next-themes"
-import { Activity, Terminal, FileText, FlaskConical, Moon, Settings, Sun, Zap } from "lucide-react"
+import { Activity, Terminal, FileText, FlaskConical, Moon, Settings, Sun, TrendingUp, Zap } from "lucide-react"
 import { useStatus } from "@/lib/status"
 import { cn } from "@/lib/utils"
 
@@ -55,6 +55,10 @@ export function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/performance" className={linkCls}>
               <FileText className="size-3.5" />
               <span>Performance</span>
+            </NavLink>
+            <NavLink to="/swing" className={linkCls}>
+              <TrendingUp className="size-3.5" />
+              <span>Swing</span>
             </NavLink>
             <NavLink to="/logs" className={linkCls}>
               <Terminal className="size-3.5" />

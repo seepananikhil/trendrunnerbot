@@ -1536,12 +1536,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 cc = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "public, max-age=3600"
                 self._send_bytes(200, ctype or "application/octet-stream", body, extra_headers={"Cache-Control": cc})
                 return
-            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/logs", "/settings", "/playground", "/login") and (WEB_DIST / "index.html").is_file():
+            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/swing", "/logs", "/settings", "/playground", "/login") and (WEB_DIST / "index.html").is_file():
                 body = (WEB_DIST / "index.html").read_bytes()
                 self._send_bytes(200, "text/html; charset=utf-8", body, extra_headers={"Cache-Control": "no-store"})
                 return
 
-        if parsed_path in ("/", "/scalp", "/performance", "/logs", "/live", "/paper", "/settings", "/playground", "/login"):
+        if parsed_path in ("/", "/scalp", "/performance", "/swing", "/logs", "/live", "/paper", "/settings", "/playground", "/login"):
             self._send_json(503, {"error": "React UI build missing (web/dist/index.html). Run npm run build in web/."})
             return
 
@@ -1604,6 +1604,11 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(401, {"ok": False, "locked": True, "error": "Kotak Neo PIN required"})
             return
 
+        if self.path == "/api/swing/scan":
+            from swing.swing_runner import run_swing_cycle
+            self._send_json(200, run_swing_cycle())
+            return
+
         if parsed_path in ("/api/live-logs", "/api/execution-log", "/api/exececution-log"):
             try:
                 stat = (ROOT / "logs" / "engine.log").stat()
@@ -1643,6 +1648,11 @@ class PanelHandler(BaseHTTPRequestHandler):
             today_s = datetime.now(IST).strftime("%Y-%m-%d")
             events = _swing5_events_from_lines(_read_recent_logs(limit=2000), today_s)
             self._send_json(200, {"ok": True, "date": today_s, "events": events})
+            return
+
+        if parsed_path == "/api/swing/state":
+            from swing.swing_runner import get_swing_state
+            self._send_json(200, get_swing_state())
             return
 
         if parsed_path == "/api/state":
@@ -1989,6 +1999,11 @@ class PanelHandler(BaseHTTPRequestHandler):
 
         if not self._is_authorized():
             self._send_json(401, {"ok": False, "locked": True, "error": "Kotak Neo PIN required"})
+            return
+
+        if self.path == "/api/swing/scan":
+            from swing.swing_runner import run_swing_cycle
+            self._send_json(200, run_swing_cycle())
             return
 
         if self.path in ("/api/auth/reset_pin", "/api/auth/factory_reset"):

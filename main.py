@@ -937,6 +937,9 @@ def main() -> None:
             name=mp_name,
         ).start()
 
+    from swing.swing_runner import run_swing_paper_loop
+    threading.Thread(target=run_swing_paper_loop, args=(STOP_EVENT,), daemon=True, name="swing-paper").start()
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 
