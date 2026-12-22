@@ -52,8 +52,11 @@ MIN_TREND_VIX_LEVEL: float = 14.0
 MIN_TREND_VIX_EXPANDING_LEVEL: float = 12.5
 DUAL_ACTIVATION_WINDOW_SECS: int = 3600
 SLOW_VIX_PUT_START_TIME: str = "10:15"
-SLOW_VIX_PUT_END_TIME: str = "12:30"
+SLOW_VIX_PUT_END_TIME: str = "10:45"
 SLOW_VIX_PUT_BODY_TH: float = 0.85
+SLOW_VIX_CALL_START_TIME: str = "10:15"
+SLOW_VIX_CALL_END_TIME: str = "10:45"
+SLOW_VIX_CALL_BODY_TH: float = 0.85
 
 
 NIFTY_SL_SPOT_PCT: float = 0.0026
@@ -146,6 +149,49 @@ def evaluate_bo_candle(
     return None
 
 
+def _evaluate_slow_vix_candle(
+    symbol: str,
+    side: str,
+    o: float,
+    h: float,
+    l: float,
+    c: float,
+    t_str: str,
+    level: float,
+    vwap: Optional[float],
+    ema200: Optional[float],
+) -> Optional[str]:
+    """
+    Shared Slow-VIX high-conviction breakout/breakdown evaluator (10:15-10:45, ignores vix_chg).
+    Requires close beyond rolling Day H/L, VWAP, and 1m 200-EMA with >=0.85 body.
+    """
+    start_t = SLOW_VIX_CALL_START_TIME if side == "CALL" else SLOW_VIX_PUT_START_TIME
+    end_t = SLOW_VIX_CALL_END_TIME if side == "CALL" else SLOW_VIX_PUT_END_TIME
+    body_th = SLOW_VIX_CALL_BODY_TH if side == "CALL" else SLOW_VIX_PUT_BODY_TH
+    if not (start_t <= t_str <= end_t):
+        return None
+    if vwap is None or ema200 is None or ema200 <= 0.0:
+        return None
+    rng = h - l
+    body_ratio = abs(c - o) / rng if rng > 0 else 0.0
+    if body_ratio < body_th:
+        return None
+    wick_tol = get_wick_tol_pts(symbol)
+    if side == "CALL":
+        upper_wick_pts = h - max(o, c)
+        upper_wick_pct = upper_wick_pts / rng if rng > 0 else 0.0
+        wick_ok = (upper_wick_pct <= WICK_PCT_MAX) or (upper_wick_pts <= wick_tol)
+        if (c > level) and (c > o) and (c > vwap) and (c > ema200) and wick_ok:
+            return "CALL"
+    else:
+        lower_wick_pts = min(o, c) - l
+        lower_wick_pct = lower_wick_pts / rng if rng > 0 else 0.0
+        wick_ok = (lower_wick_pct <= WICK_PCT_MAX) or (lower_wick_pts <= wick_tol)
+        if (c < level) and (c < o) and (c < vwap) and (c < ema200) and wick_ok:
+            return "PUT"
+    return None
+
+
 def evaluate_slow_vix_put_candle(
     symbol: str,
     o: float,
@@ -158,32 +204,24 @@ def evaluate_slow_vix_put_candle(
     vwap: Optional[float],
     ema200: Optional[float],
 ) -> Optional[str]:
-    """
-    Evaluate high-conviction slow/falling-VIX PUT breakdown (10:15-12:30).
-    Requires close below ORB Low, VWAP, and 1m 200-EMA with >=0.85 body.
-    """
-    if not (SLOW_VIX_PUT_START_TIME <= t_str <= SLOW_VIX_PUT_END_TIME):
-        return None
-    if vix_chg >= 1.8:
-        return None
-    if vwap is None or ema200 is None or ema200 <= 0.0:
-        return None
-    rng = h - l
-    body_ratio = abs(c - o) / rng if rng > 0 else 0.0
-    lower_wick_pts = min(o, c) - l
-    lower_wick_pct = lower_wick_pts / rng if rng > 0 else 0.0
-    wick_tol = get_wick_tol_pts(symbol)
-    short_wick_ok = (lower_wick_pct <= WICK_PCT_MAX) or (lower_wick_pts <= wick_tol)
-    if (
-        (c < level_low)
-        and (c < o)
-        and (c < vwap)
-        and (c < ema200)
-        and (body_ratio >= SLOW_VIX_PUT_BODY_TH)
-        and short_wick_ok
-    ):
-        return "PUT"
-    return None
+    """Evaluate high-conviction Slow-VIX PUT breakdown (10:15-10:45, ignores vix_chg)."""
+    return _evaluate_slow_vix_candle(symbol, "PUT", o, h, l, c, t_str, level_low, vwap, ema200)
+
+
+def evaluate_slow_vix_call_candle(
+    symbol: str,
+    o: float,
+    h: float,
+    l: float,
+    c: float,
+    vix_chg: float,
+    t_str: str,
+    level_high: float,
+    vwap: Optional[float],
+    ema200: Optional[float],
+) -> Optional[str]:
+    """Evaluate high-conviction Slow-VIX CALL breakout (10:15-10:45, ignores vix_chg)."""
+    return _evaluate_slow_vix_candle(symbol, "CALL", o, h, l, c, t_str, level_high, vwap, ema200)
 
 
 def evaluate_or_hl_reentry_candle(

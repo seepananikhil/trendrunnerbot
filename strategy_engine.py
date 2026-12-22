@@ -42,6 +42,7 @@ import pandas as pd
 
 from apex_duo_rules import (
     evaluate_bo_candle,
+    evaluate_slow_vix_call_candle,
     evaluate_slow_vix_put_candle,
     evaluate_or_hl_reentry_candle,
     check_initial_sl,
@@ -930,7 +931,7 @@ class TrendRunnerPaperEngine:
                         sig = "LONG"
                         stage_name = "VIX_TRAP"
 
-            # --- SETUP 3: Slow-VIX PUT (10:15–12:30, allowed even during 11:00–11:59 & VIX-Crush days) ---
+            # --- SETUP 3: Slow-VIX CALL / PUT (10:15–10:45, ignores vix_chg; allowed during VIX-Crush days) ---
             if sig is None and self.enable_trend_runner and (not self.slow_vix_put_done):
                 sv_side = evaluate_slow_vix_put_candle(
                     self.symbol, o, h, l, c, vix_chg, t_str, self.dyn_or_low, vwap, self.last_1m_ema200
@@ -938,6 +939,13 @@ class TrendRunnerPaperEngine:
                 if sv_side == "PUT":
                     sig = "SHORT"
                     stage_name = "SLOW_VIX_PUT"
+                else:
+                    sv_call = evaluate_slow_vix_call_candle(
+                        self.symbol, o, h, l, c, vix_chg, t_str, self.dyn_or_high, vwap, self.last_1m_ema200
+                    )
+                    if sv_call == "CALL":
+                        sig = "LONG"
+                        stage_name = "SLOW_VIX_CALL"
 
             # --- SETUP 4: Simultaneous Dual-Confluence Follow (enter when partner confirms our armed setup) ---
             if sig is None and self.dual_follow_fn is not None and (not in_vix_crush) and not ("11:00" <= t_str < "12:00"):
@@ -1132,7 +1140,7 @@ class TrendRunnerPaperEngine:
                 "addon_max_fav": 0.0,
                 "addon_pnl_pts": 0.0,
             }
-            if stage_name == "SLOW_VIX_PUT":
+            if stage_name in ("SLOW_VIX_PUT", "SLOW_VIX_CALL"):
                 self.slow_vix_put_done = True
 
             if self.on_entry_fn:
