@@ -10,9 +10,9 @@
   "require_dual_activation": true,
   "require_dual_ema20_cross": true,
   "dual_activation_window_mins": 60,
-  "trailing_mode": "ema20_5m",
-  "sensex_trailing_mode": "ema20_5m",
-  "nifty_trailing_mode": "ema20_5m",
+  "trailing_mode": "spot_ratchet",
+  "sensex_trailing_mode": "spot_ratchet",
+  "nifty_trailing_mode": "spot_ratchet",
   "setups": {
     "trend_runner": true,
     "midpoint": true

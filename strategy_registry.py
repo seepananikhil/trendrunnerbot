@@ -21,6 +21,7 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "description": "15m ORB + VIX Dual Confluence (NIFTY / SENSEX)",
         "instruments": ["NIFTY", "SENSEX"],
         "default_enabled": True,
+        "default_mode": "paper",
     },
     {
         "id": "trend_runner_expiry",
@@ -28,6 +29,7 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "description": "Expiry-day W1 ATM sidecar with strict spot-point target",
         "instruments": ["NIFTY", "SENSEX"],
         "default_enabled": False,
+        "default_mode": "paper",
     },
     {
         "id": "midpoint",
@@ -35,6 +37,7 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "description": "NIFTY ATM 1m midpoint scalper",
         "instruments": ["NIFTY"],
         "default_enabled": True,
+        "default_mode": "paper",
     },
     {
         "id": "midpoint_sensex",
@@ -123,7 +126,11 @@ def resolve_non_conflicting_strike(
         pos = eng.get("active_position") if isinstance(eng, dict) else getattr(eng, "active_position", None)
         if not pos:
             continue
-        pos_sym = str(pos.get("symbol") or ("NIFTY" if str(key).lower() in ("nifty", "midpoint") else str(key))).upper()
+        raw_sym = pos.get("symbol") or (getattr(eng, "symbol", None) if not isinstance(eng, dict) else None)
+        if not raw_sym:
+            kl = str(key).lower()
+            raw_sym = "SENSEX" if "sensex" in kl else "NIFTY"
+        pos_sym = str(raw_sym).upper()
         if pos_sym != sym_u:
             continue
         if str(pos.get("opt_type") or "").upper() != opt_u:

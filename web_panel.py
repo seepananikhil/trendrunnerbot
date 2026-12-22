@@ -2235,6 +2235,10 @@ class PanelHandler(BaseHTTPRequestHandler):
                                     merged_modes[str(mk)] = mv_n
                             port_updates = {**port_updates, "modes": merged_modes}
                         pcfg.update(port_updates)
+                        for ek, pk in (("nifty", "nifty_trailing_mode"), ("sensex", "sensex_trailing_mode")):
+                            tm_val = port_updates.get(pk) or port_updates.get("trailing_mode")
+                            if tm_val and ek in _ENGINES_REF and hasattr(_ENGINES_REF[ek], "trailing_mode"):
+                                _ENGINES_REF[ek].trailing_mode = str(tm_val).strip().lower()
                         with tempfile.NamedTemporaryFile("w", dir=PORTFOLIO_PATH.parent, encoding="utf-8", delete=False) as tmp:
                             json.dump(pcfg, tmp, indent=2)
                         try:

@@ -44,12 +44,14 @@ export function SettingsPage() {
   })
   const [instruments, setInstruments] = useState("BOTH")
   const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
+  const [niftyTrailingMode, setNiftyTrailingMode] = useState<string>("spot_ratchet")
+  const [sensexTrailingMode, setSensexTrailingMode] = useState<string>("spot_ratchet")
   const [setups, setSetups] = useState<Record<string, boolean>>({ trend_runner: true, trend_runner_expiry: false, midpoint: true, midpoint_sensex: true })
-  const [modes, setModes] = useState<Record<string, string>>({ trend_runner: "global", trend_runner_expiry: "global", midpoint: "global", midpoint_sensex: "paper" })
+  const [modes, setModes] = useState<Record<string, string>>({ trend_runner: "paper", trend_runner_expiry: "paper", midpoint: "paper", midpoint_sensex: "paper" })
   const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>>([
-    { id: "trend_runner", name: "Trend Runner", description: "15m ORB + VIX Dual Confluence", instruments: ["NIFTY", "SENSEX"], enabled: true, mode: "global" },
-    { id: "trend_runner_expiry", name: "Trend Runner Expiry", description: "Expiry-day W1 ATM sidecar with strict spot-point target", instruments: ["NIFTY", "SENSEX"], enabled: false, mode: "global" },
-    { id: "midpoint", name: "50% Midpoint (NIFTY)", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "global" },
+    { id: "trend_runner", name: "Trend Runner", description: "15m ORB + VIX Dual Confluence", instruments: ["NIFTY", "SENSEX"], enabled: true, mode: "paper" },
+    { id: "trend_runner_expiry", name: "Trend Runner Expiry", description: "Expiry-day W1 ATM sidecar with strict spot-point target", instruments: ["NIFTY", "SENSEX"], enabled: false, mode: "paper" },
+    { id: "midpoint", name: "50% Midpoint (NIFTY)", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "paper" },
     { id: "midpoint_sensex", name: "50% Midpoint (SENSEX)", description: "SENSEX ATM 1m midpoint scalper", instruments: ["SENSEX"], enabled: true, mode: "paper" },
   ])
   const [checks, setChecks] = useState<HealthCheck[]>([])
@@ -74,7 +76,15 @@ export function SettingsPage() {
       const d = await getJSON<{
         ok?: boolean
         env?: Record<string, string>
-        portfolio?: { trading_instruments?: string; max_trades_per_day?: number; setups?: Record<string, boolean>; modes?: Record<string, string> }
+        portfolio?: {
+          trading_instruments?: string
+          max_trades_per_day?: number
+          trailing_mode?: string
+          nifty_trailing_mode?: string
+          sensex_trailing_mode?: string
+          setups?: Record<string, boolean>
+          modes?: Record<string, string>
+        }
         strategy_catalog?: Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>
         strategy_modes?: Record<string, string>
         checks?: HealthCheck[]
@@ -84,13 +94,20 @@ export function SettingsPage() {
       if (typeof d?.portfolio?.max_trades_per_day === "number" && d.portfolio.max_trades_per_day >= 1) {
         setMaxTradesPerDay(d.portfolio.max_trades_per_day)
       }
+      if (d?.portfolio?.nifty_trailing_mode || d?.portfolio?.trailing_mode) {
+        setNiftyTrailingMode(String(d.portfolio.nifty_trailing_mode || d.portfolio.trailing_mode))
+      }
+      if (d?.portfolio?.sensex_trailing_mode || d?.portfolio?.trailing_mode) {
+        setSensexTrailingMode(String(d.portfolio.sensex_trailing_mode || d.portfolio.trailing_mode))
+      }
       if (Array.isArray(d?.strategy_catalog) && d.strategy_catalog.length > 0) {
         setStrategyCatalog(d.strategy_catalog)
         const nextSetups: Record<string, boolean> = {}
         const nextModes: Record<string, string> = {}
         for (const s of d.strategy_catalog) {
           nextSetups[s.id] = Boolean(s.enabled)
-          nextModes[s.id] = String(s.mode || d.strategy_modes?.[s.id] || "global")
+          const rawMode = String(s.mode || d.strategy_modes?.[s.id] || "paper").toLowerCase()
+          nextModes[s.id] = rawMode === "live" || rawMode === "paper" ? rawMode : (s.effective_mode === "live" ? "live" : "paper")
         }
         setSetups(nextSetups)
         setModes(nextModes)
@@ -115,7 +132,16 @@ export function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           env: { ...env, STRIKE_MODE: env.SENSEX_STRIKE_MODE },
-          portfolio: { trading_instruments: instruments, max_trades_per_day: maxTradesPerDay, reentry: maxTradesPerDay > 1, setups, modes },
+          portfolio: {
+            trading_instruments: instruments,
+            max_trades_per_day: maxTradesPerDay,
+            reentry: maxTradesPerDay > 1,
+            trailing_mode: niftyTrailingMode,
+            nifty_trailing_mode: niftyTrailingMode,
+            sensex_trailing_mode: sensexTrailingMode,
+            setups,
+            modes,
+          },
           no_manual_unlock: noManualUnlock,
         }),
       })
@@ -260,37 +286,6 @@ export function SettingsPage() {
       {tab === "strategy" && (
         <div className="space-y-4">
           <Card>
-            <CardHeader className="py-3 px-4 border-b border-border/60">
-              <CardTitle className="text-sm font-bold">Global Execution &amp; Instruments</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-1.5">
-                <Label>Global Execution Mode</Label>
-                <select
-                  value={env.TRADING_MODE || "paper"}
-                  onChange={(e) => setEnv({ ...env, TRADING_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
-                >
-                  <option value="paper">PAPER (Simulation)</option>
-                  <option value="live">LIVE (Real Kotak Orders)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Active Instruments</Label>
-                <select
-                  value={instruments}
-                  onChange={(e) => setInstruments(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
-                >
-                  <option value="BOTH">NIFTY + SENSEX (Trade Both)</option>
-                  <option value="SENSEX">SENSEX Only (Dual Activation On)</option>
-                  <option value="NIFTY">NIFTY Only (Dual Activation On)</option>
-                </select>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
             <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between gap-3">
               <div>
                 <CardTitle className="text-sm font-bold">Trend Runner</CardTitle>
@@ -299,13 +294,12 @@ export function SettingsPage() {
               <div className="flex items-center gap-2.5">
                 <select
                   aria-label="Trend Runner execution mode"
-                  value={modes.trend_runner || "global"}
+                  value={modes.trend_runner === "live" ? "live" : "paper"}
                   onChange={(e) => setModes({ ...modes, trend_runner: e.target.value })}
-                  className="h-8 rounded-md border border-input bg-background px-2 text-[11px] font-semibold cursor-pointer"
+                  className="h-8 rounded-md border border-input bg-background px-2 py-0 text-[11px] font-semibold cursor-pointer"
                 >
-                  <option value="global">Follow Global ({String(env.TRADING_MODE || "paper").toUpperCase()})</option>
-                  <option value="paper">Paper</option>
-                  <option value="live">Live</option>
+                  <option value="paper">PAPER</option>
+                  <option value="live">LIVE</option>
                 </select>
                 <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
                   <input
@@ -320,11 +314,32 @@ export function SettingsPage() {
             </CardHeader>
             <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="space-y-1.5">
+                <Label>Active Instruments</Label>
+                <select
+                  value={instruments}
+                  onChange={(e) => setInstruments(e.target.value)}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="BOTH">NIFTY + SENSEX (Trade Both)</option>
+                  <option value="SENSEX">SENSEX Only (Dual Activation On)</option>
+                  <option value="NIFTY">NIFTY Only (Dual Activation On)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Default Lots</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={env.TRADING_LOTS || "1"}
+                  onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label>NIFTY Strike Depth</Label>
                 <select
                   value={env.NIFTY_STRIKE_MODE || "otm100"}
                   onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="otm100">OTM +100 (Locked Weekly)</option>
                   <option value="otm150">OTM +150</option>
@@ -338,7 +353,7 @@ export function SettingsPage() {
                 <select
                   value={env.SENSEX_STRIKE_MODE || "otm300"}
                   onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="otm300">OTM +300 (Locked Weekly)</option>
                   <option value="otm200">OTM +200</option>
@@ -352,7 +367,7 @@ export function SettingsPage() {
                 <select
                   value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
                   onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="WEEKLY">Weekly (Nearest Expiry)</option>
                   <option value="MONTHLY">Monthly (Auto-Rollover)</option>
@@ -364,7 +379,7 @@ export function SettingsPage() {
                   type="number"
                   min={0}
                   max={7}
-                  value={env.ROLLOVER_DTE ?? "0"}
+                  value={env.ROLLOVER_DTE || "0"}
                   onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
                 />
               </div>
@@ -373,30 +388,43 @@ export function SettingsPage() {
                 <select
                   value={env.SIZING_MODE || "fixed"}
                   onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
                   <option value="auto_scale">Auto Step-Up</option>
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label>Default Lots</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={env.TRADING_LOTS || "1"}
-                  onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
                 <Label>Max Trades / Day</Label>
                 <select
                   value={String(maxTradesPerDay)}
                   onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="2">2 Trades / Day (Re-entry On)</option>
                   <option value="1">1 Trade / Day (No Re-entry)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>NIFTY Trailing SL Mode</Label>
+                <select
+                  value={niftyTrailingMode}
+                  onChange={(e) => setNiftyTrailingMode(e.target.value)}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="spot_ratchet">Ratchet Profit Locks (+20 / +50 / +110p)</option>
+                  <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>SENSEX Trailing SL Mode</Label>
+                <select
+                  value={sensexTrailingMode}
+                  onChange={(e) => setSensexTrailingMode(e.target.value)}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="spot_ratchet">Ratchet Profit Locks (+80 / +180 / +350p)</option>
+                  <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
                 </select>
               </div>
               <div className="space-y-1.5">
@@ -404,7 +432,7 @@ export function SettingsPage() {
                 <select
                   value={String(env.ENABLE_RETRACE_ADDON || "false")}
                   onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="false">Disabled (1L Base Only)</option>
                   <option value="true">Enabled (30p Retrace + Day H/L Break, BE @ +75p)</option>
@@ -416,7 +444,7 @@ export function SettingsPage() {
                   <select
                     value={String(env.RETRACE_ADDON_BE || "true")}
                     onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                   >
                     <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
                     <option value="false">Disabled (Swing SL Only)</option>
@@ -435,13 +463,12 @@ export function SettingsPage() {
               <div className="flex items-center gap-2.5">
                 <select
                   aria-label="Trend Runner Expiry execution mode"
-                  value={modes.trend_runner_expiry || "global"}
+                  value={modes.trend_runner_expiry === "live" ? "live" : "paper"}
                   onChange={(e) => setModes({ ...modes, trend_runner_expiry: e.target.value })}
-                  className="h-8 rounded-md border border-input bg-background px-2 text-[11px] font-semibold cursor-pointer"
+                  className="h-8 rounded-md border border-input bg-background px-2 py-0 text-[11px] font-semibold cursor-pointer"
                 >
-                  <option value="global">Follow Global ({String(env.TRADING_MODE || "paper").toUpperCase()})</option>
-                  <option value="paper">Paper</option>
-                  <option value="live">Live</option>
+                  <option value="paper">PAPER</option>
+                  <option value="live">LIVE</option>
                 </select>
                 <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
                   <input
@@ -469,7 +496,7 @@ export function SettingsPage() {
                 <select
                   value={env.EXPIRY_STRIKE_MODE || "atm"}
                   onChange={(e) => setEnv({ ...env, EXPIRY_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="atm">ATM (Recommended Low-Cost)</option>
                   <option value="otm50">OTM +50 / +100</option>
@@ -482,7 +509,7 @@ export function SettingsPage() {
                   type="number"
                   min={0}
                   step={10}
-                  value={env.EXPIRY_NIFTY_TARGET_PTS ?? "150"}
+                  value={env.EXPIRY_NIFTY_TARGET_PTS || "150"}
                   onChange={(e) => setEnv({ ...env, EXPIRY_NIFTY_TARGET_PTS: e.target.value })}
                 />
               </div>
@@ -492,7 +519,7 @@ export function SettingsPage() {
                   type="number"
                   min={0}
                   step={25}
-                  value={env.EXPIRY_SENSEX_TARGET_PTS ?? "500"}
+                  value={env.EXPIRY_SENSEX_TARGET_PTS || "500"}
                   onChange={(e) => setEnv({ ...env, EXPIRY_SENSEX_TARGET_PTS: e.target.value })}
                 />
               </div>
@@ -519,13 +546,12 @@ export function SettingsPage() {
                       <span onClick={(e) => e.stopPropagation()} className="shrink-0">
                         <select
                           aria-label={`${item.name} execution mode`}
-                          value={modes[item.id] || item.mode || "global"}
+                          value={modes[item.id] === "live" ? "live" : "paper"}
                           onChange={(e) => setModes({ ...modes, [item.id]: e.target.value })}
-                          className="h-8 rounded-md border border-input bg-background px-1.5 text-[11px] font-semibold cursor-pointer"
+                          className="h-8 rounded-md border border-input bg-background px-2 py-0 text-[11px] font-semibold cursor-pointer"
                         >
-                          <option value="global">Follow Global</option>
-                          <option value="paper">Paper</option>
-                          <option value="live">Live</option>
+                          <option value="paper">PAPER</option>
+                          <option value="live">LIVE</option>
                         </select>
                       </span>
                       <input
@@ -564,7 +590,7 @@ export function SettingsPage() {
                   <select
                     value={String(env.RISK_GUARDIAN_ENABLED || "true").toLowerCase() === "false" ? "false" : "true"}
                     onChange={(e) => setEnv({ ...env, RISK_GUARDIAN_ENABLED: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                   >
                     <option value="true">Enabled (Active)</option>
                     <option value="false">Disabled (Off)</option>
@@ -575,7 +601,7 @@ export function SettingsPage() {
                   <select
                     value={String(env.RISK_GUARDIAN_AUTO_CLOSE || "true").toLowerCase() === "false" ? "false" : "true"}
                     onChange={(e) => setEnv({ ...env, RISK_GUARDIAN_AUTO_CLOSE: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                   >
                     <option value="true">Auto Square-Off (On)</option>
                     <option value="false">Alert Only (Off)</option>
@@ -628,7 +654,7 @@ export function SettingsPage() {
                       }
                       setEnv({ ...env, NO_MANUAL_TRADES: next })
                     }}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                   >
                     <option value="true">Block &amp; Auto Square-Off (Recommended Default)</option>
                     <option value="false">Allowed (Manual Scalp Terminal Enabled)</option>
@@ -652,7 +678,7 @@ export function SettingsPage() {
                   <select
                     value={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false" ? "false" : "true"}
                     onChange={(e) => setEnv({ ...env, PER_TRADE_AUTO_CUT: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                   >
                     <option value="true">Enabled</option>
                     <option value="false">Disabled (Off)</option>
@@ -734,7 +760,7 @@ export function SettingsPage() {
                 <select
                   value={String(env.PER_TRADE_TARGET_AUTO || "false").toLowerCase() === "true" ? "true" : "false"}
                   onChange={(e) => setEnv({ ...env, PER_TRADE_TARGET_AUTO: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="false">Open (Trail Runner · Off)</option>
                   <option value="true">Fixed Per-Lot Target</option>
@@ -868,7 +894,7 @@ export function SettingsPage() {
                 <select
                   value={env.TRADING_MODE || "paper"}
                   onChange={(e) => setEnv({ ...env, TRADING_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="paper">Paper (Recommended First)</option>
                   <option value="live">Live (Real Money)</option>
@@ -879,7 +905,7 @@ export function SettingsPage() {
                 <select
                   value={instruments}
                   onChange={(e) => setInstruments(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="NIFTY">NIFTY</option>
                   <option value="SENSEX">SENSEX</option>
@@ -891,7 +917,7 @@ export function SettingsPage() {
                 <select
                   value={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false" ? "false" : "true"}
                   onChange={(e) => setEnv({ ...env, PER_TRADE_AUTO_CUT: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
                   <option value="true">Enabled (Recommended)</option>
                   <option value="false">Disabled (Off)</option>
@@ -977,7 +1003,7 @@ export function SettingsPage() {
                   }
                   setEnv({ ...env, NO_MANUAL_TRADES: next })
                 }}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
               >
                 <option value="true">Block &amp; Auto Square-Off (Recommended Default)</option>
                 <option value="false">Allowed (Manual Scalp Terminal Enabled)</option>
