@@ -759,7 +759,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     entry_gate_fn=entry_gate,
                     exit_gate_fn=exit_gate,
                     dual_follow_fn=dual_follow,
-                    dual_exit_fn=None,
+                    dual_exit_fn=(None if expiry_sidecar else get_pending_dual_exit),
                     on_entry_fn=make_entry_handler(
                         sym_upper, lot_size, strategy_id=sid, engine_key=eng_key,
                         expiry_mode=eng_expiry_mode, rollover_dte=eng_rollover_dte,
@@ -841,6 +841,8 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     res = engine.evaluate_bar(bar, or_high, or_low, or_range, vix_curr, next_bar_open=next_open)
                     if res:
                         logger.info(f"[{log_tag}] Position Event: {res}")
+                        if not expiry_sidecar and isinstance(res, dict) and str(res.get("exit_reason") or "") == "STOP_LOSS":
+                            signal_partner_dual_exit(sym_upper, "STOP_LOSS")
                     processed_times.add(bar_t)
             last_processed_idx = max(0, len(df1) - 1)
             latest_bar = df1.iloc[-1]
