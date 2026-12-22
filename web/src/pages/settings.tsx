@@ -300,72 +300,6 @@ export function SettingsPage() {
 
       {tab === "strategies" && (
         <div className="space-y-4">
-          <Card>
-            <CardHeader className="py-2.5 px-4 border-b border-border/60">
-              <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Shared Defaults (Lots &amp; Strikes)</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-              <div className="space-y-1">
-                <Label>Default Lots</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={env.TRADING_LOTS || "1"}
-                  onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>NIFTY Strike</Label>
-                <select
-                  value={env.NIFTY_STRIKE_MODE || "otm100"}
-                  onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-2.5 py-0 text-xs font-semibold"
-                >
-                  <option value="otm100">OTM +100</option>
-                  <option value="otm150">OTM +150</option>
-                  <option value="atm">ATM</option>
-                  <option value="itm100">ITM -100</option>
-                  <option value="itm150">ITM -150</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label>SENSEX Strike</Label>
-                <select
-                  value={env.SENSEX_STRIKE_MODE || "otm300"}
-                  onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-2.5 py-0 text-xs font-semibold"
-                >
-                  <option value="otm300">OTM +300</option>
-                  <option value="otm200">OTM +200</option>
-                  <option value="atm">ATM</option>
-                  <option value="itm200">ITM -200</option>
-                  <option value="itm300">ITM -300</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label>Expiry Mode</Label>
-                <select
-                  value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
-                  onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-2.5 py-0 text-xs font-semibold"
-                >
-                  <option value="WEEKLY">Weekly</option>
-                  <option value="MONTHLY">Monthly</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label>Rollover (DTE ≤)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={7}
-                  value={env.ROLLOVER_DTE || "0"}
-                  onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
-                />
-              </div>
-            </CardContent>
-          </Card>
-
           <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
             {([
               ["trend_runner", "Trend Runner"],
@@ -430,7 +364,7 @@ export function SettingsPage() {
                 </div>
               </CardHeader>
               <CardContent className="p-4 space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>Instruments</Label>
                     <select
@@ -442,6 +376,64 @@ export function SettingsPage() {
                       <option value="SENSEX">SENSEX Only</option>
                       <option value="NIFTY">NIFTY Only</option>
                     </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Lots</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={env.TRADING_LOTS || "1"}
+                      onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>NIFTY Strike</Label>
+                    <select
+                      value={env.NIFTY_STRIKE_MODE || "otm100"}
+                      onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="otm100">OTM +100</option>
+                      <option value="otm150">OTM +150</option>
+                      <option value="atm">ATM</option>
+                      <option value="itm100">ITM -100</option>
+                      <option value="itm150">ITM -150</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>SENSEX Strike</Label>
+                    <select
+                      value={env.SENSEX_STRIKE_MODE || "otm300"}
+                      onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="otm300">OTM +300</option>
+                      <option value="otm200">OTM +200</option>
+                      <option value="atm">ATM</option>
+                      <option value="itm200">ITM -200</option>
+                      <option value="itm300">ITM -300</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Expiry Mode</Label>
+                    <select
+                      value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
+                      onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="WEEKLY">Weekly</option>
+                      <option value="MONTHLY">Monthly</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Rollover (DTE ≤)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={7}
+                      value={env.ROLLOVER_DTE || "0"}
+                      onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Trailing SL Mode</Label>
