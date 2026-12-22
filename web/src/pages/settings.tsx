@@ -14,10 +14,10 @@ interface HealthCheck {
   detail: string
 }
 
-type SettingsTab = "strategy" | "risk" | "broker" | "system"
+type SettingsTab = "trend_runner" | "trend_runner_expiry" | "midpoint" | "risk" | "broker" | "system"
 
 export function SettingsPage() {
-  const [tab, setTab] = useState<SettingsTab>("strategy")
+  const [tab, setTab] = useState<SettingsTab>("trend_runner")
   const [env, setEnv] = useState<Record<string, string>>({
     TRADING_MODE: "paper",
     SENSEX_STRIKE_MODE: "otm300",
@@ -38,12 +38,15 @@ export function SettingsPage() {
     ENABLE_RETRACE_ADDON: "false",
     RETRACE_ADDON_BE: "true",
     EXPIRY_LOTS: "1",
+    EXPIRY_INSTRUMENTS: "BOTH",
     EXPIRY_STRIKE_MODE: "atm",
     EXPIRY_NIFTY_TARGET_PTS: "150",
     EXPIRY_SENSEX_TARGET_PTS: "500",
   })
   const [instruments, setInstruments] = useState("BOTH")
   const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
+  const [requireDualActivation, setRequireDualActivation] = useState<boolean>(true)
+  const [requireDualEma20Cross, setRequireDualEma20Cross] = useState<boolean>(true)
   const [niftyTrailingMode, setNiftyTrailingMode] = useState<string>("spot_ratchet")
   const [sensexTrailingMode, setSensexTrailingMode] = useState<string>("spot_ratchet")
   const [setups, setSetups] = useState<Record<string, boolean>>({ trend_runner: true, trend_runner_expiry: false, midpoint: true, midpoint_sensex: true })
@@ -79,6 +82,8 @@ export function SettingsPage() {
         portfolio?: {
           trading_instruments?: string
           max_trades_per_day?: number
+          require_dual_activation?: boolean
+          require_dual_ema20_cross?: boolean
           trailing_mode?: string
           nifty_trailing_mode?: string
           sensex_trailing_mode?: string
@@ -93,6 +98,12 @@ export function SettingsPage() {
       if (d?.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
       if (typeof d?.portfolio?.max_trades_per_day === "number" && d.portfolio.max_trades_per_day >= 1) {
         setMaxTradesPerDay(d.portfolio.max_trades_per_day)
+      }
+      if (typeof d?.portfolio?.require_dual_activation === "boolean") {
+        setRequireDualActivation(d.portfolio.require_dual_activation)
+      }
+      if (typeof d?.portfolio?.require_dual_ema20_cross === "boolean") {
+        setRequireDualEma20Cross(d.portfolio.require_dual_ema20_cross)
       }
       if (d?.portfolio?.nifty_trailing_mode || d?.portfolio?.trailing_mode) {
         setNiftyTrailingMode(String(d.portfolio.nifty_trailing_mode || d.portfolio.trailing_mode))
@@ -136,6 +147,8 @@ export function SettingsPage() {
             trading_instruments: instruments,
             max_trades_per_day: maxTradesPerDay,
             reentry: maxTradesPerDay > 1,
+            require_dual_activation: requireDualActivation,
+            require_dual_ema20_cross: requireDualEma20Cross,
             trailing_mode: niftyTrailingMode,
             nifty_trailing_mode: niftyTrailingMode,
             sensex_trailing_mode: sensexTrailingMode,
@@ -270,12 +283,14 @@ export function SettingsPage() {
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
-          {tabBtn("strategy", "Strategy & Strikes", Sliders)}
+          {tabBtn("trend_runner", "Trend Runner", Sliders)}
+          {tabBtn("trend_runner_expiry", "Trend Runner Expiry", Sliders)}
+          {tabBtn("midpoint", "50% Midpoint", Sliders)}
           {tabBtn("risk", "Risk & Targets", ShieldAlert)}
           {tabBtn("broker", "Broker & Telegram", KeyRound)}
           {tabBtn("system", "System & Reset", Activity)}
         </div>
-        {(tab === "strategy" || tab === "risk") && (
+        {(tab === "trend_runner" || tab === "trend_runner_expiry" || tab === "midpoint" || tab === "risk") && (
           <Button size="sm" onClick={() => void save()} disabled={saving} className="h-9 gap-1.5 text-xs font-bold px-4">
             <Save className="size-3.5" />
             {saving ? "Saving..." : "Save Settings"}
@@ -283,297 +298,371 @@ export function SettingsPage() {
         )}
       </div>
 
-      {tab === "strategy" && (
+      {tab === "trend_runner" && (
+        <Card>
+          <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-sm font-bold">Trend Runner</CardTitle>
+              <p className="text-[11px] text-muted-foreground">15m ORB + VIX Dual Confluence ({instruments === "BOTH" ? "NIFTY / SENSEX" : instruments})</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setModes({ ...modes, trend_runner: "paper" })}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                    modes.trend_runner !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  PAPER
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModes({ ...modes, trend_runner: "live" })}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                    modes.trend_runner === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  LIVE
+                </button>
+              </div>
+              <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(setups.trend_runner)}
+                  onChange={(e) => setSetups({ ...setups, trend_runner: e.target.checked })}
+                  className="h-4 w-4 accent-emerald-500 cursor-pointer"
+                />
+                <span>{setups.trend_runner ? "Enabled" : "Disabled"}</span>
+              </label>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-1.5">
+              <Label>Active Instruments</Label>
+              <select
+                value={instruments}
+                onChange={(e) => setInstruments(e.target.value)}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="BOTH">NIFTY + SENSEX (Trade Both)</option>
+                <option value="SENSEX">SENSEX Only</option>
+                <option value="NIFTY">NIFTY Only</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Default Lots</Label>
+              <Input
+                type="number"
+                min={1}
+                value={env.TRADING_LOTS || "1"}
+                onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Dual Activation Gate</Label>
+              <select
+                value={requireDualActivation ? "true" : "false"}
+                onChange={(e) => setRequireDualActivation(e.target.value === "true")}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="true">Enabled (Both NIFTY + SENSEX Confirm)</option>
+                <option value="false">Disabled (Independent Index Entries)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Dual EMA20 Cross Exit</Label>
+              <select
+                value={requireDualEma20Cross ? "true" : "false"}
+                onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="true">Enabled (Wait for Both to Cross)</option>
+                <option value="false">Disabled (Exit Independently)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>NIFTY Strike Depth</Label>
+              <select
+                value={env.NIFTY_STRIKE_MODE || "otm100"}
+                onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="otm100">OTM +100 (Locked Weekly)</option>
+                <option value="otm150">OTM +150</option>
+                <option value="atm">ATM</option>
+                <option value="itm100">ITM -100 (OTM -100)</option>
+                <option value="itm150">ITM -150</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>SENSEX Strike Depth</Label>
+              <select
+                value={env.SENSEX_STRIKE_MODE || "otm300"}
+                onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="otm300">OTM +300 (Locked Weekly)</option>
+                <option value="otm200">OTM +200</option>
+                <option value="atm">ATM</option>
+                <option value="itm200">ITM -200 (Recommended Weekly)</option>
+                <option value="itm300">ITM -300</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Expiry Mode</Label>
+              <select
+                value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
+                onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="WEEKLY">Weekly (Nearest Expiry)</option>
+                <option value="MONTHLY">Monthly (Auto-Rollover)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Expiry Rollover (DTE ≤)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={7}
+                value={env.ROLLOVER_DTE || "0"}
+                onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Sizing Mode</Label>
+              <select
+                value={env.SIZING_MODE || "fixed"}
+                onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
+                <option value="auto_scale">Auto Step-Up</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Max Trades / Day</Label>
+              <select
+                value={String(maxTradesPerDay)}
+                onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="2">2 Trades / Day (Re-entry On)</option>
+                <option value="1">1 Trade / Day (No Re-entry)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>NIFTY Trailing SL Mode</Label>
+              <select
+                value={niftyTrailingMode}
+                onChange={(e) => setNiftyTrailingMode(e.target.value)}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="spot_ratchet">Ratchet Profit Locks (+20 / +50 / +110p)</option>
+                <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>SENSEX Trailing SL Mode</Label>
+              <select
+                value={sensexTrailingMode}
+                onChange={(e) => setSensexTrailingMode(e.target.value)}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="spot_ratchet">Ratchet Profit Locks (+80 / +180 / +350p)</option>
+                <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Winning Retrace Add-On (Lot #2)</Label>
+              <select
+                value={String(env.ENABLE_RETRACE_ADDON || "false")}
+                onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="false">Disabled (1L Base Only)</option>
+                <option value="true">Enabled (30p Retrace + Day H/L Break, BE @ +75p)</option>
+              </select>
+            </div>
+            {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
+              <div className="space-y-1.5">
+                <Label>Add-On Lot #2 Breakeven Lock</Label>
+                <select
+                  value={String(env.RETRACE_ADDON_BE || "true")}
+                  onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
+                  <option value="false">Disabled (Swing SL Only)</option>
+                </select>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "trend_runner_expiry" && (
+        <Card>
+          <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-sm font-bold">Trend Runner Expiry (W1 Sidecar)</CardTitle>
+              <p className="text-[11px] text-muted-foreground">Runs in parallel on expiry days only (NIFTY Tue / SENSEX Thu) using current-expiry W1 options &amp; strict spot target.</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setModes({ ...modes, trend_runner_expiry: "paper" })}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                    modes.trend_runner_expiry !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  PAPER
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModes({ ...modes, trend_runner_expiry: "live" })}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                    modes.trend_runner_expiry === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  LIVE
+                </button>
+              </div>
+              <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(setups.trend_runner_expiry)}
+                  onChange={(e) => setSetups({ ...setups, trend_runner_expiry: e.target.checked })}
+                  className="h-4 w-4 accent-emerald-500 cursor-pointer"
+                />
+                <span>{setups.trend_runner_expiry ? "Enabled" : "Disabled"}</span>
+              </label>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-1.5">
+              <Label>Expiry Instruments</Label>
+              <select
+                value={env.EXPIRY_INSTRUMENTS || "BOTH"}
+                onChange={(e) => setEnv({ ...env, EXPIRY_INSTRUMENTS: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="BOTH">NIFTY (Tue) + SENSEX (Thu)</option>
+                <option value="NIFTY">NIFTY Only (Tuesday)</option>
+                <option value="SENSEX">SENSEX Only (Thursday)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Sidecar Lots</Label>
+              <Input
+                type="number"
+                min={1}
+                value={env.EXPIRY_LOTS || "1"}
+                onChange={(e) => setEnv({ ...env, EXPIRY_LOTS: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Sidecar Strike Depth (W1 Current Expiry)</Label>
+              <select
+                value={env.EXPIRY_STRIKE_MODE || "atm"}
+                onChange={(e) => setEnv({ ...env, EXPIRY_STRIKE_MODE: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+              >
+                <option value="atm">ATM (Recommended Low-Cost)</option>
+                <option value="otm50">OTM +50 / +100</option>
+                <option value="otm100">OTM +100 / +200</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>NIFTY Strict Spot Target (pts, 0 = Hold to Exit)</Label>
+              <Input
+                type="number"
+                min={0}
+                step={10}
+                value={env.EXPIRY_NIFTY_TARGET_PTS || "150"}
+                onChange={(e) => setEnv({ ...env, EXPIRY_NIFTY_TARGET_PTS: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>SENSEX Strict Spot Target (pts, 0 = Hold to Exit)</Label>
+              <Input
+                type="number"
+                min={0}
+                step={25}
+                value={env.EXPIRY_SENSEX_TARGET_PTS || "500"}
+                onChange={(e) => setEnv({ ...env, EXPIRY_SENSEX_TARGET_PTS: e.target.value })}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "midpoint" && (
         <div className="space-y-4">
-          <Card>
-            <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-sm font-bold">Trend Runner</CardTitle>
-                <p className="text-[11px] text-muted-foreground">15m ORB + VIX Dual Confluence ({instruments === "BOTH" ? "NIFTY / SENSEX" : instruments})</p>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <select
-                  aria-label="Trend Runner execution mode"
-                  value={modes.trend_runner === "live" ? "live" : "paper"}
-                  onChange={(e) => setModes({ ...modes, trend_runner: e.target.value })}
-                  className="h-8 rounded-md border border-input bg-background px-2 py-0 text-[11px] font-semibold cursor-pointer"
-                >
-                  <option value="paper">PAPER</option>
-                  <option value="live">LIVE</option>
-                </select>
-                <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(setups.trend_runner)}
-                    onChange={(e) => setSetups({ ...setups, trend_runner: e.target.checked })}
-                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                  />
-                  <span>{setups.trend_runner ? "Enabled" : "Disabled"}</span>
-                </label>
-              </div>
-            </CardHeader>
-            <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-1.5">
-                <Label>Active Instruments</Label>
-                <select
-                  value={instruments}
-                  onChange={(e) => setInstruments(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="BOTH">NIFTY + SENSEX (Trade Both)</option>
-                  <option value="SENSEX">SENSEX Only (Dual Activation On)</option>
-                  <option value="NIFTY">NIFTY Only (Dual Activation On)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Default Lots</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={env.TRADING_LOTS || "1"}
-                  onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>NIFTY Strike Depth</Label>
-                <select
-                  value={env.NIFTY_STRIKE_MODE || "otm100"}
-                  onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="otm100">OTM +100 (Locked Weekly)</option>
-                  <option value="otm150">OTM +150</option>
-                  <option value="atm">ATM</option>
-                  <option value="itm100">ITM -100 (OTM -100)</option>
-                  <option value="itm150">ITM -150</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>SENSEX Strike Depth</Label>
-                <select
-                  value={env.SENSEX_STRIKE_MODE || "otm300"}
-                  onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="otm300">OTM +300 (Locked Weekly)</option>
-                  <option value="otm200">OTM +200</option>
-                  <option value="atm">ATM</option>
-                  <option value="itm200">ITM -200 (Recommended Weekly)</option>
-                  <option value="itm300">ITM -300</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Expiry Mode</Label>
-                <select
-                  value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
-                  onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="WEEKLY">Weekly (Nearest Expiry)</option>
-                  <option value="MONTHLY">Monthly (Auto-Rollover)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Expiry Rollover (DTE ≤)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={7}
-                  value={env.ROLLOVER_DTE || "0"}
-                  onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Sizing Mode</Label>
-                <select
-                  value={env.SIZING_MODE || "fixed"}
-                  onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
-                  <option value="auto_scale">Auto Step-Up</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Max Trades / Day</Label>
-                <select
-                  value={String(maxTradesPerDay)}
-                  onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="2">2 Trades / Day (Re-entry On)</option>
-                  <option value="1">1 Trade / Day (No Re-entry)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>NIFTY Trailing SL Mode</Label>
-                <select
-                  value={niftyTrailingMode}
-                  onChange={(e) => setNiftyTrailingMode(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="spot_ratchet">Ratchet Profit Locks (+20 / +50 / +110p)</option>
-                  <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>SENSEX Trailing SL Mode</Label>
-                <select
-                  value={sensexTrailingMode}
-                  onChange={(e) => setSensexTrailingMode(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="spot_ratchet">Ratchet Profit Locks (+80 / +180 / +350p)</option>
-                  <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Winning Retrace Add-On (Lot #2)</Label>
-                <select
-                  value={String(env.ENABLE_RETRACE_ADDON || "false")}
-                  onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="false">Disabled (1L Base Only)</option>
-                  <option value="true">Enabled (30p Retrace + Day H/L Break, BE @ +75p)</option>
-                </select>
-              </div>
-              {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label>Add-On Lot #2 Breakeven Lock</Label>
-                  <select
-                    value={String(env.RETRACE_ADDON_BE || "true")}
-                    onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                  >
-                    <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
-                    <option value="false">Disabled (Swing SL Only)</option>
-                  </select>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-sm font-bold">Trend Runner Expiry (W1 Sidecar)</CardTitle>
-                <p className="text-[11px] text-muted-foreground">Runs in parallel on expiry days only (NIFTY Tue / SENSEX Thu) with current-expiry W1 options &amp; strict spot target.</p>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <select
-                  aria-label="Trend Runner Expiry execution mode"
-                  value={modes.trend_runner_expiry === "live" ? "live" : "paper"}
-                  onChange={(e) => setModes({ ...modes, trend_runner_expiry: e.target.value })}
-                  className="h-8 rounded-md border border-input bg-background px-2 py-0 text-[11px] font-semibold cursor-pointer"
-                >
-                  <option value="paper">PAPER</option>
-                  <option value="live">LIVE</option>
-                </select>
-                <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(setups.trend_runner_expiry)}
-                    onChange={(e) => setSetups({ ...setups, trend_runner_expiry: e.target.checked })}
-                    className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                  />
-                  <span>{setups.trend_runner_expiry ? "Enabled" : "Disabled"}</span>
-                </label>
-              </div>
-            </CardHeader>
-            <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-1.5">
-                <Label>Sidecar Lots</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={env.EXPIRY_LOTS || "1"}
-                  onChange={(e) => setEnv({ ...env, EXPIRY_LOTS: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Sidecar Strike Depth (W1 Current Expiry)</Label>
-                <select
-                  value={env.EXPIRY_STRIKE_MODE || "atm"}
-                  onChange={(e) => setEnv({ ...env, EXPIRY_STRIKE_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                >
-                  <option value="atm">ATM (Recommended Low-Cost)</option>
-                  <option value="otm50">OTM +50 / +100</option>
-                  <option value="otm100">OTM +100 / +200</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>NIFTY Strict Spot Target (pts, 0 = Hold to Exit)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step={10}
-                  value={env.EXPIRY_NIFTY_TARGET_PTS || "150"}
-                  onChange={(e) => setEnv({ ...env, EXPIRY_NIFTY_TARGET_PTS: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>SENSEX Strict Spot Target (pts, 0 = Hold to Exit)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step={25}
-                  value={env.EXPIRY_SENSEX_TARGET_PTS || "500"}
-                  onChange={(e) => setEnv({ ...env, EXPIRY_SENSEX_TARGET_PTS: e.target.value })}
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="py-3 px-4 border-b border-border/60">
-              <CardTitle className="text-sm font-bold">50% Midpoint Scalper</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {strategyCatalog
-                  .filter((item) => item.id === "midpoint" || item.id === "midpoint_sensex")
-                  .map((item) => (
-                    <label
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 cursor-pointer"
-                    >
-                      <div>
-                        <div className="font-semibold text-foreground">{item.name}</div>
-                        <div className="text-[11px] text-muted-foreground">{item.description}</div>
-                      </div>
-                      <span onClick={(e) => e.stopPropagation()} className="shrink-0">
-                        <select
-                          aria-label={`${item.name} execution mode`}
-                          value={modes[item.id] === "live" ? "live" : "paper"}
-                          onChange={(e) => setModes({ ...modes, [item.id]: e.target.value })}
-                          className="h-8 rounded-md border border-input bg-background px-2 py-0 text-[11px] font-semibold cursor-pointer"
-                        >
-                          <option value="paper">PAPER</option>
-                          <option value="live">LIVE</option>
-                        </select>
-                      </span>
+          {strategyCatalog
+            .filter((item) => item.id === "midpoint" || item.id === "midpoint_sensex")
+            .map((item) => (
+              <Card key={item.id}>
+                <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <CardTitle className="text-sm font-bold">{item.name}</CardTitle>
+                    <p className="text-[11px] text-muted-foreground">{item.description}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setModes({ ...modes, [item.id]: "paper" })}
+                        className={cn(
+                          "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                          modes[item.id] !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        PAPER
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setModes({ ...modes, [item.id]: "live" })}
+                        className={cn(
+                          "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                          modes[item.id] === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        LIVE
+                      </button>
+                    </div>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
                       <input
                         type="checkbox"
                         checked={Boolean(setups[item.id])}
                         onChange={(e) => setSetups({ ...setups, [item.id]: e.target.checked })}
                         className="h-4 w-4 accent-emerald-500 cursor-pointer"
                       />
+                      <span>{setups[item.id] ? "Enabled" : "Disabled"}</span>
                     </label>
-                  ))}
-              </div>
-              <div className="max-w-xs space-y-1.5">
-                <Label>50% Midpoint Lots (NIFTY)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={env.MIDPOINT_LOTS || env.TRADING_LOTS || "1"}
-                  onChange={(e) => setEnv({ ...env, MIDPOINT_LOTS: e.target.value })}
-                />
-              </div>
-            </CardContent>
-          </Card>
+                  </div>
+                </CardHeader>
+                {item.id === "midpoint" && (
+                  <CardContent className="p-4 text-xs">
+                    <div className="max-w-xs space-y-1.5">
+                      <Label>50% Midpoint Lots (NIFTY)</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        value={env.MIDPOINT_LOTS || env.TRADING_LOTS || "1"}
+                        onChange={(e) => setEnv({ ...env, MIDPOINT_LOTS: e.target.value })}
+                      />
+                    </div>
+                  </CardContent>
+                )}
+              </Card>
+            ))}
         </div>
       )}
 

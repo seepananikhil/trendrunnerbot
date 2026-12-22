@@ -677,7 +677,15 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     default_tgt = "500" if sym_upper == "SENSEX" else "150"
                     raw_tgt = float(os.getenv(f"EXPIRY_{sym_upper}_TARGET_PTS", default_tgt) or default_tgt)
                     target_cfg = raw_tgt if raw_tgt > 0 else None
-                    entry_gate = lambda sym, sig, t: _is_execution_allowed_for_symbol(sym)
+                    def _expiry_inst_ok(sym: str) -> bool:
+                        ei = os.getenv("EXPIRY_INSTRUMENTS", "BOTH").strip().upper() or "BOTH"
+                        su = sym.strip().upper()
+                        if ei in ("NIFTY", "NIFTY_ONLY"):
+                            return su == "NIFTY"
+                        if ei in ("SENSEX", "SENSEX_ONLY"):
+                            return su == "SENSEX"
+                        return True
+                    entry_gate = _expiry_inst_ok
                     exit_gate = None
                     dual_follow = None
                 else:
