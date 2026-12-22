@@ -582,10 +582,29 @@ export function SettingsPage() {
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="false">Disabled</option>
-                      <option value="true">Enabled (30p Retrace + Day H/L)</option>
+                      <option value="true">Enabled (Pullback + Day H/L Break)</option>
                     </select>
                   </div>
                 </div>
+
+                {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
+                  <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      Adds 1 extra lot if Lot #1 runs +25p (+75p SENSEX), pulls back 30p (90p SENSEX), and breaks the day high/low.
+                    </p>
+                    <div className="max-w-md space-y-1">
+                      <Label>Lot #2 Breakeven Lock</Label>
+                      <select
+                        value={String(env.RETRACE_ADDON_BE || "true")}
+                        onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
+                        className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                      >
+                        <option value="true">Enabled (Lock +5p @ +75p NIFTY | +15p @ +225p SENSEX)</option>
+                        <option value="false">Disabled (Keep Pullback SL)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/60">
                   <div className="space-y-1.5">
@@ -610,19 +629,6 @@ export function SettingsPage() {
                       <option value="1">1 Trade / Day</option>
                     </select>
                   </div>
-                  {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label>Add-On Lot #2 Breakeven Lock</Label>
-                      <select
-                        value={String(env.RETRACE_ADDON_BE || "true")}
-                        onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
-                        className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                      >
-                        <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
-                        <option value="false">Disabled (Swing SL Only)</option>
-                      </select>
-                    </div>
-                  )}
                 </div>
               </CardContent>
             </Card>
