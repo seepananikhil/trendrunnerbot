@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { Activity, CheckCircle2, KeyRound, Save, ShieldAlert, Sliders, XCircle } from "lucide-react"
+import { Activity, AlertTriangle, CheckCircle2, KeyRound, RotateCcw, Save, ShieldAlert, Sliders, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { getJSON } from "@/lib/api"
@@ -61,6 +61,7 @@ export function SettingsPage() {
   ])
   const [checks, setChecks] = useState<HealthCheck[]>([])
   const [saving, setSaving] = useState(false)
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false)
   const [creds, setCreds] = useState({
     NEO_CONSUMER_KEY: "",
     NEO_UCC: "",
@@ -137,7 +138,93 @@ export function SettingsPage() {
     void load()
   }, [load])
 
+  const resetToDefaults = async () => {
+    const defaultEnv: Record<string, string> = {
+      ...env,
+      TRADING_MODE: "paper",
+      SENSEX_STRIKE_MODE: "otm300",
+      NIFTY_STRIKE_MODE: "otm100",
+      EXPIRY_MODE: "WEEKLY",
+      ROLLOVER_DTE: "0",
+      TRADING_LOTS: "1",
+      MIDPOINT_LOTS: "1",
+      SIZING_MODE: "fixed",
+      MAX_DAILY_LOSS: "0",
+      PER_TRADE_AUTO_CUT: "false",
+      PER_TRADE_LOSS_LIMIT: "1000",
+      PER_TRADE_LOSS_PCT: "0",
+      PER_TRADE_TARGET_AUTO: "false",
+      PER_TRADE_TARGET_LIMIT: "1350",
+      PER_TRADE_TARGET_PCT: "16",
+      ACCOUNT_CAPITAL: "25000",
+      ENABLE_RETRACE_ADDON: "false",
+      RETRACE_ADDON_BE: "true",
+      EXPIRY_LOTS: "1",
+      EXPIRY_INSTRUMENTS: "BOTH",
+      EXPIRY_STRIKE_MODE: "atm",
+      EXPIRY_NIFTY_TARGET_PTS: "150",
+      EXPIRY_SENSEX_TARGET_PTS: "500",
+    }
+    const defaultSetups: Record<string, boolean> = {
+      trend_runner: true,
+      trend_runner_expiry: false,
+      midpoint: true,
+      midpoint_sensex: true,
+    }
+    const defaultModes: Record<string, string> = {
+      trend_runner: "paper",
+      trend_runner_expiry: "paper",
+      midpoint: "paper",
+      midpoint_sensex: "paper",
+    }
+    setEnv(defaultEnv)
+    setInstruments("BOTH")
+    setMaxTradesPerDay(2)
+    setRequireDualActivation(true)
+    setRequireDualEma20Cross(true)
+    setNiftyTrailingMode("spot_ratchet")
+    setSensexTrailingMode("spot_ratchet")
+    setSetups(defaultSetups)
+    setModes(defaultModes)
+    setConfirmSaveOpen(false)
+    setSaving(true)
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          env: { ...defaultEnv, STRIKE_MODE: defaultEnv.SENSEX_STRIKE_MODE },
+          portfolio: {
+            trading_instruments: "BOTH",
+            max_trades_per_day: 2,
+            reentry: true,
+            require_dual_activation: true,
+            require_dual_ema20_cross: true,
+            trailing_mode: "spot_ratchet",
+            nifty_trailing_mode: "spot_ratchet",
+            sensex_trailing_mode: "spot_ratchet",
+            setups: defaultSetups,
+            modes: defaultModes,
+          },
+          no_manual_unlock: noManualUnlock,
+        }),
+      })
+      const d = await res.json()
+      if (d.ok) {
+        toast.success("All settings reset to recommended defaults")
+        void load()
+      } else {
+        toast.error(d.message || "Reset failed")
+      }
+    } catch (e: any) {
+      toast.error(String(e?.message || e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const save = async () => {
+    setConfirmSaveOpen(false)
     setSaving(true)
     try {
       const res = await fetch("/api/settings", {
@@ -270,37 +357,76 @@ export function SettingsPage() {
       type="button"
       onClick={() => setTab(id)}
       className={cn(
-        "flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer",
+        "flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer",
         tab === id
           ? "bg-primary text-primary-foreground shadow-xs"
           : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
       )}
     >
-      <Icon className="size-3.5" />
+      <Icon className="size-3" />
       <span>{label}</span>
     </button>
   )
 
   return (
-    <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
+    <div className="w-full space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-lg border border-border/60 bg-card">
           {tabBtn("strategies", "Strategies", Sliders)}
           {tabBtn("risk", "Risk & Targets", ShieldAlert)}
           {tabBtn("broker", "Broker & Telegram", KeyRound)}
           {tabBtn("system", "System & Reset", Activity)}
         </div>
         {(tab === "strategies" || tab === "risk") && (
-          <Button size="sm" onClick={() => void save()} disabled={saving} className="h-9 gap-1.5 text-xs font-bold px-4">
-            <Save className="size-3.5" />
-            {saving ? "Saving..." : "Save Settings"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void resetToDefaults()}
+              disabled={saving}
+              className="h-8 gap-1.5 text-[11px] font-bold px-3"
+            >
+              <RotateCcw className="size-3" />
+              Reset Defaults
+            </Button>
+            <Button size="sm" onClick={() => setConfirmSaveOpen(true)} disabled={saving} className="h-8 gap-1.5 text-[11px] font-bold px-3">
+              <Save className="size-3" />
+              {saving ? "Saving..." : "Save Settings"}
+            </Button>
+          </div>
         )}
       </div>
 
+      {confirmSaveOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-xl border border-border bg-card p-4 shadow-xl space-y-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="size-5 text-amber-500 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-foreground">Confirm Custom Settings?</h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  You are applying your own custom settings. Recommended default settings are backtested and tuned for steadier risk-adjusted returns — do you want to proceed with these changes?
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <Button size="sm" variant="ghost" onClick={() => setConfirmSaveOpen(false)} className="h-8 text-xs">
+                Cancel
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => void resetToDefaults()} className="h-8 text-xs">
+                Reset to Defaults
+              </Button>
+              <Button size="sm" onClick={() => void save()} disabled={saving} className="h-8 text-xs font-bold">
+                Confirm &amp; Save
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {tab === "strategies" && (
         <div className="space-y-4">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-border/60 bg-card">
+          <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-lg border border-border/60 bg-card">
             {([
               ["trend_runner", "Trend Runner"],
               ["trend_runner_expiry", "Trend Runner Expiry"],
@@ -311,7 +437,7 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => setStrategySubTab(sid)}
                 className={cn(
-                  "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                  "px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer",
                   strategySubTab === sid
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
@@ -324,7 +450,7 @@ export function SettingsPage() {
 
           {strategySubTab === "trend_runner" && (
             <Card>
-              <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-3">
+              <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle className="text-sm font-bold">Trend Runner</CardTitle>
                   <p className="text-[11px] text-muted-foreground">15m ORB + VIX Dual Confluence ({instruments === "BOTH" ? "NIFTY / SENSEX" : instruments})</p>
@@ -363,14 +489,14 @@ export function SettingsPage() {
                   </label>
                 </div>
               </CardHeader>
-              <CardContent className="p-4 space-y-4 text-xs">
+              <CardContent className="p-3 space-y-3 text-[11px]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>Instruments</Label>
                     <select
                       value={instruments}
                       onChange={(e) => setInstruments(e.target.value)}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="BOTH">NIFTY + SENSEX (Both)</option>
                       <option value="SENSEX">SENSEX Only</option>
@@ -384,6 +510,7 @@ export function SettingsPage() {
                       min={1}
                       value={env.TRADING_LOTS || "1"}
                       onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
+                      className="h-8 text-[11px]"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -391,7 +518,7 @@ export function SettingsPage() {
                     <select
                       value={env.NIFTY_STRIKE_MODE || "otm100"}
                       onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="otm100">OTM +100</option>
                       <option value="otm150">OTM +150</option>
@@ -405,7 +532,7 @@ export function SettingsPage() {
                     <select
                       value={env.SENSEX_STRIKE_MODE || "otm300"}
                       onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="otm300">OTM +300</option>
                       <option value="otm200">OTM +200</option>
@@ -419,7 +546,7 @@ export function SettingsPage() {
                     <select
                       value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
                       onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="WEEKLY">Weekly</option>
                       <option value="MONTHLY">Monthly</option>
@@ -433,6 +560,7 @@ export function SettingsPage() {
                       max={7}
                       value={env.ROLLOVER_DTE || "0"}
                       onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
+                      className="h-8 text-[11px]"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -443,7 +571,7 @@ export function SettingsPage() {
                         setNiftyTrailingMode(e.target.value)
                         setSensexTrailingMode(e.target.value)
                       }}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="spot_ratchet">Ratchet Profit Locks (Lock Gains Early)</option>
                       <option value="ema20_5m">200 EMA Ride (Uncapped Trend)</option>
@@ -454,7 +582,7 @@ export function SettingsPage() {
                     <select
                       value={String(env.ENABLE_RETRACE_ADDON || "false")}
                       onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="false">Disabled (1L Base Only)</option>
                       <option value="true">Enabled (30p Retrace + Day H/L Break)</option>
@@ -468,7 +596,7 @@ export function SettingsPage() {
                     <select
                       value={requireDualActivation ? "true" : "false"}
                       onChange={(e) => setRequireDualActivation(e.target.value === "true")}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="true">Enabled (Both NIFTY + SENSEX Confirm)</option>
                       <option value="false">Disabled (Independent Entries)</option>
@@ -479,7 +607,7 @@ export function SettingsPage() {
                     <select
                       value={requireDualEma20Cross ? "true" : "false"}
                       onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="true">Enabled (Wait for Both to Cross)</option>
                       <option value="false">Disabled (Exit Independently)</option>
@@ -490,7 +618,7 @@ export function SettingsPage() {
                     <select
                       value={env.SIZING_MODE || "fixed"}
                       onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
                       <option value="auto_scale">Auto Step-Up</option>
@@ -501,7 +629,7 @@ export function SettingsPage() {
                     <select
                       value={String(maxTradesPerDay)}
                       onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="2">2 Trades / Day (Re-entry On)</option>
                       <option value="1">1 Trade / Day (No Re-entry)</option>
@@ -513,7 +641,7 @@ export function SettingsPage() {
                       <select
                         value={String(env.RETRACE_ADDON_BE || "true")}
                         onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                        className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                       >
                         <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
                         <option value="false">Disabled (Swing SL Only)</option>
@@ -527,7 +655,7 @@ export function SettingsPage() {
 
           {strategySubTab === "trend_runner_expiry" && (
             <Card>
-              <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-3">
+              <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle className="text-sm font-bold">Trend Runner Expiry (W1 Sidecar)</CardTitle>
                   <p className="text-[11px] text-muted-foreground">Runs in parallel on expiry days only (NIFTY Tue / SENSEX Thu) using current-expiry W1 options &amp; strict spot target.</p>
@@ -572,7 +700,7 @@ export function SettingsPage() {
                   <select
                     value={env.EXPIRY_INSTRUMENTS || "BOTH"}
                     onChange={(e) => setEnv({ ...env, EXPIRY_INSTRUMENTS: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
                     <option value="BOTH">NIFTY (Tue) + SENSEX (Thu)</option>
                     <option value="NIFTY">NIFTY Only (Tuesday)</option>
@@ -586,6 +714,7 @@ export function SettingsPage() {
                     min={1}
                     value={env.EXPIRY_LOTS || "1"}
                     onChange={(e) => setEnv({ ...env, EXPIRY_LOTS: e.target.value })}
+                    className="h-8 text-[11px]"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -593,7 +722,7 @@ export function SettingsPage() {
                   <select
                     value={env.EXPIRY_STRIKE_MODE || "atm"}
                     onChange={(e) => setEnv({ ...env, EXPIRY_STRIKE_MODE: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
                     <option value="atm">ATM (Recommended Low-Cost)</option>
                     <option value="otm50">OTM +50 / +100</option>
@@ -608,6 +737,7 @@ export function SettingsPage() {
                     step={10}
                     value={env.EXPIRY_NIFTY_TARGET_PTS || "150"}
                     onChange={(e) => setEnv({ ...env, EXPIRY_NIFTY_TARGET_PTS: e.target.value })}
+                    className="h-8 text-[11px]"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -618,6 +748,7 @@ export function SettingsPage() {
                     step={25}
                     value={env.EXPIRY_SENSEX_TARGET_PTS || "500"}
                     onChange={(e) => setEnv({ ...env, EXPIRY_SENSEX_TARGET_PTS: e.target.value })}
+                    className="h-8 text-[11px]"
                   />
                 </div>
               </CardContent>
@@ -630,7 +761,7 @@ export function SettingsPage() {
                 .filter((item) => item.id === "midpoint" || item.id === "midpoint_sensex")
                 .map((item) => (
                   <Card key={item.id}>
-                    <CardHeader className="py-3 px-4 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-3">
+                    <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
                       <div>
                         <CardTitle className="text-sm font-bold">{item.name}</CardTitle>
                         <p className="text-[11px] text-muted-foreground">{item.description}</p>
@@ -678,6 +809,7 @@ export function SettingsPage() {
                             min={1}
                             value={env.MIDPOINT_LOTS || env.TRADING_LOTS || "1"}
                             onChange={(e) => setEnv({ ...env, MIDPOINT_LOTS: e.target.value })}
+                            className="h-8 text-[11px]"
                           />
                         </div>
                       </CardContent>
@@ -695,14 +827,14 @@ export function SettingsPage() {
             <CardHeader className="py-3 px-4 border-b border-rose-500/15 bg-rose-500/5">
               <CardTitle className="text-sm font-bold text-rose-500">Risk Guardian &amp; Stop Loss Guard</CardTitle>
             </CardHeader>
-            <CardContent className="p-4 space-y-4 text-xs">
+            <CardContent className="p-3 space-y-3 text-[11px]">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
                   <Label>Risk Guardian Master</Label>
                   <select
                     value={String(env.RISK_GUARDIAN_ENABLED || "true").toLowerCase() === "false" ? "false" : "true"}
                     onChange={(e) => setEnv({ ...env, RISK_GUARDIAN_ENABLED: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
                     <option value="true">Enabled (Active)</option>
                     <option value="false">Disabled (Off)</option>
@@ -713,7 +845,7 @@ export function SettingsPage() {
                   <select
                     value={String(env.RISK_GUARDIAN_AUTO_CLOSE || "true").toLowerCase() === "false" ? "false" : "true"}
                     onChange={(e) => setEnv({ ...env, RISK_GUARDIAN_AUTO_CLOSE: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
                     <option value="true">Auto Square-Off (On)</option>
                     <option value="false">Alert Only (Off)</option>
@@ -766,7 +898,7 @@ export function SettingsPage() {
                       }
                       setEnv({ ...env, NO_MANUAL_TRADES: next })
                     }}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
                     <option value="true">Block &amp; Auto Square-Off (Recommended Default)</option>
                     <option value="false">Allowed (Manual Scalp Terminal Enabled)</option>
@@ -790,7 +922,7 @@ export function SettingsPage() {
                   <select
                     value={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false" ? "false" : "true"}
                     onChange={(e) => setEnv({ ...env, PER_TRADE_AUTO_CUT: e.target.value })}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
                     <option value="true">Enabled</option>
                     <option value="false">Disabled (Off)</option>
@@ -872,7 +1004,7 @@ export function SettingsPage() {
                 <select
                   value={String(env.PER_TRADE_TARGET_AUTO || "false").toLowerCase() === "true" ? "true" : "false"}
                   onChange={(e) => setEnv({ ...env, PER_TRADE_TARGET_AUTO: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                 >
                   <option value="false">Open (Trail Runner · Off)</option>
                   <option value="true">Fixed Per-Lot Target</option>
@@ -999,14 +1131,14 @@ export function SettingsPage() {
               {saving ? "Saving..." : "Save Onboarding Settings"}
             </Button>
           </CardHeader>
-          <CardContent className="p-4 space-y-4 text-xs">
+          <CardContent className="p-3 space-y-3 text-[11px]">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <Label>Trading Mode</Label>
                 <select
                   value={env.TRADING_MODE || "paper"}
                   onChange={(e) => setEnv({ ...env, TRADING_MODE: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                 >
                   <option value="paper">Paper (Recommended First)</option>
                   <option value="live">Live (Real Money)</option>
@@ -1017,7 +1149,7 @@ export function SettingsPage() {
                 <select
                   value={instruments}
                   onChange={(e) => setInstruments(e.target.value)}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                 >
                   <option value="NIFTY">NIFTY</option>
                   <option value="SENSEX">SENSEX</option>
@@ -1029,7 +1161,7 @@ export function SettingsPage() {
                 <select
                   value={String(env.PER_TRADE_AUTO_CUT || "true").toLowerCase() === "false" ? "false" : "true"}
                   onChange={(e) => setEnv({ ...env, PER_TRADE_AUTO_CUT: e.target.value })}
-                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                 >
                   <option value="true">Enabled (Recommended)</option>
                   <option value="false">Disabled (Off)</option>
@@ -1115,7 +1247,7 @@ export function SettingsPage() {
                   }
                   setEnv({ ...env, NO_MANUAL_TRADES: next })
                 }}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
               >
                 <option value="true">Block &amp; Auto Square-Off (Recommended Default)</option>
                 <option value="false">Allowed (Manual Scalp Terminal Enabled)</option>
