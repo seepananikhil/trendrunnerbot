@@ -349,9 +349,16 @@ def _is_execution_allowed_for_symbol(symbol: str) -> bool:
     return True
 
 
-def make_entry_handler(symbol: str, lot_size: int):
+def make_entry_handler(
+    symbol: str,
+    lot_size: int,
+    strategy_id: str = "trend_runner",
+    engine_key: Optional[str] = None,
+    expiry_mode: Optional[str] = None,
+    rollover_dte: Optional[int] = None,
+):
     def _on_entry(pos: dict) -> None:
-        pos["execution_live"] = strategy_is_live("trend_runner")
+        pos["execution_live"] = strategy_is_live(strategy_id)
         if not pos["execution_live"]:
             return
         if not _is_execution_allowed_for_symbol(symbol):
@@ -368,7 +375,7 @@ def make_entry_handler(symbol: str, lot_size: int):
         if pos.get("strike") and pos.get("opt_type"):
             from strategy_registry import resolve_non_conflicting_strike
             old_st = int(pos["strike"])
-            new_st = resolve_non_conflicting_strike(symbol.lower(), symbol, old_st, pos["opt_type"], LIVE_ENGINES)
+            new_st = resolve_non_conflicting_strike(engine_key or symbol.lower(), symbol, old_st, pos["opt_type"], LIVE_ENGINES)
             if new_st != old_st:
                 pos["strike"] = new_st
                 pos["option"] = f"{symbol.upper()} {new_st} {pos['opt_type']}"
@@ -376,12 +383,18 @@ def make_entry_handler(symbol: str, lot_size: int):
 
         opt_symbol = pos.get("option_symbol") or ""
         if not opt_symbol or " " in opt_symbol or opt_symbol == pos.get("option"):
-            q = get_live_option_ltp(symbol, pos["strike"], pos["opt_type"], bypass_cache=True)
+            q = get_live_option_ltp(
+                symbol, pos["strike"], pos["opt_type"], bypass_cache=True,
+                expiry_mode=expiry_mode, rollover_dte=rollover_dte,
+            )
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
                 pos["option_symbol"] = opt_symbol
             if (not opt_symbol or " " in opt_symbol) and pos.get("strike"):
-                s_info = resolve_option_symbol(symbol, int(pos["strike"]), pos["opt_type"])
+                s_info = resolve_option_symbol(
+                    symbol, int(pos["strike"]), pos["opt_type"],
+                    expiry_mode=expiry_mode, rollover_dte=rollover_dte,
+                )
                 if s_info and s_info.get("symbol"):
                     opt_symbol = s_info["symbol"]
                     pos["option_symbol"] = opt_symbol
@@ -422,7 +435,10 @@ def make_entry_handler(symbol: str, lot_size: int):
             logger.info(f"[{symbol}] LIVE BUY {opt_symbol} qty={qty} -> order_id={order_id} @ {fill_px} (sig={signal_px}, slip={slippage:+.2f}, {latency_ms:.0f}ms)")
         except Exception as exc:
             latency_ms = (time.perf_counter() - t0) * 1000.0
-            post_q = get_live_option_ltp(symbol, pos["strike"], pos["opt_type"], bypass_cache=True) if pos.get("strike") else None
+            post_q = get_live_option_ltp(
+                symbol, pos["strike"], pos["opt_type"], bypass_cache=True,
+                expiry_mode=expiry_mode, rollover_dte=rollover_dte,
+            ) if pos.get("strike") else None
             post_px = float((post_q or {}).get("ltp") or 0.0)
             slip = (post_px - signal_px) if (post_px > 0 and signal_px > 0) else 0.0
             if post_px > 0:
@@ -437,7 +453,12 @@ def make_entry_handler(symbol: str, lot_size: int):
     return _on_entry
 
 
-def make_exit_handler(symbol: str, lot_size: int):
+def make_exit_handler(
+    symbol: str,
+    lot_size: int,
+    expiry_mode: Optional[str] = None,
+    rollover_dte: Optional[int] = None,
+):
     def _on_exit(pos: dict, trade_result: dict) -> None:
         if not pos.get("execution_live", False):
             return
@@ -448,11 +469,17 @@ def make_exit_handler(symbol: str, lot_size: int):
             return
         opt_symbol = pos.get("option_symbol") or trade_result.get("option_symbol") or ""
         if (not opt_symbol or " " in opt_symbol or opt_symbol == pos.get("option")) and pos.get("strike"):
-            q = get_live_option_ltp(symbol, pos["strike"], pos.get("opt_type", "CE"), bypass_cache=True)
+            q = get_live_option_ltp(
+                symbol, pos["strike"], pos.get("opt_type", "CE"), bypass_cache=True,
+                expiry_mode=expiry_mode, rollover_dte=rollover_dte,
+            )
             if q and q.get("symbol"):
                 opt_symbol = q["symbol"]
             if not opt_symbol or " " in opt_symbol:
-                s_info = resolve_option_symbol(symbol, int(pos["strike"]), pos.get("opt_type", "CE"))
+                s_info = resolve_option_symbol(
+                    symbol, int(pos["strike"]), pos.get("opt_type", "CE"),
+                    expiry_mode=expiry_mode, rollover_dte=rollover_dte,
+                )
                 if s_info and s_info.get("symbol"):
                     opt_symbol = s_info["symbol"]
 
@@ -559,10 +586,13 @@ def _seed_continuous_ema200(sym_lower: str, cur_day: str, max_days: int = 5) -> 
         return None
 
 
-def strategy_runner_loop(symbol: str) -> None:
-    """Run autonomous 1-min bar evaluation loop for NIFTY or SENSEX."""
+def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
+    """Run autonomous 1-min bar evaluation loop for NIFTY or SENSEX (base or expiry sidecar)."""
     sym_upper = symbol.upper()
     sym_lower = symbol.lower()
+    sid = "trend_runner_expiry" if expiry_sidecar else "trend_runner"
+    eng_key = f"{sym_lower}_expiry" if expiry_sidecar else sym_lower
+    log_tag = f"{sym_upper}_EXPIRY" if expiry_sidecar else sym_upper
     lot_size = SENSEX_LOT_SIZE if sym_upper == "SENSEX" else NIFTY_LOT_SIZE
     settings_key = "sensex_settings" if sym_upper == "SENSEX" else "nifty_settings"
     trailing_key = "sensex_trailing_mode" if sym_upper == "SENSEX" else "nifty_trailing_mode"
@@ -575,7 +605,7 @@ def strategy_runner_loop(symbol: str) -> None:
     last_processed_idx: int = 0
     last_logged_bar: str = ""
 
-    logger.info(f"Strategy loop started for {sym_upper} (lot_size={lot_size}).")
+    logger.info(f"Strategy loop started for {log_tag} (lot_size={lot_size}).")
 
     while not STOP_EVENT.is_set():
         try:
@@ -626,13 +656,42 @@ def strategy_runner_loop(symbol: str) -> None:
             last_mtime = cur_mtime
 
             setups_cfg = port_cfg.get("setups", {})
-            enable_trend = bool(setups_cfg.get("trend_runner", True))
+            if expiry_sidecar:
+                from option_pricing import is_expiry_day
+                from strategy_registry import is_strategy_enabled
+                enable_trend = is_strategy_enabled("trend_runner_expiry", port_cfg) and is_expiry_day(sym_upper, cur_day)
+                eng_expiry_mode = "WEEKLY"
+                eng_rollover_dte = 0
+            else:
+                enable_trend = bool(setups_cfg.get("trend_runner", True))
+                eng_expiry_mode = None
+                eng_rollover_dte = None
             enable_trap = False
             inst_cfg = port_cfg.get(settings_key, {})
 
             if engine is None:
-                lots_cfg = int(os.getenv("TRADING_LOTS", "1") or 1)
-                sizing_cfg = os.getenv("SIZING_MODE", port_cfg.get("sizing_mode", "fixed")).lower()
+                if expiry_sidecar:
+                    lots_cfg = int(os.getenv("EXPIRY_LOTS", "1") or 1)
+                    sizing_cfg = "fixed"
+                    strike_cfg = os.getenv("EXPIRY_STRIKE_MODE", "atm").strip().lower() or "atm"
+                    default_tgt = "500" if sym_upper == "SENSEX" else "150"
+                    raw_tgt = float(os.getenv(f"EXPIRY_{sym_upper}_TARGET_PTS", default_tgt) or default_tgt)
+                    target_cfg = raw_tgt if raw_tgt > 0 else None
+                    entry_gate = lambda sym, sig, t: _is_execution_allowed_for_symbol(sym)
+                    exit_gate = None
+                    dual_follow = None
+                else:
+                    lots_cfg = int(os.getenv("TRADING_LOTS", "1") or 1)
+                    sizing_cfg = os.getenv("SIZING_MODE", port_cfg.get("sizing_mode", "fixed")).lower()
+                    strike_cfg = os.getenv(
+                        f"{sym_upper}_STRIKE_MODE",
+                        inst_cfg.get("strike_mode", os.getenv("STRIKE_MODE", "itm300" if sym_upper == "SENSEX" else "itm150")),
+                    ).strip().lower()
+                    target_cfg = None
+                    entry_gate = lambda sym, sig, t: check_dual_activation_gate(sym, sig, t) and _is_execution_allowed_for_symbol(sym)
+                    exit_gate = check_dual_ema_cross_exit
+                    dual_follow = get_pending_dual_entry
+
                 engine = TrendRunnerPaperEngine(
                     symbol=sym_upper,
                     trailing_mode=str(port_cfg.get(trailing_key, port_cfg.get("trailing_mode", "ema20_5m"))).lower(),
@@ -640,10 +699,8 @@ def strategy_runner_loop(symbol: str) -> None:
                     sl_mode="fixed",
                     lots=lots_cfg,
                     sizing_mode=sizing_cfg,
-                    strike_mode=os.getenv(
-                        f"{sym_upper}_STRIKE_MODE",
-                        inst_cfg.get("strike_mode", os.getenv("STRIKE_MODE", "itm300" if sym_upper == "SENSEX" else "itm150")),
-                    ).strip().lower(),
+                    strike_mode=strike_cfg,
+                    target_pts=target_cfg,
                     max_trades_per_day=int(port_cfg.get("max_trades_per_day", 1)),
                     call_cutoff_time=str(inst_cfg.get("call_cutoff_time", "10:45")),
                     reentry_cooloff_bars=int(inst_cfg.get("reentry_cooloff_bars", 20)),
@@ -654,12 +711,20 @@ def strategy_runner_loop(symbol: str) -> None:
                     fetch_live_quotes=True,
                     enable_trend_runner=enable_trend,
                     enable_vix_trap=enable_trap,
-                    entry_gate_fn=lambda sym, sig, t: check_dual_activation_gate(sym, sig, t) and _is_execution_allowed_for_symbol(sym),
-                    exit_gate_fn=check_dual_ema_cross_exit,
-                    dual_follow_fn=get_pending_dual_entry,
-                    on_entry_fn=make_entry_handler(sym_upper, lot_size),
-                    on_exit_fn=make_exit_handler(sym_upper, lot_size),
-                    live_trading=strategy_is_live("trend_runner"),
+                    entry_gate_fn=entry_gate,
+                    exit_gate_fn=exit_gate,
+                    dual_follow_fn=dual_follow,
+                    on_entry_fn=make_entry_handler(
+                        sym_upper, lot_size, strategy_id=sid, engine_key=eng_key,
+                        expiry_mode=eng_expiry_mode, rollover_dte=eng_rollover_dte,
+                    ),
+                    on_exit_fn=make_exit_handler(
+                        sym_upper, lot_size, expiry_mode=eng_expiry_mode, rollover_dte=eng_rollover_dte,
+                    ),
+                    live_trading=strategy_is_live(sid),
+                    strategy_id=sid,
+                    expiry_mode=eng_expiry_mode,
+                    rollover_dte=eng_rollover_dte,
                 )
                 engine.record_ledger = True
                 engine.current_day_str = cur_day
@@ -670,11 +735,13 @@ def strategy_runner_loop(symbol: str) -> None:
                 if seed_ema is not None:
                     engine.ema200_1m = seed_ema
                     engine.last_1m_ema200 = seed_ema
-                    logger.info(f"[{sym_upper}] Seeded continuous 1m 200-EMA from prior sessions: {seed_ema:.2f}")
-                LIVE_ENGINES[sym_lower] = engine
+                    logger.info(f"[{log_tag}] Seeded continuous 1m 200-EMA from prior sessions: {seed_ema:.2f}")
+                LIVE_ENGINES[eng_key] = engine
+            else:
+                engine.enable_trend_runner = enable_trend
 
             live_now = (engine.active_position.get("execution_live", engine.live_trading)
-                        if engine.active_position is not None else strategy_is_live("trend_runner"))
+                        if engine.active_position is not None else strategy_is_live(sid))
             engine.live_trading = live_now
             engine.record_ledger = True
             engine.notify_telegram = _is_execution_allowed_for_symbol(sym_upper)
@@ -743,7 +810,10 @@ def strategy_runner_loop(symbol: str) -> None:
                 if strike > 0 and opt_type in ("CE", "PE"):
                     try:
                         from option_pricing import get_live_option_ltp
-                        q = get_live_option_ltp(sym_upper, strike, opt_type)
+                        q = get_live_option_ltp(
+                            sym_upper, strike, opt_type,
+                            expiry_mode=eng_expiry_mode, rollover_dte=eng_rollover_dte,
+                        )
                         ltp = float((q or {}).get("ltp") or 0.0)
                         if ltp > 0:
                             pos_snap["option_ltp"] = round(ltp, 2)
@@ -753,7 +823,7 @@ def strategy_runner_loop(symbol: str) -> None:
                                 pos_snap["option_pnl_rs"] = round(opt_pts * lots * lot_size, 2)
                     except Exception:
                         pass
-            BOT_TELEMETRY[sym_lower] = {
+            BOT_TELEMETRY[eng_key] = {
                 "status": "IN_POSITION" if pos_snap else ("SCANNING" if t1m >= "09:30" else "BUILDING_OR"),
                 "spot": round(spot_px, 2),
                 "or_high": round(float(or_high or 0.0), 2),
@@ -898,6 +968,8 @@ def main() -> None:
     threading.Thread(target=scheduler_loop, daemon=True, name="scheduler").start()
     threading.Thread(target=strategy_runner_loop, args=("NIFTY",), daemon=True, name="strategy-nifty").start()
     threading.Thread(target=strategy_runner_loop, args=("SENSEX",), daemon=True, name="strategy-sensex").start()
+    threading.Thread(target=strategy_runner_loop, args=("NIFTY",), kwargs={"expiry_sidecar": True}, daemon=True, name="strategy-nifty-expiry").start()
+    threading.Thread(target=strategy_runner_loop, args=("SENSEX",), kwargs={"expiry_sidecar": True}, daemon=True, name="strategy-sensex-expiry").start()
     def _mp_enabled(sym_u: str) -> bool:
         cfg = load_portfolio_config()
         sid = "midpoint" if sym_u == "NIFTY" else "midpoint_sensex"

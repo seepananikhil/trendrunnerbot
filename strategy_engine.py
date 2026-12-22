@@ -312,6 +312,9 @@ class TrendRunnerPaperEngine:
         self.on_entry_fn = on_entry_fn
         self.on_exit_fn = on_exit_fn
         self.live_trading = live_trading
+        self.strategy_id: str = str(kwargs.get("strategy_id") or "trend_runner").strip() or "trend_runner"
+        self.expiry_mode: Optional[str] = kwargs.get("expiry_mode")
+        self.rollover_dte: Optional[int] = kwargs.get("rollover_dte")
         # Set True only by the live execution loop (main.py) so replay/backtest
         # runs never pollute the per-strategy Paper/Live performance ledger.
         self.record_ledger = False
@@ -1042,14 +1045,27 @@ class TrendRunnerPaperEngine:
             # 1. Fetch live market option quote (or historical 1m close on replay) — never fabricate synthetic prices
             try:
                 from option_pricing import get_live_option_ltp, get_historical_option_price, resolve_option_symbol
-                q = get_live_option_ltp(self.symbol, strike, opt_type, bypass_cache=not is_replay_bar)
+                q = get_live_option_ltp(
+                    self.symbol,
+                    strike,
+                    opt_type,
+                    bypass_cache=not is_replay_bar,
+                    expiry_mode=self.expiry_mode,
+                    rollover_dte=self.rollover_dte,
+                )
                 if q:
                     opt_symbol = q.get("symbol") or opt_str
                     opt_expiry = str(q.get("expiry") or "")
                     if not is_replay_bar and q.get("ltp"):
                         opt_entry_px = float(q.get("ask") or q.get("ltp") or 0.0)
                 if not opt_symbol or " " in opt_symbol or "(" in opt_symbol:
-                    s_info = resolve_option_symbol(self.symbol, strike, opt_type)
+                    s_info = resolve_option_symbol(
+                        self.symbol,
+                        strike,
+                        opt_type,
+                        expiry_mode=self.expiry_mode,
+                        rollover_dte=self.rollover_dte,
+                    )
                     if s_info and s_info.get("symbol"):
                         opt_symbol = s_info["symbol"]
                         opt_expiry = opt_expiry or str(s_info.get("expiry") or "")
@@ -1228,16 +1244,17 @@ class TrendRunnerPaperEngine:
             "max_fav", "max_adv", "rr", "lots", "qty", "vix_chg", "initial_sl", "base_lots", "total_lots", "pyramided", "is_a_plus"
         ]
 
+        sid_prefix = self.strategy_id if self.strategy_id != "trend_runner" else "trend_runner"
         if self.symbol == "SENSEX":
-            perf_csv = PERF_DIR / "trend_runner_sensex_paper_trades.csv"
-            live_csv = LIVE_DIR / "trend_runner_sensex_live_paper.csv"
+            perf_csv = PERF_DIR / f"{sid_prefix}_sensex_paper_trades.csv"
+            live_csv = LIVE_DIR / f"{sid_prefix}_sensex_live_paper.csv"
             parts = str(res.get("date", "")).split("-")
-            sess_dir = ROOT / "paper" / "trend_runner_sensex" / parts[0] / parts[1] / parts[2] if len(parts) == 3 else None
+            sess_dir = ROOT / "paper" / f"{sid_prefix}_sensex" / parts[0] / parts[1] / parts[2] if len(parts) == 3 else None
         else:
-            perf_csv = PERF_DIR / "trend_runner_paper_trades.csv"
-            live_csv = LIVE_DIR / "trend_runner_live_paper.csv"
+            perf_csv = PERF_DIR / f"{sid_prefix}_paper_trades.csv"
+            live_csv = LIVE_DIR / f"{sid_prefix}_live_paper.csv"
             parts = str(res.get("date", "")).split("-")
-            sess_dir = ROOT / "paper" / "trend_runner" / parts[0] / parts[1] / parts[2] if len(parts) == 3 else None
+            sess_dir = ROOT / "paper" / sid_prefix / parts[0] / parts[1] / parts[2] if len(parts) == 3 else None
 
         fpaths = [perf_csv, live_csv]
         if sess_dir:
@@ -1290,7 +1307,7 @@ class TrendRunnerPaperEngine:
 
                     _qty = res.get("qty") or (int(res.get("total_lots") or 1) * int(self.lot_size))
                     record_closed_trade(
-                        PERF_DIR, date=str(res.get("date") or ""), strategy_id="trend_runner",
+                        PERF_DIR, date=str(res.get("date") or ""), strategy_id=self.strategy_id,
                         mode="LIVE" if self.live_trading else "PAPER",
                         symbol=str(res.get("symbol") or self.symbol), side=str(res.get("side") or ""),
                         option=str(res.get("option_symbol") or res.get("option") or ""),

@@ -35,18 +35,48 @@ def clear_scrip_cache() -> None:
     _HIST_OPT_CACHE.clear()
 
 
-def _expiry_cache_tag(expiry_date: Optional[str], expiry_mode: Optional[str] = None) -> str:
+def _expiry_cache_tag(
+    expiry_date: Optional[str],
+    expiry_mode: Optional[str] = None,
+    rollover_dte: Optional[int] = None,
+) -> str:
     """Build cache tag incorporating EXPIRY_MODE and ROLLOVER_DTE when expiry_date is omitted."""
     if expiry_date:
         return expiry_date
     mode = (expiry_mode or os.getenv("EXPIRY_MODE", "WEEKLY")).strip().upper() or "WEEKLY"
     default_dte = "2" if mode == "MONTHLY" else "0"
-    try:
-        dte = int(float(os.getenv("ROLLOVER_DTE", default_dte) or default_dte))
-    except Exception:
-        dte = int(default_dte)
+    if rollover_dte is not None:
+        dte = max(0, int(rollover_dte))
+    else:
+        try:
+            dte = int(float(os.getenv("ROLLOVER_DTE", default_dte) or default_dte))
+        except Exception:
+            dte = int(default_dte)
     prefix = "monthly" if mode == "MONTHLY" else "weekly"
     return f"{prefix}_r{max(0, dte)}"
+
+
+def is_expiry_day(symbol_name: str = "NIFTY", day_date: Any = None) -> bool:
+    """Return True if today (or day_date) is weekly expiry for symbol_name."""
+    sym_u = str(symbol_name or "NIFTY").strip().upper()
+    if day_date is None:
+        now_d = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    elif isinstance(day_date, str):
+        now_d = datetime.strptime(day_date[:10], "%Y-%m-%d").date()
+    elif isinstance(day_date, datetime):
+        now_d = day_date.date()
+    else:
+        now_d = day_date
+
+    day_iso = now_d.strftime("%Y-%m-%d")
+    # Check cached scrips first if available
+    prefix = f"{sym_u}_"
+    for k, v in list(_SCRIP_CACHE.items()):
+        if k.startswith(prefix) and isinstance(v, dict) and v.get("expiry") == day_iso:
+            return True
+
+    # Fallback: NIFTY weekly expiry = Tuesday (weekday 1), SENSEX = Thursday (weekday 3)
+    return now_d.weekday() == (3 if sym_u == "SENSEX" else 1)
 
 
 def select_target_expiry(
@@ -203,8 +233,14 @@ def _load_segment_scrips_fast(client: Any, symbol_name: str) -> int:
         cached_count = 0
         for (strike_i, opt_t), valid in grouped.items():
             valid.sort(key=lambda x: x[0])
-            for mode_tag, emode in ((_expiry_cache_tag(None, None), None), (_expiry_cache_tag(None, "monthly"), "monthly")):
-                target_exp, target_item = select_target_expiry(valid, now_d, expiry_date=None, expiry_mode=emode)
+            for mode_tag, emode, rdte in (
+                (_expiry_cache_tag(None, None), None, None),
+                (_expiry_cache_tag(None, "monthly"), "monthly", None),
+                ("weekly_r0", "weekly", 0),
+            ):
+                target_exp, target_item = select_target_expiry(
+                    valid, now_d, expiry_date=None, expiry_mode=emode, rollover_dte=rdte
+                )
                 _SCRIP_CACHE[f"{sym_u}_{strike_i}_{opt_t}_{mode_tag}"] = {
                     "token": str(target_item["pSymbol"]),
                     "symbol": str(target_item["pTrdSymbol"]),
@@ -240,9 +276,10 @@ def _get_or_search_scrip(
     opt_type: str,
     expiry_date: Optional[str] = None,
     expiry_mode: Optional[str] = None,
+    rollover_dte: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     opt_type = opt_type.upper()
-    tag = _expiry_cache_tag(expiry_date, expiry_mode=expiry_mode)
+    tag = _expiry_cache_tag(expiry_date, expiry_mode=expiry_mode, rollover_dte=rollover_dte)
     cache_key = f"{symbol_name}_{strike}_{opt_type}_{tag}"
     scrip_info = _SCRIP_CACHE.get(cache_key)
     if scrip_info:
@@ -289,7 +326,7 @@ def _get_or_search_scrip(
             if valid:
                 valid.sort(key=lambda x: x[0].date())
                 target_exp, target_item = select_target_expiry(
-                    valid, now.date(), expiry_date=expiry_date, expiry_mode=expiry_mode
+                    valid, now.date(), expiry_date=expiry_date, expiry_mode=expiry_mode, rollover_dte=rollover_dte
                 )
                 target_info = {
                     "token": str(target_item.get("pSymbol")),
@@ -449,10 +486,11 @@ def get_live_option_ltp(
     expiry_date: Optional[str] = None,
     bypass_cache: bool = False,
     expiry_mode: Optional[str] = None,
+    rollover_dte: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """Fetch real-time market quote for weekly or monthly option contract."""
     opt_type = opt_type.upper()
-    cache_key = f"{symbol_name}_{strike}_{opt_type}_{_expiry_cache_tag(expiry_date, expiry_mode=expiry_mode)}"
+    cache_key = f"{symbol_name}_{strike}_{opt_type}_{_expiry_cache_tag(expiry_date, expiry_mode=expiry_mode, rollover_dte=rollover_dte)}"
 
     now_ts = time.time()
     cached = _QUOTE_CACHE.get(cache_key)
@@ -463,7 +501,9 @@ def get_live_option_ltp(
     if not client:
         return None
 
-    scrip_info = _get_or_search_scrip(client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode)
+    scrip_info = _get_or_search_scrip(
+        client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode, rollover_dte=rollover_dte
+    )
     if not scrip_info:
         return None
 
@@ -513,21 +553,26 @@ def resolve_option_symbol(
     opt_type: str = "CE",
     expiry_date: Optional[str] = None,
     expiry_mode: Optional[str] = None,
+    rollover_dte: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """Resolve option trading symbol/token without requiring live quote LTP to succeed."""
-    tag = _expiry_cache_tag(expiry_date, expiry_mode)
+    tag = _expiry_cache_tag(expiry_date, expiry_mode, rollover_dte=rollover_dte)
     cached = _SCRIP_CACHE.get(f"{symbol_name}_{strike}_{opt_type.upper()}_{tag}")
     if cached:
         return cached
     client = get_kotak_client()
     if not client:
         return None
-    info = _get_or_search_scrip(client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode)
+    info = _get_or_search_scrip(
+        client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode, rollover_dte=rollover_dte
+    )
     if not info:
         reconnect_kotak_client()
         client = get_kotak_client()
         if client:
-            info = _get_or_search_scrip(client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode)
+            info = _get_or_search_scrip(
+                client, symbol_name, strike, opt_type, expiry_date, expiry_mode=expiry_mode, rollover_dte=rollover_dte
+            )
     return info
 
 

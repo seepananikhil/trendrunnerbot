@@ -95,6 +95,10 @@ _ENV_SAFE_KEYS = (
     "NO_MANUAL_TRADES",
     "ENABLE_RETRACE_ADDON",
     "RETRACE_ADDON_BE",
+    "EXPIRY_LOTS",
+    "EXPIRY_STRIKE_MODE",
+    "EXPIRY_NIFTY_TARGET_PTS",
+    "EXPIRY_SENSEX_TARGET_PTS",
 )
 _ENGINES_REF: dict = {}
 _TELEMETRY_REF: dict = {}
@@ -2151,9 +2155,40 @@ class PanelHandler(BaseHTTPRequestHandler):
                     if "TRADING_LOTS" in clean_updates:
                         try:
                             new_lots = int(clean_updates["TRADING_LOTS"])
-                            for eng in _ENGINES_REF.values():
-                                if hasattr(eng, "lots"):
+                            for ek, eng in _ENGINES_REF.items():
+                                if ek in ("nifty", "sensex") and hasattr(eng, "lots"):
                                     eng.lots = new_lots
+                        except ValueError:
+                            pass
+                    if "EXPIRY_LOTS" in clean_updates:
+                        try:
+                            exp_lots = max(1, int(clean_updates["EXPIRY_LOTS"]))
+                            for ek in ("nifty_expiry", "sensex_expiry"):
+                                eng = _ENGINES_REF.get(ek)
+                                if eng and hasattr(eng, "lots"):
+                                    eng.lots = exp_lots
+                        except ValueError:
+                            pass
+                    if "EXPIRY_STRIKE_MODE" in clean_updates:
+                        sm = clean_updates["EXPIRY_STRIKE_MODE"].strip().lower() or "atm"
+                        for ek in ("nifty_expiry", "sensex_expiry"):
+                            eng = _ENGINES_REF.get(ek)
+                            if eng and hasattr(eng, "strike_mode"):
+                                eng.strike_mode = sm
+                    if "EXPIRY_NIFTY_TARGET_PTS" in clean_updates:
+                        try:
+                            t_pts = float(clean_updates["EXPIRY_NIFTY_TARGET_PTS"])
+                            eng = _ENGINES_REF.get("nifty_expiry")
+                            if eng and hasattr(eng, "target_pts"):
+                                eng.target_pts = t_pts if t_pts > 0 else None
+                        except ValueError:
+                            pass
+                    if "EXPIRY_SENSEX_TARGET_PTS" in clean_updates:
+                        try:
+                            t_pts = float(clean_updates["EXPIRY_SENSEX_TARGET_PTS"])
+                            eng = _ENGINES_REF.get("sensex_expiry")
+                            if eng and hasattr(eng, "target_pts"):
+                                eng.target_pts = t_pts if t_pts > 0 else None
                         except ValueError:
                             pass
                     if "ENABLE_RETRACE_ADDON" in clean_updates:

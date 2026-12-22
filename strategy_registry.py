@@ -23,6 +23,13 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "default_enabled": True,
     },
     {
+        "id": "trend_runner_expiry",
+        "name": "Trend Runner Expiry",
+        "description": "Expiry-day W1 ATM sidecar with strict spot-point target",
+        "instruments": ["NIFTY", "SENSEX"],
+        "default_enabled": False,
+    },
+    {
         "id": "midpoint",
         "name": "50% Midpoint (NIFTY)",
         "description": "NIFTY ATM 1m midpoint scalper",
