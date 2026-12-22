@@ -35,6 +35,15 @@ TREND_RUNNER_START_TIME: str = "09:40"
 CALL_CUTOFF_TIME: str = "10:45"
 REENTRY_CUTOFF_TIME: str = "13:30"
 REENTRY_COOLOFF_BARS: int = 30
+ADDON_CUTOFF_TIME: str = "14:15"
+ADDON_NIFTY_MIN_FAV_PTS: float = 25.0
+ADDON_SENSEX_MIN_FAV_PTS: float = 75.0
+ADDON_NIFTY_RETRACE_PTS: float = 30.0
+ADDON_SENSEX_RETRACE_PTS: float = 90.0
+ADDON_NIFTY_BE_ARM_PTS: float = 75.0
+ADDON_SENSEX_BE_ARM_PTS: float = 225.0
+ADDON_NIFTY_BE_LOCK_PTS: float = 5.0
+ADDON_SENSEX_BE_LOCK_PTS: float = 15.0
 VIX_CALL_TH: float = 1.8
 VIX_PUT_TH: float = 0.0
 VIX_CRUSH_MIN_LEVEL: float = 15.0
@@ -69,6 +78,23 @@ def get_ema_arm_pts(symbol: str) -> float:
 
 def get_wick_tol_pts(symbol: str) -> float:
     return SENSEX_WICK_TOL if symbol.upper() == "SENSEX" else NIFTY_WICK_TOL
+
+
+def get_addon_params(symbol: str) -> dict[str, float]:
+    """Return Winning-Retrace + Day H/L Break Add-On parameters scaled for NIFTY vs SENSEX."""
+    if symbol.upper() == "SENSEX":
+        return {
+            "min_fav": ADDON_SENSEX_MIN_FAV_PTS,
+            "retrace_pts": ADDON_SENSEX_RETRACE_PTS,
+            "be_arm": ADDON_SENSEX_BE_ARM_PTS,
+            "be_lock": ADDON_SENSEX_BE_LOCK_PTS,
+        }
+    return {
+        "min_fav": ADDON_NIFTY_MIN_FAV_PTS,
+        "retrace_pts": ADDON_NIFTY_RETRACE_PTS,
+        "be_arm": ADDON_NIFTY_BE_ARM_PTS,
+        "be_lock": ADDON_NIFTY_BE_LOCK_PTS,
+    }
 
 
 def evaluate_bo_candle(

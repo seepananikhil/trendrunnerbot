@@ -35,6 +35,8 @@ export function SettingsPage() {
     PER_TRADE_TARGET_LIMIT: "1350",
     PER_TRADE_TARGET_PCT: "16",
     ACCOUNT_CAPITAL: "25000",
+    ENABLE_RETRACE_ADDON: "false",
+    RETRACE_ADDON_BE: "true",
   })
   const [instruments, setInstruments] = useState("BOTH")
   const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
@@ -367,6 +369,30 @@ export function SettingsPage() {
                 <option value="1">1 Trade / Day (No Re-entry)</option>
               </select>
             </div>
+            <div className="space-y-1.5">
+              <Label>Winning Retrace Add-On (Lot #2)</Label>
+              <select
+                value={String(env.ENABLE_RETRACE_ADDON || "false")}
+                onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+              >
+                <option value="false">Disabled (1L Base Only)</option>
+                <option value="true">Enabled (30p Retrace + Day H/L Break, BE @ +75p)</option>
+              </select>
+            </div>
+            {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
+              <div className="space-y-1.5">
+                <Label>Add-On Lot #2 Breakeven Lock</Label>
+                <select
+                  value={String(env.RETRACE_ADDON_BE || "true")}
+                  onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
+                  <option value="false">Disabled (Swing SL Only)</option>
+                </select>
+              </div>
+            )}
             <div className="sm:col-span-2 pt-2 border-t border-border/60 space-y-2.5">
               <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Strategy Enable / Disable</Label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

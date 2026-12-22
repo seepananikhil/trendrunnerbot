@@ -48,10 +48,12 @@ from apex_duo_rules import (
     is_ema20_armed,
     check_ema20_cross,
     get_initial_sl_pts,
+    get_addon_params,
     get_vix_trap_sl_dist,
     is_high_conviction_sizing,
     compute_auto_scaled_lots,
     is_vix_crush_regime,
+    ADDON_CUTOFF_TIME,
     REENTRY_COOLOFF_BARS,
     REENTRY_CUTOFF_TIME,
     TREND_RUNNER_START_TIME,
@@ -345,6 +347,14 @@ class TrendRunnerPaperEngine:
         self.lots = lots
         self.sizing_mode = sizing_mode
         self.pyramid = False  # Pyramiding permanently disabled
+        self.retrace_addon = kwargs.get(
+            "retrace_addon",
+            os.getenv("ENABLE_RETRACE_ADDON", "false").strip().lower() in ("1", "true", "yes"),
+        )
+        self.addon_be_enabled = kwargs.get(
+            "addon_be_enabled",
+            os.getenv("RETRACE_ADDON_BE", "true").strip().lower() in ("1", "true", "yes"),
+        )
         self.reentry = reentry
         self.max_trades_per_day = max_trades_per_day if reentry else 1
         self.vix_th = vix_th
@@ -604,8 +614,78 @@ class TrendRunnerPaperEngine:
                     exit_px = c
                     exit_reason = "EOD_RUNNER_1515"
                     closed = True
-                    exit_reason = "EOD_RUNNER_1515"
-                    closed = True
+
+            # Optional Winning-Retrace + Day H/L Break Add-On (Lot #2, disabled by default)
+            if self.retrace_addon and (not closed):
+                ap = get_addon_params(self.symbol)
+                if pos.get("addon_active"):
+                    afav = (h - pos["addon_entry_px"]) if sig == "LONG" else (pos["addon_entry_px"] - l)
+                    pos["addon_max_fav"] = max(float(pos.get("addon_max_fav") or 0.0), afav)
+                    if self.addon_be_enabled and pos["addon_max_fav"] >= ap["be_arm"]:
+                        be_px = (pos["addon_entry_px"] + ap["be_lock"]) if sig == "LONG" else (pos["addon_entry_px"] - ap["be_lock"])
+                        pos["addon_sl"] = max(pos["addon_sl"], be_px) if sig == "LONG" else min(pos["addon_sl"], be_px)
+                    if check_initial_sl("CALL" if sig == "LONG" else "PUT", h, l, pos["addon_sl"]):
+                        asl = float(pos["addon_sl"])
+                        apnl = (asl - pos["addon_entry_px"]) if sig == "LONG" else (pos["addon_entry_px"] - asl)
+                        pos["addon_active"] = False
+                        pos["addon_closed"] = True
+                        pos["addon_pnl_pts"] = round(apnl, 2)
+                        logger.info(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 SL/BE hit @ {asl:.2f} (PnL {apnl:+.1f}p)")
+                        if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
+                            try:
+                                from broker_kotak import place_kotak_order
+                                place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=-1, product=os.getenv("ORDER_PRODUCT", "NRML"))
+                            except Exception as exc:
+                                logger.error(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 SELL failed: {exc}")
+                elif (not pos.get("addon_closed")) and t_str <= ADDON_CUTOFF_TIME:
+                    d_hi = float(pos.get("addon_day_hi") or entry_px)
+                    d_lo = float(pos.get("addon_day_lo") or entry_px)
+                    if sig == "LONG":
+                        if pos.get("addon_retraced") and c > d_hi:
+                            pos["addon_active"] = True
+                            pos["addon_entry_px"] = c
+                            pos["addon_sl"] = float(pos.get("addon_swing_ext") or l)
+                            pos["addon_max_fav"] = 0.0
+                            logger.info(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 CALL @ {c:.2f} | Swing SL {pos['addon_sl']:.2f}")
+                            if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
+                                try:
+                                    from broker_kotak import place_kotak_order
+                                    place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=1, product=os.getenv("ORDER_PRODUCT", "NRML"))
+                                except Exception as exc:
+                                    logger.error(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 BUY failed: {exc}")
+                        else:
+                            if h > d_hi:
+                                pos["addon_day_hi"] = h
+                                d_hi = h
+                                if pos.get("addon_retraced"):
+                                    pos["addon_swing_ext"] = l
+                            if (d_hi - entry_px) >= ap["min_fav"] and (d_hi - l) >= ap["retrace_pts"]:
+                                pos["addon_retraced"] = True
+                                prev_ext = pos.get("addon_swing_ext")
+                                pos["addon_swing_ext"] = l if prev_ext is None else min(float(prev_ext), l)
+                    else:
+                        if pos.get("addon_retraced") and c < d_lo:
+                            pos["addon_active"] = True
+                            pos["addon_entry_px"] = c
+                            pos["addon_sl"] = float(pos.get("addon_swing_ext") or h)
+                            pos["addon_max_fav"] = 0.0
+                            logger.info(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 PUT @ {c:.2f} | Swing SL {pos['addon_sl']:.2f}")
+                            if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
+                                try:
+                                    from broker_kotak import place_kotak_order
+                                    place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=1, product=os.getenv("ORDER_PRODUCT", "NRML"))
+                                except Exception as exc:
+                                    logger.error(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 BUY failed: {exc}")
+                        else:
+                            if l < d_lo:
+                                pos["addon_day_lo"] = l
+                                d_lo = l
+                                if pos.get("addon_retraced"):
+                                    pos["addon_swing_ext"] = h
+                            if (entry_px - d_lo) >= ap["min_fav"] and (h - d_lo) >= ap["retrace_pts"]:
+                                pos["addon_retraced"] = True
+                                prev_ext = pos.get("addon_swing_ext")
+                                pos["addon_swing_ext"] = h if prev_ext is None else max(float(prev_ext), h)
 
             else:
                 # 1. Hit Stop Loss / Ratchet Lock
@@ -638,15 +718,23 @@ class TrendRunnerPaperEngine:
             if closed:
                 pnl_pts = (exit_px - entry_px) if sig == "LONG" else (entry_px - exit_px)
                 base_lots = pos.get("base_lots", self.lots)
-                pyr_pnl_pts = 0.0
-                if pos.get("pyramided"):
-                    pyr_e = pos["pyramid_entry_px"]
-                    pyr_sl = pos.get("pyramid_sl", pyr_e)
-                    pyr_exit = pyr_sl if (sig == "LONG" and exit_px <= pyr_sl) or (sig == "SHORT" and exit_px >= pyr_sl) else exit_px
-                    pyr_pnl_pts = (pyr_exit - pyr_e) if sig == "LONG" else (pyr_e - pyr_exit)
-                
-                total_lots = base_lots + (1 if pos.get("pyramided") else 0)
-                weighted_pnl_pts = (pnl_pts * base_lots) + (pyr_pnl_pts * 1)
+                addon_pnl_pts = float(pos.get("addon_pnl_pts") or 0.0)
+                addon_used = bool(pos.get("addon_active") or pos.get("addon_closed"))
+                if pos.get("addon_active"):
+                    ae = float(pos["addon_entry_px"])
+                    addon_pnl_pts = (exit_px - ae) if sig == "LONG" else (ae - exit_px)
+                    pos["addon_active"] = False
+                    pos["addon_closed"] = True
+                    pos["addon_pnl_pts"] = round(addon_pnl_pts, 2)
+                    if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
+                        try:
+                            from broker_kotak import place_kotak_order
+                            place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=-1, product=os.getenv("ORDER_PRODUCT", "NRML"))
+                        except Exception as exc:
+                            logger.error(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 close SELL failed: {exc}")
+
+                total_lots = base_lots + (1 if addon_used else 0)
+                weighted_pnl_pts = (pnl_pts * base_lots) + (addon_pnl_pts * 1)
                 futures_pnl_rs = weighted_pnl_pts * self.lot_size
 
                 opt_symbol = pos.get("option_symbol", "")
@@ -1002,6 +1090,16 @@ class TrendRunnerPaperEngine:
                 "is_a_plus": bool(is_a_plus),
                 "pyramided": False,
                 "pyramid_entry_px": None,
+                "addon_day_hi": max(self.rolling_day_high, entry_px),
+                "addon_day_lo": min(self.rolling_day_low, entry_px),
+                "addon_retraced": False,
+                "addon_swing_ext": None,
+                "addon_active": False,
+                "addon_closed": False,
+                "addon_entry_px": None,
+                "addon_sl": None,
+                "addon_max_fav": 0.0,
+                "addon_pnl_pts": 0.0,
             }
             if stage_name == "SLOW_VIX_PUT":
                 self.slow_vix_put_done = True

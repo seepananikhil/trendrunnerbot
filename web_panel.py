@@ -93,6 +93,8 @@ _ENV_SAFE_KEYS = (
     "RISK_GUARDIAN_ENABLED",
     "RISK_GUARDIAN_AUTO_CLOSE",
     "NO_MANUAL_TRADES",
+    "ENABLE_RETRACE_ADDON",
+    "RETRACE_ADDON_BE",
 )
 _ENGINES_REF: dict = {}
 _TELEMETRY_REF: dict = {}
@@ -2154,6 +2156,16 @@ class PanelHandler(BaseHTTPRequestHandler):
                                     eng.lots = new_lots
                         except ValueError:
                             pass
+                    if "ENABLE_RETRACE_ADDON" in clean_updates:
+                        addon_on = clean_updates["ENABLE_RETRACE_ADDON"].strip().lower() in ("1", "true", "yes", "on")
+                        for eng in _ENGINES_REF.values():
+                            if hasattr(eng, "retrace_addon"):
+                                eng.retrace_addon = addon_on
+                    if "RETRACE_ADDON_BE" in clean_updates:
+                        addon_be_on = clean_updates["RETRACE_ADDON_BE"].strip().lower() in ("1", "true", "yes", "on")
+                        for eng in _ENGINES_REF.values():
+                            if hasattr(eng, "addon_be_enabled"):
+                                eng.addon_be_enabled = addon_be_on
 
                     neo_changed = any(k.startswith("NEO_") for k in clean_updates)
                     tg_changed = any(k.startswith("TELEGRAM_") for k in clean_updates)
