@@ -961,7 +961,7 @@ class TrendRunnerPaperEngine:
                 if self.bars_since_last_exit < max(REENTRY_COOLOFF_BARS, self.reentry_cooloff_bars):
                     return None
                 if self.last_trade_exit_reason == "STOP_LOSS" and self.last_trade_pnl < 0 and (t_str <= REENTRY_CUTOFF_TIME):
-                    re_side = evaluate_or_hl_reentry_candle(o, h, l, c, self.last_trade_sig, or_high, or_low)
+                    re_side = evaluate_or_hl_reentry_candle(o, h, l, c, self.last_trade_sig, or_high, or_low, t_str=t_str)
                     if re_side == "CALL" and self.allow_call_reentry:
                         sig = "LONG"
                         stage_name = "OR_HL_REENTRY"

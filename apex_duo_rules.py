@@ -192,11 +192,14 @@ def evaluate_or_hl_reentry_candle(
     prev_side: str,
     or_high: float,
     or_low: float,
+    t_str: str = "",
 ) -> Optional[str]:
     """
-    Same-direction re-entry after Trade 1 STOP_LOSS + 30m cool-off (up to 13:30).
+    Same-direction re-entry after Trade 1 STOP_LOSS + 30m cool-off (up to 13:30, excluding 12:30-12:59 chop).
     Requires >=0.70 body candle closing back beyond Opening Range High/Low.
     """
+    if t_str and ("12:30" <= t_str <= "12:59"):
+        return None
     rng = h - l
     body_ratio = abs(c - o) / rng if rng > 0 else 0.0
     if body_ratio < BODY_STANDARD_TH:
