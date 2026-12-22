@@ -908,7 +908,7 @@ class TrendRunnerPaperEngine:
                 if self.enable_trend_runner and (TREND_RUNNER_START_TIME <= t_str <= "13:00"):
                     if or_range >= 30.0:
                         bo_side = evaluate_bo_candle(
-                            self.symbol, o, h, l, c, vix_chg, t_str, self.dyn_or_high, self.dyn_or_low, vwap=vwap, trade_num=1
+                            self.symbol, o, h, l, c, vix_chg, t_str, or_high, or_low, vwap=vwap, trade_num=1
                         )
                         if bo_side == "CALL":
                             sig = "LONG"
