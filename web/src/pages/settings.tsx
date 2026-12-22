@@ -48,7 +48,6 @@ export function SettingsPage() {
   const [instruments, setInstruments] = useState("BOTH")
   const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
   const [requireDualActivation, setRequireDualActivation] = useState<boolean>(true)
-  const [requireDualEma20Cross, setRequireDualEma20Cross] = useState<boolean>(true)
   const [niftyTrailingMode, setNiftyTrailingMode] = useState<string>("spot_ratchet")
   const [sensexTrailingMode, setSensexTrailingMode] = useState<string>("spot_ratchet")
   const [setups, setSetups] = useState<Record<string, boolean>>({ trend_runner: true, trend_runner_expiry: false, midpoint: true, midpoint_sensex: true })
@@ -104,9 +103,6 @@ export function SettingsPage() {
       }
       if (typeof d?.portfolio?.require_dual_activation === "boolean") {
         setRequireDualActivation(d.portfolio.require_dual_activation)
-      }
-      if (typeof d?.portfolio?.require_dual_ema20_cross === "boolean") {
-        setRequireDualEma20Cross(d.portfolio.require_dual_ema20_cross)
       }
       if (d?.portfolio?.nifty_trailing_mode || d?.portfolio?.trailing_mode) {
         setNiftyTrailingMode(String(d.portfolio.nifty_trailing_mode || d.portfolio.trailing_mode))
@@ -181,7 +177,6 @@ export function SettingsPage() {
     setInstruments("BOTH")
     setMaxTradesPerDay(2)
     setRequireDualActivation(true)
-    setRequireDualEma20Cross(true)
     setNiftyTrailingMode("spot_ratchet")
     setSensexTrailingMode("spot_ratchet")
     setSetups(defaultSetups)
@@ -237,7 +232,7 @@ export function SettingsPage() {
             max_trades_per_day: maxTradesPerDay,
             reentry: maxTradesPerDay > 1,
             require_dual_activation: requireDualActivation,
-            require_dual_ema20_cross: requireDualEma20Cross,
+            require_dual_ema20_cross: requireDualActivation,
             trailing_mode: niftyTrailingMode,
             nifty_trailing_mode: niftyTrailingMode,
             sensex_trailing_mode: sensexTrailingMode,
@@ -592,21 +587,10 @@ export function SettingsPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/60">
                   <div className="space-y-1.5">
-                    <Label>Dual Activation</Label>
+                    <Label>Dual Activation (Entry &amp; Exit Sync)</Label>
                     <select
                       value={requireDualActivation ? "true" : "false"}
                       onChange={(e) => setRequireDualActivation(e.target.value === "true")}
-                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                    >
-                      <option value="true">Enabled</option>
-                      <option value="false">Disabled</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Dual 200 EMA Exit</Label>
-                    <select
-                      value={requireDualEma20Cross ? "true" : "false"}
-                      onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
                       <option value="true">Enabled</option>

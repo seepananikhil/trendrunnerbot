@@ -97,6 +97,7 @@ DUAL_CONFLUENCE_STATE: Dict[str, Any] = {
     "confirmed": None,
     "history": [],
 }
+DUAL_EXIT_SYNC: Dict[str, Dict[str, Any]] = {}
 _STATE_LOCK = threading.Lock()
 
 
@@ -278,14 +279,16 @@ def get_pending_dual_entry(sym: str, t_str: str) -> Optional[str]:
 
 
 def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_5m: float, ema20_5m: float) -> bool:
-    """Require sister index to also cross 5m 20-EMA before confirming EMA20 exit."""
+    """Require sister index to also arm and cross 1m 200-EMA before confirming exit when Dual Activation is enabled."""
     try:
         port_cfg = load_portfolio_config()
-        if not port_cfg.get("require_dual_ema20_cross", True):
+        if not (port_cfg.get("require_dual_activation", True) and port_cfg.get("require_dual_ema20_cross", True)):
+            return True
+        if str(port_cfg.get("trading_instruments", "BOTH")).strip().upper() not in ("BOTH", "PARALLEL_FIRST_TRIGGERED"):
             return True
         other_sym = "SENSEX" if sym.upper() == "NIFTY" else "NIFTY"
         other_engine = LIVE_ENGINES.get(other_sym.lower())
-        if not other_engine:
+        if not other_engine or getattr(other_engine, "active_position", None) is None:
             return True
 
         bar_map = getattr(other_engine, "bar_1m_ema_map", None)
@@ -314,15 +317,48 @@ def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_5m: float, ema20
         if other_c == 0.0:
             return True
 
-        from apex_duo_rules import check_ema20_cross
+        from apex_duo_rules import check_ema20_cross, is_ema20_armed
+        other_pos = getattr(other_engine, "active_position", None) or {}
+        other_armed = is_ema20_armed(other_sym, float(other_pos.get("max_fav") or 0.0))
         other_crossed = check_ema20_cross(other_sym, sig, other_c, other_ema)
-        if not other_crossed:
-            logger.info(f"[{t_str}] [DUAL EMA HOLD] {sym} crossed 1m 200-EMA, waiting on {other_sym}.")
+        if not (other_armed and other_crossed):
+            logger.info(f"[{t_str}] [DUAL EMA HOLD] {sym} crossed 1m 200-EMA, waiting on {other_sym} (armed={other_armed}, crossed={other_crossed}).")
             return False
         return True
     except Exception as exc:
         logger.warning(f"Dual EMA exit check error: {exc}")
         return True
+
+
+def signal_partner_dual_exit(sym: str, exit_reason: str) -> None:
+    """Notify sister index to exit immediately on its next bar when Dual Activation is active."""
+    port_cfg = load_portfolio_config()
+    if not port_cfg.get("require_dual_activation", True):
+        return
+    if str(port_cfg.get("trading_instruments", "BOTH")).strip().upper() not in ("BOTH", "PARALLEL_FIRST_TRIGGERED"):
+        return
+    other_sym = "SENSEX" if sym.upper() == "NIFTY" else "NIFTY"
+    other_eng = LIVE_ENGINES.get(other_sym.lower())
+    if not other_eng or getattr(other_eng, "active_position", None) is None:
+        return
+    with _STATE_LOCK:
+        DUAL_EXIT_SYNC[other_sym] = {
+            "trade_num": int(other_eng.active_position.get("trade_num", 1)),
+            "reason": f"DUAL_SYNC_{exit_reason}" if not str(exit_reason).startswith("DUAL_SYNC_") else str(exit_reason),
+        }
+
+
+def get_pending_dual_exit(sym: str, trade_num: int) -> Optional[str]:
+    """Consume a pending dual-exit signal for sym so both indices exit together."""
+    sym_u = sym.upper()
+    with _STATE_LOCK:
+        ev = DUAL_EXIT_SYNC.get(sym_u)
+        if not ev:
+            return None
+        if int(ev.get("trade_num", 0)) != int(trade_num):
+            return None
+        DUAL_EXIT_SYNC.pop(sym_u, None)
+        return str(ev.get("reason") or "DUAL_SYNC_EXIT")
 
 
 def _is_realtime_bar(bar_hhmm: str, max_age_mins: int = 3) -> bool:
@@ -634,6 +670,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     DUAL_CONFLUENCE_STATE["armed"].clear()
                     DUAL_CONFLUENCE_STATE["confirmed"] = None
                     DUAL_CONFLUENCE_STATE["history"].clear()
+                    DUAL_EXIT_SYNC.clear()
 
             if not live_file.exists():
                 time.sleep(5)
@@ -722,6 +759,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     entry_gate_fn=entry_gate,
                     exit_gate_fn=exit_gate,
                     dual_follow_fn=dual_follow,
+                    dual_exit_fn=(None if expiry_sidecar else get_pending_dual_exit),
                     on_entry_fn=make_entry_handler(
                         sym_upper, lot_size, strategy_id=sid, engine_key=eng_key,
                         expiry_mode=eng_expiry_mode, rollover_dte=eng_rollover_dte,
@@ -802,7 +840,9 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     next_open = float(df1.iloc[idx + 1]["open"]) if idx + 1 < len(df1) else None
                     res = engine.evaluate_bar(bar, or_high, or_low, or_range, vix_curr, next_bar_open=next_open)
                     if res:
-                        logger.info(f"[{sym_upper}] Position Event: {res}")
+                        logger.info(f"[{log_tag}] Position Event: {res}")
+                        if not expiry_sidecar and isinstance(res, dict) and res.get("exit_reason"):
+                            signal_partner_dual_exit(sym_upper, str(res.get("exit_reason")))
                     processed_times.add(bar_t)
             last_processed_idx = max(0, len(df1) - 1)
             latest_bar = df1.iloc[-1]

@@ -309,6 +309,7 @@ class TrendRunnerPaperEngine:
         self.entry_gate_fn = entry_gate_fn
         self.exit_gate_fn = exit_gate_fn
         self.dual_follow_fn = dual_follow_fn
+        self.dual_exit_fn = kwargs.get("dual_exit_fn")
         self.on_entry_fn = on_entry_fn
         self.on_exit_fn = on_exit_fn
         self.live_trading = live_trading
@@ -717,6 +718,16 @@ class TrendRunnerPaperEngine:
                     exit_px = c
                     exit_reason = "EOD_RUNNER_1515"
                     closed = True
+
+            if (not closed) and self.dual_exit_fn is not None:
+                try:
+                    sync_reason = self.dual_exit_fn(self.symbol, int(pos.get("trade_num", 1)))
+                    if sync_reason:
+                        exit_px = c
+                        exit_reason = str(sync_reason)
+                        closed = True
+                except Exception as exc:
+                    logger.warning(f"Error in dual_exit_fn: {exc}")
 
             if closed:
                 pnl_pts = (exit_px - entry_px) if sig == "LONG" else (entry_px - exit_px)
