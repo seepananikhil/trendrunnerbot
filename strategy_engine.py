@@ -897,7 +897,7 @@ class TrendRunnerPaperEngine:
             if vix_sma20 <= 0.0:
                 vix_sma20 = c_sma
         in_vix_crush = is_vix_crush_regime(vix_lvl, vix_sma20)
-        low_vix_skip = is_vix_below_min(vix_lvl)
+        low_vix_skip = is_vix_below_min(vix_lvl, vix_sma20)
 
         trade_num = self.trades_today + 1
         sig = None

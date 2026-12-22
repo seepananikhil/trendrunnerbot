@@ -49,6 +49,7 @@ VIX_PUT_TH: float = 0.0
 VIX_CRUSH_MIN_LEVEL: float = 15.0
 VIX_CRUSH_SMA_DAYS: int = 20
 MIN_TREND_VIX_LEVEL: float = 14.0
+MIN_TREND_VIX_EXPANDING_LEVEL: float = 12.5
 DUAL_ACTIVATION_WINDOW_SECS: int = 3600
 SLOW_VIX_PUT_START_TIME: str = "10:15"
 SLOW_VIX_PUT_END_TIME: str = "12:30"
@@ -224,9 +225,15 @@ def is_vix_crush_regime(vix_level: float, vix_sma20: float) -> bool:
     return vix_level > VIX_CRUSH_MIN_LEVEL and vix_sma20 > 0.0 and vix_level < vix_sma20
 
 
-def is_vix_below_min(vix_level: float) -> bool:
-    """Return True when India VIX is below 14.0 (low-volatility chop regime)."""
-    return vix_level > 0.0 and vix_level < MIN_TREND_VIX_LEVEL
+def is_vix_below_min(vix_level: float, vix_sma20: float = 0.0) -> bool:
+    """Return True when India VIX is below 14.0 and not an expanding (>=12.5 and >20d SMA) regime."""
+    if vix_level <= 0.0:
+        return False
+    if vix_level >= MIN_TREND_VIX_LEVEL:
+        return False
+    if vix_level >= MIN_TREND_VIX_EXPANDING_LEVEL and vix_sma20 > 0.0 and vix_level > vix_sma20:
+        return False
+    return True
 
 
 def is_ema20_armed(symbol: str, max_fav: float) -> bool:
