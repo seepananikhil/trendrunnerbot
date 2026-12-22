@@ -28,6 +28,7 @@ export function SettingsPage() {
     ROLLOVER_DTE: "2",
     TRADING_LOTS: "1",
     MIDPOINT_LOTS: "1",
+    MIDPOINT_SENSEX_LOTS: "1",
     SIZING_MODE: "fixed",
     MAX_DAILY_LOSS: "0",
     PER_TRADE_AUTO_CUT: "false",
@@ -144,6 +145,7 @@ export function SettingsPage() {
       ROLLOVER_DTE: "0",
       TRADING_LOTS: "1",
       MIDPOINT_LOTS: "1",
+      MIDPOINT_SENSEX_LOTS: "1",
       SIZING_MODE: "fixed",
       MAX_DAILY_LOSS: "0",
       PER_TRADE_AUTO_CUT: "false",
@@ -773,15 +775,15 @@ export function SettingsPage() {
                         </label>
                       </div>
                     </CardHeader>
-                    {item.id === "midpoint" && (
-                      <CardContent className="p-4 text-xs">
+                    {(item.id === "midpoint" || item.id === "midpoint_sensex") && (
+                      <CardContent className="p-3 text-[11px]">
                         <div className="max-w-xs space-y-1.5">
-                          <Label>50% Midpoint Lots (NIFTY)</Label>
+                          <Label>{item.id === "midpoint_sensex" ? "50% Midpoint Lots (SENSEX)" : "50% Midpoint Lots (NIFTY)"}</Label>
                           <Input
                             type="number"
                             min={1}
-                            value={env.MIDPOINT_LOTS || env.TRADING_LOTS || "1"}
-                            onChange={(e) => setEnv({ ...env, MIDPOINT_LOTS: e.target.value })}
+                            value={item.id === "midpoint_sensex" ? (env.MIDPOINT_SENSEX_LOTS || env.MIDPOINT_LOTS || "1") : (env.MIDPOINT_LOTS || env.TRADING_LOTS || "1")}
+                            onChange={(e) => setEnv({ ...env, [item.id === "midpoint_sensex" ? "MIDPOINT_SENSEX_LOTS" : "MIDPOINT_LOTS"]: e.target.value })}
                             className="h-8 text-[11px]"
                           />
                         </div>
