@@ -339,167 +339,169 @@ export function SettingsPage() {
               </label>
             </div>
           </CardHeader>
-          <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div className="space-y-1.5">
-              <Label>Active Instruments</Label>
-              <select
-                value={instruments}
-                onChange={(e) => setInstruments(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="BOTH">NIFTY + SENSEX (Trade Both)</option>
-                <option value="SENSEX">SENSEX Only</option>
-                <option value="NIFTY">NIFTY Only</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Default Lots</Label>
-              <Input
-                type="number"
-                min={1}
-                value={env.TRADING_LOTS || "1"}
-                onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Dual Activation Gate</Label>
-              <select
-                value={requireDualActivation ? "true" : "false"}
-                onChange={(e) => setRequireDualActivation(e.target.value === "true")}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="true">Enabled (Both NIFTY + SENSEX Confirm)</option>
-                <option value="false">Disabled (Independent Index Entries)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Dual EMA20 Cross Exit</Label>
-              <select
-                value={requireDualEma20Cross ? "true" : "false"}
-                onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="true">Enabled (Wait for Both to Cross)</option>
-                <option value="false">Disabled (Exit Independently)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>NIFTY Strike Depth</Label>
-              <select
-                value={env.NIFTY_STRIKE_MODE || "otm100"}
-                onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="otm100">OTM +100 (Locked Weekly)</option>
-                <option value="otm150">OTM +150</option>
-                <option value="atm">ATM</option>
-                <option value="itm100">ITM -100 (OTM -100)</option>
-                <option value="itm150">ITM -150</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>SENSEX Strike Depth</Label>
-              <select
-                value={env.SENSEX_STRIKE_MODE || "otm300"}
-                onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="otm300">OTM +300 (Locked Weekly)</option>
-                <option value="otm200">OTM +200</option>
-                <option value="atm">ATM</option>
-                <option value="itm200">ITM -200 (Recommended Weekly)</option>
-                <option value="itm300">ITM -300</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Expiry Mode</Label>
-              <select
-                value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
-                onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="WEEKLY">Weekly (Nearest Expiry)</option>
-                <option value="MONTHLY">Monthly (Auto-Rollover)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Expiry Rollover (DTE ≤)</Label>
-              <Input
-                type="number"
-                min={0}
-                max={7}
-                value={env.ROLLOVER_DTE || "0"}
-                onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Sizing Mode</Label>
-              <select
-                value={env.SIZING_MODE || "fixed"}
-                onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
-                <option value="auto_scale">Auto Step-Up</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Max Trades / Day</Label>
-              <select
-                value={String(maxTradesPerDay)}
-                onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="2">2 Trades / Day (Re-entry On)</option>
-                <option value="1">1 Trade / Day (No Re-entry)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>NIFTY Trailing SL Mode</Label>
-              <select
-                value={niftyTrailingMode}
-                onChange={(e) => setNiftyTrailingMode(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="spot_ratchet">Ratchet Profit Locks (+20 / +50 / +110p)</option>
-                <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>SENSEX Trailing SL Mode</Label>
-              <select
-                value={sensexTrailingMode}
-                onChange={(e) => setSensexTrailingMode(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="spot_ratchet">Ratchet Profit Locks (+80 / +180 / +350p)</option>
-                <option value="ema20_5m">200 EMA / 5m EMA20 Ride (Uncapped)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Winning Retrace Add-On (Lot #2)</Label>
-              <select
-                value={String(env.ENABLE_RETRACE_ADDON || "false")}
-                onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-              >
-                <option value="false">Disabled (1L Base Only)</option>
-                <option value="true">Enabled (30p Retrace + Day H/L Break, BE @ +75p)</option>
-              </select>
-            </div>
-            {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
+          <CardContent className="p-4 space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label>Add-On Lot #2 Breakeven Lock</Label>
+                <Label>Instruments</Label>
                 <select
-                  value={String(env.RETRACE_ADDON_BE || "true")}
-                  onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
+                  value={instruments}
+                  onChange={(e) => setInstruments(e.target.value)}
                   className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
                 >
-                  <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
-                  <option value="false">Disabled (Swing SL Only)</option>
+                  <option value="BOTH">NIFTY + SENSEX (Trade Both)</option>
+                  <option value="SENSEX">SENSEX Only</option>
+                  <option value="NIFTY">NIFTY Only</option>
                 </select>
               </div>
-            )}
+              <div className="space-y-1.5">
+                <Label>Lots</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={env.TRADING_LOTS || "1"}
+                  onChange={(e) => setEnv({ ...env, TRADING_LOTS: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>NIFTY Strike</Label>
+                <select
+                  value={env.NIFTY_STRIKE_MODE || "otm100"}
+                  onChange={(e) => setEnv({ ...env, NIFTY_STRIKE_MODE: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="otm100">OTM +100 (Locked Weekly)</option>
+                  <option value="otm150">OTM +150</option>
+                  <option value="atm">ATM</option>
+                  <option value="itm100">ITM -100</option>
+                  <option value="itm150">ITM -150</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>SENSEX Strike</Label>
+                <select
+                  value={env.SENSEX_STRIKE_MODE || "otm300"}
+                  onChange={(e) => setEnv({ ...env, SENSEX_STRIKE_MODE: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="otm300">OTM +300 (Locked Weekly)</option>
+                  <option value="otm200">OTM +200</option>
+                  <option value="atm">ATM</option>
+                  <option value="itm200">ITM -200</option>
+                  <option value="itm300">ITM -300</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Trailing SL Mode</Label>
+                <select
+                  value={niftyTrailingMode}
+                  onChange={(e) => {
+                    setNiftyTrailingMode(e.target.value)
+                    setSensexTrailingMode(e.target.value)
+                  }}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="spot_ratchet">Ratchet Profit Locks (Lock Gains Early)</option>
+                  <option value="ema20_5m">200 EMA Ride (Uncapped Trend)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Winning Retrace Add-On (Lot #2)</Label>
+                <select
+                  value={String(env.ENABLE_RETRACE_ADDON || "false")}
+                  onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                >
+                  <option value="false">Disabled (1L Base Only)</option>
+                  <option value="true">Enabled (30p Retrace + Day H/L Break)</option>
+                </select>
+              </div>
+            </div>
+
+            <details className="rounded-lg border border-border/60 bg-muted/20 p-3">
+              <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-muted-foreground select-none">
+                Advanced Rules (Dual Activation, Expiry Rollover, Sizing, Re-entry)
+              </summary>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label>Dual Activation</Label>
+                  <select
+                    value={requireDualActivation ? "true" : "false"}
+                    onChange={(e) => setRequireDualActivation(e.target.value === "true")}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  >
+                    <option value="true">Enabled (Both NIFTY + SENSEX Confirm)</option>
+                    <option value="false">Disabled (Independent Entries)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Dual 200 EMA Exit</Label>
+                  <select
+                    value={requireDualEma20Cross ? "true" : "false"}
+                    onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  >
+                    <option value="true">Enabled (Wait for Both to Cross)</option>
+                    <option value="false">Disabled (Exit Independently)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Expiry Mode</Label>
+                  <select
+                    value={(env.EXPIRY_MODE || "WEEKLY").toUpperCase()}
+                    onChange={(e) => setEnv({ ...env, EXPIRY_MODE: e.target.value })}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  >
+                    <option value="WEEKLY">Weekly (Nearest Expiry)</option>
+                    <option value="MONTHLY">Monthly (Auto-Rollover)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Expiry Rollover (DTE ≤)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={7}
+                    value={env.ROLLOVER_DTE || "0"}
+                    onChange={(e) => setEnv({ ...env, ROLLOVER_DTE: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Sizing Mode</Label>
+                  <select
+                    value={env.SIZING_MODE || "fixed"}
+                    onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  >
+                    <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
+                    <option value="auto_scale">Auto Step-Up</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Max Trades / Day</Label>
+                  <select
+                    value={String(maxTradesPerDay)}
+                    onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                  >
+                    <option value="2">2 Trades / Day (Re-entry On)</option>
+                    <option value="1">1 Trade / Day (No Re-entry)</option>
+                  </select>
+                </div>
+                {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label>Add-On Lot #2 Breakeven Lock</Label>
+                    <select
+                      value={String(env.RETRACE_ADDON_BE || "true")}
+                      onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
+                      <option value="false">Disabled (Swing SL Only)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            </details>
           </CardContent>
         </Card>
       )}
