@@ -34,6 +34,7 @@ SENSEX_EMA_ARM_PTS: float = 150.0
 TREND_RUNNER_START_TIME: str = "09:40"
 CALL_CUTOFF_TIME: str = "10:45"
 REENTRY_CUTOFF_TIME: str = "13:30"
+REENTRY_COOLOFF_BARS: int = 30
 VIX_CALL_TH: float = 1.8
 VIX_PUT_TH: float = 0.0
 VIX_CRUSH_MIN_LEVEL: float = 15.0
@@ -153,6 +154,31 @@ def evaluate_slow_vix_put_candle(
         and (body_ratio >= SLOW_VIX_PUT_BODY_TH)
         and short_wick_ok
     ):
+        return "PUT"
+    return None
+
+
+def evaluate_or_hl_reentry_candle(
+    o: float,
+    h: float,
+    l: float,
+    c: float,
+    prev_side: str,
+    or_high: float,
+    or_low: float,
+) -> Optional[str]:
+    """
+    Same-direction re-entry after Trade 1 STOP_LOSS + 30m cool-off (up to 13:30).
+    Requires >=0.70 body candle closing back beyond Opening Range High/Low.
+    """
+    rng = h - l
+    body_ratio = abs(c - o) / rng if rng > 0 else 0.0
+    if body_ratio < BODY_STANDARD_TH:
+        return None
+    side_u = str(prev_side or "").strip().upper()
+    if side_u in ("CALL", "LONG") and c > or_high and c > o:
+        return "CALL"
+    if side_u in ("PUT", "SHORT") and c < or_low and c < o:
         return "PUT"
     return None
 

@@ -43,6 +43,7 @@ import pandas as pd
 from apex_duo_rules import (
     evaluate_bo_candle,
     evaluate_slow_vix_put_candle,
+    evaluate_or_hl_reentry_candle,
     check_initial_sl,
     is_ema20_armed,
     check_ema20_cross,
@@ -51,6 +52,7 @@ from apex_duo_rules import (
     is_high_conviction_sizing,
     compute_auto_scaled_lots,
     is_vix_crush_regime,
+    REENTRY_COOLOFF_BARS,
     REENTRY_CUTOFF_TIME,
     TREND_RUNNER_START_TIME,
 )
@@ -854,42 +856,16 @@ class TrendRunnerPaperEngine:
                     stage_name = "VIX_TRAP"
 
             if sig is None:
-                # 1. Strict Cool-off Gate: Must wait at least reentry_cooloff_bars (30 min) after Trade 1 exit
-                # Prevents immediate revenge entries (e.g. 2 min after stop out)
-                if self.bars_since_last_exit < self.reentry_cooloff_bars:
+                if self.bars_since_last_exit < max(REENTRY_COOLOFF_BARS, self.reentry_cooloff_bars):
                     return None
-
-            # 2. Matured Trend Protection Gate:
-            # If Trade 1 secured >= +60 pts (Tier 2+ Ratchet lock, excursion >= 130 pts), the daily trend
-            # is already matured/exhausted. Re-entering after a >= +60 pt win yields 0% win rate.
-            # Blocking Trade 2 here locks in the day's profit and saves -180 pts.
-            if self.last_trade_pnl >= 60.0:
-                return None
-
-            # 3. Symmetric Re-entry Gate:
-            # Window: 12:00 to REENTRY_CUTOFF_TIME (13:30 IST) (Trade 2 allowed ONLY AFTER 12:00 PM to bypass morning revenge & lunch chop)
-            # Both CALL and PUT re-entries are enabled symmetrically with 30-min cool-off and Day High/Low expansion.
-            if "12:00" <= t_str <= REENTRY_CUTOFF_TIME:
-                # Dynamic Expansion Re-entry (Breakout continuation after 30-min cool-off)
-                candle_rng = h - l
-                candle_body = abs(c - o)
-                body_ratio = candle_body / candle_rng if candle_rng > 0 else 0.0
-                upper_wick_pct = (h - max(o, c)) / candle_rng if candle_rng > 0 else 0.0
-                lower_wick_pct = (min(o, c) - l) / candle_rng if candle_rng > 0 else 0.0
-
-                wick_noise_tol = 15.0 if self.symbol == "SENSEX" else 4.0
-                upper_wick_pts = h - max(o, c)
-                lower_wick_pts = min(o, c) - l
-                long_reentry_conv = (upper_wick_pct <= 0.30) or (upper_wick_pts <= wick_noise_tol)
-                short_reentry_conv = (lower_wick_pct <= 0.30) or (lower_wick_pts <= wick_noise_tol)
-
-                if body_ratio >= 0.70 and self.last_trade_sig:
-                    if self.last_trade_sig == "LONG" and self.allow_call_reentry and c >= prev_dh and c > o and c > vwap and long_reentry_conv:
+                if self.last_trade_exit_reason == "STOP_LOSS" and self.last_trade_pnl < 0 and (t_str <= REENTRY_CUTOFF_TIME):
+                    re_side = evaluate_or_hl_reentry_candle(o, h, l, c, self.last_trade_sig, or_high, or_low)
+                    if re_side == "CALL" and self.allow_call_reentry:
                         sig = "LONG"
-                        stage_name = "REENTRY_EXPANSION"
-                    elif self.last_trade_sig == "SHORT" and c <= prev_dl and c < o and c < vwap and short_reentry_conv:
+                        stage_name = "OR_HL_REENTRY"
+                    elif re_side == "PUT":
                         sig = "SHORT"
-                        stage_name = "REENTRY_EXPANSION"
+                        stage_name = "OR_HL_REENTRY"
 
         if sig in ("LONG", "SHORT"):
             if self.entry_gate_fn is not None and not self.entry_gate_fn(self.symbol, sig, t_str):
