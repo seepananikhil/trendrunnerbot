@@ -470,70 +470,65 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                <details className="rounded-lg border border-border/60 bg-muted/20 p-3">
-                  <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-muted-foreground select-none">
-                    Advanced Rules (Dual Activation, Sizing, Re-entry)
-                  </summary>
-                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <Label>Dual Activation</Label>
-                      <select
-                        value={requireDualActivation ? "true" : "false"}
-                        onChange={(e) => setRequireDualActivation(e.target.value === "true")}
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                      >
-                        <option value="true">Enabled (Both NIFTY + SENSEX Confirm)</option>
-                        <option value="false">Disabled (Independent Entries)</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Dual 200 EMA Exit</Label>
-                      <select
-                        value={requireDualEma20Cross ? "true" : "false"}
-                        onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                      >
-                        <option value="true">Enabled (Wait for Both to Cross)</option>
-                        <option value="false">Disabled (Exit Independently)</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Sizing Mode</Label>
-                      <select
-                        value={env.SIZING_MODE || "fixed"}
-                        onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                      >
-                        <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
-                        <option value="auto_scale">Auto Step-Up</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Max Trades / Day</Label>
-                      <select
-                        value={String(maxTradesPerDay)}
-                        onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                      >
-                        <option value="2">2 Trades / Day (Re-entry On)</option>
-                        <option value="1">1 Trade / Day (No Re-entry)</option>
-                      </select>
-                    </div>
-                    {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <Label>Add-On Lot #2 Breakeven Lock</Label>
-                        <select
-                          value={String(env.RETRACE_ADDON_BE || "true")}
-                          onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
-                          className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
-                        >
-                          <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
-                          <option value="false">Disabled (Swing SL Only)</option>
-                        </select>
-                      </div>
-                    )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/60">
+                  <div className="space-y-1.5">
+                    <Label>Dual Activation</Label>
+                    <select
+                      value={requireDualActivation ? "true" : "false"}
+                      onChange={(e) => setRequireDualActivation(e.target.value === "true")}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="true">Enabled (Both NIFTY + SENSEX Confirm)</option>
+                      <option value="false">Disabled (Independent Entries)</option>
+                    </select>
                   </div>
-                </details>
+                  <div className="space-y-1.5">
+                    <Label>Dual 200 EMA Exit</Label>
+                    <select
+                      value={requireDualEma20Cross ? "true" : "false"}
+                      onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="true">Enabled (Wait for Both to Cross)</option>
+                      <option value="false">Disabled (Exit Independently)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Sizing Mode</Label>
+                    <select
+                      value={env.SIZING_MODE || "fixed"}
+                      onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
+                      <option value="auto_scale">Auto Step-Up</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Max Trades / Day</Label>
+                    <select
+                      value={String(maxTradesPerDay)}
+                      onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                    >
+                      <option value="2">2 Trades / Day (Re-entry On)</option>
+                      <option value="1">1 Trade / Day (No Re-entry)</option>
+                    </select>
+                  </div>
+                  {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>Add-On Lot #2 Breakeven Lock</Label>
+                      <select
+                        value={String(env.RETRACE_ADDON_BE || "true")}
+                        onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
+                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-0 text-xs font-semibold"
+                      >
+                        <option value="true">Enabled (+5p NIFTY / +15p SENSEX @ +75p)</option>
+                        <option value="false">Disabled (Swing SL Only)</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
               </CardContent>
             </Card>
           )}
