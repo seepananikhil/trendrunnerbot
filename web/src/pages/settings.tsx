@@ -498,7 +498,7 @@ export function SettingsPage() {
                       onChange={(e) => setInstruments(e.target.value)}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
-                      <option value="BOTH">NIFTY + SENSEX (Both)</option>
+                      <option value="BOTH">NIFTY + SENSEX</option>
                       <option value="SENSEX">SENSEX Only</option>
                       <option value="NIFTY">NIFTY Only</option>
                     </select>
@@ -573,8 +573,8 @@ export function SettingsPage() {
                       }}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
-                      <option value="spot_ratchet">Ratchet Profit Locks (Lock Gains Early)</option>
-                      <option value="ema20_5m">200 EMA Ride (Uncapped Trend)</option>
+                      <option value="spot_ratchet">Ratchet Profit Locks</option>
+                      <option value="ema20_5m">200 EMA Ride</option>
                     </select>
                   </div>
                   <div className="space-y-1.5">
@@ -584,8 +584,8 @@ export function SettingsPage() {
                       onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
-                      <option value="false">Disabled (1L Base Only)</option>
-                      <option value="true">Enabled (30p Retrace + Day H/L Break)</option>
+                      <option value="false">Disabled</option>
+                      <option value="true">Enabled (30p Retrace + Day H/L)</option>
                     </select>
                   </div>
                 </div>
@@ -598,8 +598,8 @@ export function SettingsPage() {
                       onChange={(e) => setRequireDualActivation(e.target.value === "true")}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
-                      <option value="true">Enabled (Both NIFTY + SENSEX Confirm)</option>
-                      <option value="false">Disabled (Independent Entries)</option>
+                      <option value="true">Enabled</option>
+                      <option value="false">Disabled</option>
                     </select>
                   </div>
                   <div className="space-y-1.5">
@@ -609,19 +609,8 @@ export function SettingsPage() {
                       onChange={(e) => setRequireDualEma20Cross(e.target.value === "true")}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
-                      <option value="true">Enabled (Wait for Both to Cross)</option>
-                      <option value="false">Disabled (Exit Independently)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Sizing Mode</Label>
-                    <select
-                      value={env.SIZING_MODE || "fixed"}
-                      onChange={(e) => setEnv({ ...env, SIZING_MODE: e.target.value })}
-                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                    >
-                      <option value="fixed">Fixed Lots Only (₹1L Safe)</option>
-                      <option value="auto_scale">Auto Step-Up</option>
+                      <option value="true">Enabled</option>
+                      <option value="false">Disabled</option>
                     </select>
                   </div>
                   <div className="space-y-1.5">
@@ -631,8 +620,8 @@ export function SettingsPage() {
                       onChange={(e) => setMaxTradesPerDay(Number(e.target.value) === 1 ? 1 : 2)}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
-                      <option value="2">2 Trades / Day (Re-entry On)</option>
-                      <option value="1">1 Trade / Day (No Re-entry)</option>
+                      <option value="2">2 Trades / Day</option>
+                      <option value="1">1 Trade / Day</option>
                     </select>
                   </div>
                   {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
@@ -702,9 +691,9 @@ export function SettingsPage() {
                     onChange={(e) => setEnv({ ...env, EXPIRY_INSTRUMENTS: e.target.value })}
                     className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
-                    <option value="BOTH">NIFTY (Tue) + SENSEX (Thu)</option>
-                    <option value="NIFTY">NIFTY Only (Tuesday)</option>
-                    <option value="SENSEX">SENSEX Only (Thursday)</option>
+                    <option value="BOTH">NIFTY + SENSEX</option>
+                    <option value="NIFTY">NIFTY Only</option>
+                    <option value="SENSEX">SENSEX Only</option>
                   </select>
                 </div>
                 <div className="space-y-1.5">
@@ -724,7 +713,7 @@ export function SettingsPage() {
                     onChange={(e) => setEnv({ ...env, EXPIRY_STRIKE_MODE: e.target.value })}
                     className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                   >
-                    <option value="atm">ATM (Recommended Low-Cost)</option>
+                    <option value="atm">ATM</option>
                     <option value="otm50">OTM +50 / +100</option>
                     <option value="otm100">OTM +100 / +200</option>
                   </select>
