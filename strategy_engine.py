@@ -53,6 +53,7 @@ from apex_duo_rules import (
     is_high_conviction_sizing,
     compute_auto_scaled_lots,
     is_vix_crush_regime,
+    is_vix_below_min,
     ADDON_CUTOFF_TIME,
     REENTRY_COOLOFF_BARS,
     REENTRY_CUTOFF_TIME,
@@ -896,12 +897,15 @@ class TrendRunnerPaperEngine:
             if vix_sma20 <= 0.0:
                 vix_sma20 = c_sma
         in_vix_crush = is_vix_crush_regime(vix_lvl, vix_sma20)
+        low_vix_skip = is_vix_below_min(vix_lvl)
 
         trade_num = self.trades_today + 1
         sig = None
         stage_name = "MORNING_TREND"
 
         if trade_num == 1:
+            if low_vix_skip:
+                return None
             # Midday Chop Blackout (11:00–11:59) and VIX-Crush Guard apply to standard T1/VIX-Trap setups
             if (not in_vix_crush) and not ("11:00" <= t_str < "12:00"):
                 # --- SETUP 1: Trend Runner ORB Breakout (T1 Priority) ---
