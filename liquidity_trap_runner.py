@@ -138,16 +138,16 @@ def run_liquidity_trap_loop(
                 elif not pos["be_armed"] and hi >= epx + sl_dist * 1.5:
                     pos["be_armed"] = True
                     pos["sl_px"] = max(pos["sl_px"], epx + LIQ_TRAP_SENSEX_WICK_BUF)
-                if pos["be_armed"] and len(m5) >= 4:
-                    pos["sl_px"] = max(pos["sl_px"], float(m5["Low"].iloc[-4:-2].min()))
+                if pos["be_armed"] and len(m5) >= 6:
+                    pos["sl_px"] = max(pos["sl_px"], float(m5["Low"].iloc[-6:-2].min()))
             else:
                 if hi >= pos["sl_px"]:
                     exit_px, reason = pos["sl_px"], ("SWING_TRAIL" if pos["be_armed"] else "STOP_LOSS")
                 elif not pos["be_armed"] and lo <= epx - sl_dist * 1.5:
                     pos["be_armed"] = True
                     pos["sl_px"] = min(pos["sl_px"], epx - LIQ_TRAP_SENSEX_WICK_BUF)
-                if pos["be_armed"] and len(m5) >= 4:
-                    pos["sl_px"] = min(pos["sl_px"], float(m5["High"].iloc[-4:-2].max()))
+                if pos["be_armed"] and len(m5) >= 6:
+                    pos["sl_px"] = min(pos["sl_px"], float(m5["High"].iloc[-6:-2].max()))
 
             if exit_px is None and t_str >= "15:15":
                 exit_px, reason = cl, "EOD_1515"
