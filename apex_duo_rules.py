@@ -367,3 +367,72 @@ def compute_auto_scaled_lots(
             reason = f"⚡ Default: {final_lots} Lot(s) (Step-Up at ₹{step_threshold:,.0f})"
 
     return final_lots, is_momentum, reason
+
+
+# --- Afternoon 200-EMA + VWAP Reclaim Reversal (ext120 · BE@1R · 1:3 R:R) ---
+AFTERNOON_REV_START_TIME: str = "12:00"
+AFTERNOON_REV_END_TIME: str = "14:30"
+AFTERNOON_REV_BODY_TH: float = 0.70
+AFTERNOON_REV_NIFTY_EXT: float = 120.0
+AFTERNOON_REV_SENSEX_EXT: float = 360.0
+AFTERNOON_REV_NIFTY_SL: float = 50.0
+AFTERNOON_REV_SENSEX_SL: float = 150.0
+AFTERNOON_REV_NIFTY_BE_LOCK: float = 5.0
+AFTERNOON_REV_SENSEX_BE_LOCK: float = 15.0
+AFTERNOON_REV_RR: float = 3.0
+AFTERNOON_REV_DUAL_WINDOW_SECS: int = 1800
+
+
+def get_afternoon_rev_params(symbol: str) -> tuple[float, float, float, float]:
+    """Return (ext_th, sl_pts, tp_pts, be_lock_pts) for NIFTY or SENSEX."""
+    if symbol.upper() == "SENSEX":
+        return (
+            AFTERNOON_REV_SENSEX_EXT,
+            AFTERNOON_REV_SENSEX_SL,
+            AFTERNOON_REV_SENSEX_SL * AFTERNOON_REV_RR,
+            AFTERNOON_REV_SENSEX_BE_LOCK,
+        )
+    return (
+        AFTERNOON_REV_NIFTY_EXT,
+        AFTERNOON_REV_NIFTY_SL,
+        AFTERNOON_REV_NIFTY_SL * AFTERNOON_REV_RR,
+        AFTERNOON_REV_NIFTY_BE_LOCK,
+    )
+
+
+def evaluate_afternoon_reclaim_candle(
+    symbol: str,
+    o: float,
+    h: float,
+    l: float,
+    c: float,
+    prev_c: float,
+    t_str: str,
+    day_high: float,
+    day_low: float,
+    vwap: Optional[float],
+    ema200: Optional[float],
+    prev_vwap: Optional[float],
+    prev_ema200: Optional[float],
+) -> Optional[str]:
+    """
+    Evaluate Afternoon 200-EMA + VWAP Reclaim Reversal (12:00-14:30).
+    Requires extended day range (>= 120 NIFTY / 360 SENSEX), 40% move off extreme,
+    >= 70% body, and close crossing back across both 1m 200-EMA and VWAP.
+    """
+    if not (AFTERNOON_REV_START_TIME <= t_str <= AFTERNOON_REV_END_TIME):
+        return None
+    if None in (vwap, ema200, prev_vwap, prev_ema200) or ema200 <= 0.0:
+        return None
+    ext_th = AFTERNOON_REV_SENSEX_EXT if symbol.upper() == "SENSEX" else AFTERNOON_REV_NIFTY_EXT
+    if (day_high - day_low) < ext_th:
+        return None
+    rng = h - l
+    body_ratio = abs(c - o) / rng if rng > 0 else 0.0
+    if body_ratio < AFTERNOON_REV_BODY_TH:
+        return None
+    if (c - day_low) >= ext_th * 0.4 and c > o and c > ema200 and c > vwap and prev_c <= max(prev_ema200, prev_vwap):
+        return "CALL"
+    if (day_high - c) >= ext_th * 0.4 and c < o and c < ema200 and c < vwap and prev_c >= min(prev_ema200, prev_vwap):
+        return "PUT"
+    return None

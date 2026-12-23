@@ -47,6 +47,14 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "default_enabled": True,
         "default_mode": "paper",
     },
+    {
+        "id": "afternoon_reversal",
+        "name": "Afternoon Reclaim",
+        "description": "12:00–14:30 200-EMA + VWAP Reclaim Reversal (BE@1R · 1:3)",
+        "instruments": ["NIFTY", "SENSEX"],
+        "default_enabled": False,
+        "default_mode": "paper",
+    },
 ]
 
 

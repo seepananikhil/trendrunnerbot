@@ -15,7 +15,7 @@ interface HealthCheck {
 }
 
 type SettingsTab = "strategies" | "risk" | "broker" | "system"
-type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint"
+type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint" | "afternoon_reversal"
 
 export function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("strategies")
@@ -162,18 +162,22 @@ export function SettingsPage() {
       EXPIRY_STRIKE_MODE: "atm",
       EXPIRY_NIFTY_TARGET_PTS: "150",
       EXPIRY_SENSEX_TARGET_PTS: "500",
+      AFTERNOON_REV_INSTRUMENTS: "BOTH",
+      AFTERNOON_REV_LOTS: "1",
     }
     const defaultSetups: Record<string, boolean> = {
       trend_runner: true,
       trend_runner_expiry: false,
       midpoint: true,
       midpoint_sensex: true,
+      afternoon_reversal: false,
     }
     const defaultModes: Record<string, string> = {
       trend_runner: "paper",
       trend_runner_expiry: "paper",
       midpoint: "paper",
       midpoint_sensex: "paper",
+      afternoon_reversal: "paper",
     }
     setEnv(defaultEnv)
     setInstruments("BOTH")
@@ -428,6 +432,7 @@ export function SettingsPage() {
               ["trend_runner", "Trend Runner"],
               ["trend_runner_expiry", "Trend Runner Expiry"],
               ["midpoint", "50% Midpoint"],
+              ["afternoon_reversal", "Afternoon Reclaim"],
             ] as const).map(([sid, label]) => (
               <button
                 key={sid}
@@ -729,6 +734,74 @@ export function SettingsPage() {
                     step={25}
                     value={env.EXPIRY_SENSEX_TARGET_PTS || "500"}
                     onChange={(e) => setEnv({ ...env, EXPIRY_SENSEX_TARGET_PTS: e.target.value })}
+                    className="h-8 text-[11px]"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {strategySubTab === "afternoon_reversal" && (
+            <Card>
+              <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-bold">Afternoon Reclaim (200-EMA + VWAP)</CardTitle>
+                  <p className="text-[11px] text-muted-foreground">12:00–14:30 Dual-Confluence Reversal · BE@1R · 1:3 R:R (50/150 SL → 150/450 TP)</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setModes({ ...modes, afternoon_reversal: "paper" })}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                        modes.afternoon_reversal !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      PAPER
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModes({ ...modes, afternoon_reversal: "live" })}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                        modes.afternoon_reversal === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      LIVE
+                    </button>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(setups.afternoon_reversal)}
+                      onChange={(e) => setSetups({ ...setups, afternoon_reversal: e.target.checked })}
+                      className="h-4 w-4 accent-emerald-500 cursor-pointer"
+                    />
+                    <span>{setups.afternoon_reversal ? "Enabled" : "Disabled"}</span>
+                  </label>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-3 grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Instruments</Label>
+                  <select
+                    value={env.AFTERNOON_REV_INSTRUMENTS || "BOTH"}
+                    onChange={(e) => setEnv({ ...env, AFTERNOON_REV_INSTRUMENTS: e.target.value })}
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                  >
+                    <option value="BOTH">NIFTY + SENSEX</option>
+                    <option value="NIFTY">NIFTY Only</option>
+                    <option value="SENSEX">SENSEX Only</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Lots</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={env.AFTERNOON_REV_LOTS || "1"}
+                    onChange={(e) => setEnv({ ...env, AFTERNOON_REV_LOTS: e.target.value })}
                     className="h-8 text-[11px]"
                   />
                 </div>
