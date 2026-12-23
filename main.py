@@ -83,7 +83,7 @@ from telegram_bot import start_telegram_bot
 from telegram_notifier import dispatch_daily_eod_report, notify_system
 from web_panel import start_web_panel
 from midpoint_runner import NIFTY_LOT_SIZE, SENSEX_LOT_SIZE, run_midpoint_loop
-from afternoon_reversal_runner import run_afternoon_reversal_loop
+from liquidity_trap_runner import run_liquidity_trap_loop
 
 STOP_EVENT = threading.Event()
 LIVE_ENGINES: Dict[str, Any] = {}
@@ -1062,23 +1062,23 @@ def main() -> None:
     threading.Thread(target=run_swing_paper_loop, args=(STOP_EVENT,), daemon=True, name="swing-paper").start()
 
     threading.Thread(
-        target=run_afternoon_reversal_loop,
+        target=run_liquidity_trap_loop,
         kwargs={
             "live_dir": LIVE_DIR,
             "stop_event": STOP_EVENT,
             "stop_file": STOP_FILE,
-            "is_live_fn": (lambda: strategy_is_live("afternoon_reversal")),
+            "is_live_fn": (lambda: strategy_is_live("liquidity_trap")),
             "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
             "is_realtime_bar_fn": _is_realtime_bar,
             "get_option_ltp_fn": get_live_option_ltp,
             "place_order_fn": place_kotak_order,
             "log_order_fn": log_live_order_event,
             "notify_fn": notify_system,
-            "is_enabled_fn": (lambda: __import__("strategy_registry").is_strategy_enabled("afternoon_reversal", load_portfolio_config())),
+            "is_enabled_fn": (lambda: __import__("strategy_registry").is_strategy_enabled("liquidity_trap", load_portfolio_config())),
             "engines_dict": LIVE_ENGINES,
         },
         daemon=True,
-        name="strategy-afternoon-reversal",
+        name="strategy-liquidity-trap",
     ).start()
 
     while not STOP_EVENT.is_set():

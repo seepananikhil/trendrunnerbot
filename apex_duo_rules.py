@@ -436,3 +436,45 @@ def evaluate_afternoon_reclaim_candle(
     if (day_high - c) >= ext_th * 0.4 and c < o and c < ema200 and c < vwap and prev_c >= min(prev_ema200, prev_vwap):
         return "PUT"
     return None
+
+
+# --- 5m Liquidity Trap Continuation (Mode=B, SENSEX-only, BE@1.5R + 5m Swing Trail) ---
+LIQ_TRAP_BODY_TH: float = 0.60
+LIQ_TRAP_SENSEX_MIN_SL: float = 45.0
+LIQ_TRAP_SENSEX_MAX_SL: float = 150.0
+LIQ_TRAP_SENSEX_WICK_BUF: float = 10.0
+
+
+def evaluate_liquidity_trap_5m(
+    o: float,
+    h: float,
+    l: float,
+    c: float,
+    prev_c: float,
+    t_str: str,
+    sw_lo: float,
+    sw_hi: float,
+    sweep_lo: float,
+    sweep_hi: float,
+    vwap: Optional[float],
+    ema20_15m: Optional[float],
+) -> Optional[tuple[str, float]]:
+    """
+    Evaluate 5m Liquidity Trap Continuation (09:35-11:45 & 13:15-14:40).
+    Returns (side, sl_dist_pts) or None.
+    """
+    if not (("09:35" <= t_str <= "11:45") or ("13:15" <= t_str <= "14:40")):
+        return None
+    if vwap is None or ema20_15m is None or ema20_15m <= 0.0:
+        return None
+    rng = h - l
+    body_ratio = abs(c - o) / rng if rng > 0 else 0.0
+    if body_ratio < LIQ_TRAP_BODY_TH:
+        return None
+    if c > ema20_15m and c > vwap and sweep_lo < sw_lo and c > sw_lo and c > o and prev_c <= sw_lo:
+        sl_dist = min(LIQ_TRAP_SENSEX_MAX_SL, max(LIQ_TRAP_SENSEX_MIN_SL, c - (sweep_lo - LIQ_TRAP_SENSEX_WICK_BUF)))
+        return "CALL", sl_dist
+    if c < ema20_15m and c < vwap and sweep_hi > sw_hi and c < sw_hi and c < o and prev_c >= sw_hi:
+        sl_dist = min(LIQ_TRAP_SENSEX_MAX_SL, max(LIQ_TRAP_SENSEX_MIN_SL, (sweep_hi + LIQ_TRAP_SENSEX_WICK_BUF) - c))
+        return "PUT", sl_dist
+    return None
