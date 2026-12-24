@@ -63,14 +63,6 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "default_enabled": True,
         "default_mode": "paper",
     },
-    {
-        "id": "liquidity_trap",
-        "name": "Liquidity Trap (SENSEX)",
-        "description": "SENSEX 5m sweep + reclaim continuation (BE@1.5R · 5m Swing Trail)",
-        "instruments": ["SENSEX"],
-        "default_enabled": True,
-        "default_mode": "paper",
-    },
 ]
 
 

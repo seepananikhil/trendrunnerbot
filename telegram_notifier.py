@@ -334,8 +334,6 @@ def _strategy_display_name(strategy_id: str, symbol: str) -> str:
         return f"50% Midpoint ({sym})"
     if sid == "midpoint_sensex":
         return "50% Midpoint (SENSEX)"
-    if sid == "liquidity_trap":
-        return "Liquidity Trap (SENSEX)"
     return sid.replace("_", " ").title()
 
 
@@ -388,14 +386,12 @@ def dispatch_daily_eod_report(
         except Exception as exc:
             logger.warning(f"Failed reading {ledger}: {exc}")
 
-    # 2. Strategy-specific CSVs (fallback & Liquidity Trap which writes its own CSVs)
+    # 2. Strategy-specific CSVs (fallback)
     csv_candidates = [
         ("trend_runner_paper_trades.csv", "trend_runner", "PAPER", "NIFTY"),
         ("trend_runner_sensex_paper_trades.csv", "trend_runner_sensex", "PAPER", "SENSEX"),
         ("trend_runner_trades.csv", "trend_runner", "LIVE", "NIFTY"),
         ("midpoint_paper_trades.csv", "midpoint", "PAPER", "NIFTY"),
-        ("liquidity_trap_paper_trades.csv", "liquidity_trap", "PAPER", "SENSEX"),
-        ("liquidity_trap_trades.csv", "liquidity_trap", "LIVE", "SENSEX"),
     ]
     for pdir in perf_dirs:
         for fname, def_sid, def_mode, def_sym in csv_candidates:

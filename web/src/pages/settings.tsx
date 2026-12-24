@@ -46,7 +46,6 @@ export function SettingsPage() {
     EXPIRY_NIFTY_TARGET_PTS: "150",
     EXPIRY_SENSEX_TARGET_PTS: "500",
   })
-  const [instruments, setInstruments] = useState("BOTH")
   const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
   const [requireDualActivation, setRequireDualActivation] = useState<boolean>(true)
   const [niftyTrailingMode, setNiftyTrailingMode] = useState<string>("spot_ratchet")
@@ -158,7 +157,6 @@ export function SettingsPage() {
         checks?: HealthCheck[]
       }>("/api/settings")
       if (d?.env) setEnv((prev) => ({ ...prev, ...d.env }))
-      if (d?.portfolio?.trading_instruments) setInstruments(d.portfolio.trading_instruments)
       if (typeof d?.portfolio?.max_trades_per_day === "number" && d.portfolio.max_trades_per_day >= 1) {
         setMaxTradesPerDay(d.portfolio.max_trades_per_day)
       }
@@ -247,7 +245,6 @@ export function SettingsPage() {
       liquidity_trap: "paper",
     }
     setEnv(defaultEnv)
-    setInstruments("NIFTY")
     setMaxTradesPerDay(2)
     setRequireDualActivation(true)
     setNiftyTrailingMode("spot_ratchet")
@@ -263,7 +260,7 @@ export function SettingsPage() {
         body: JSON.stringify({
           env: { ...defaultEnv, STRIKE_MODE: defaultEnv.SENSEX_STRIKE_MODE },
           portfolio: {
-            trading_instruments: "NIFTY",
+            trading_instruments: "BOTH",
             max_trades_per_day: 2,
             reentry: true,
             require_dual_activation: true,
@@ -301,7 +298,7 @@ export function SettingsPage() {
         body: JSON.stringify({
           env: { ...env, STRIKE_MODE: env.SENSEX_STRIKE_MODE },
           portfolio: {
-            trading_instruments: instruments,
+            trading_instruments: "BOTH",
             max_trades_per_day: maxTradesPerDay,
             reentry: maxTradesPerDay > 1,
             require_dual_activation: requireDualActivation,
@@ -522,7 +519,7 @@ export function SettingsPage() {
               <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <CardTitle className="text-sm font-bold">Trend Runner</CardTitle>
-                  <p className="text-[11px] text-muted-foreground">15m ORB + VIX Dual Confluence ({instruments === "BOTH" ? "NIFTY / SENSEX" : instruments})</p>
+                  <p className="text-[11px] text-muted-foreground">15m ORB + VIX Dual Confluence (NIFTY / SENSEX)</p>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
                   {renderStrategyPill("trend_runner", "NIFTY")}
@@ -531,18 +528,6 @@ export function SettingsPage() {
               </CardHeader>
               <CardContent className="p-3 space-y-3 text-[11px]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label>Instruments</Label>
-                    <select
-                      value={instruments}
-                      onChange={(e) => setInstruments(e.target.value)}
-                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                    >
-                      <option value="BOTH">NIFTY + SENSEX</option>
-                      <option value="SENSEX">SENSEX Only</option>
-                      <option value="NIFTY">NIFTY Only</option>
-                    </select>
-                  </div>
                   <div className="space-y-1.5">
                     <Label>Lots</Label>
                     <Input
@@ -1137,18 +1122,6 @@ export function SettingsPage() {
                 >
                   <option value="paper">Paper (Recommended First)</option>
                   <option value="live">Live (Real Money)</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Trend Runner &amp; Midpoint instruments</Label>
-                <select
-                  value={instruments}
-                  onChange={(e) => setInstruments(e.target.value)}
-                  className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                >
-                  <option value="NIFTY">NIFTY</option>
-                  <option value="SENSEX">SENSEX</option>
-                  <option value="BOTH">BOTH (NIFTY + SENSEX)</option>
                 </select>
               </div>
               <div className="space-y-1.5">

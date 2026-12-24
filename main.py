@@ -83,7 +83,6 @@ from telegram_bot import start_telegram_bot
 from telegram_notifier import dispatch_daily_eod_report, notify_system
 from web_panel import start_web_panel
 from midpoint_runner import NIFTY_LOT_SIZE, SENSEX_LOT_SIZE, run_midpoint_loop
-from liquidity_trap_runner import run_liquidity_trap_loop
 
 STOP_EVENT = threading.Event()
 LIVE_ENGINES: Dict[str, Any] = {}
@@ -189,21 +188,21 @@ def check_dual_activation_gate(sym: str, sig: str, t_str: str) -> bool:
     """Concurrency & Dual-Activation Confluence Gate between NIFTY and SENSEX."""
     with _STATE_LOCK:
         port_cfg = load_portfolio_config()
-        inst = port_cfg.get("trading_instruments", "BOTH")
         cross_mode = port_cfg.get("cross_instrument_concurrency", "FIRST_TRIGGERED")
         require_dual = bool(port_cfg.get("require_dual_activation", True))
         window_mins = int(port_cfg.get("dual_activation_window_mins", 60))
 
         other_sym = "SENSEX" if sym.upper() == "NIFTY" else "NIFTY"
         other_key = other_sym.lower()
+        other_sid = "trend_runner" if other_sym == "NIFTY" else "trend_runner_sensex"
 
-        if inst in ("BOTH", "PARALLEL_FIRST_TRIGGERED", "SENSEX", "NIFTY", "SENSEX_ONLY", "NIFTY_ONLY") and cross_mode in ("FIRST_TRIGGERED", "DUAL_ACTIVATION_FIRST_TRIGGERED"):
+        if cross_mode in ("FIRST_TRIGGERED", "DUAL_ACTIVATION_FIRST_TRIGGERED"):
             other_eng = LIVE_ENGINES.get(other_key)
-            if other_eng and other_eng.active_position is not None and _is_execution_allowed_for_symbol(other_sym):
+            if other_eng and other_eng.active_position is not None and is_strategy_enabled(other_sid, port_cfg):
                 logger.info(f"[{t_str}] [{sym} RACE GATE] {other_sym} already in trade; {sym} blocked.")
                 return False
 
-        if require_dual and inst in ("BOTH", "PARALLEL_FIRST_TRIGGERED", "SENSEX", "NIFTY", "SENSEX_ONLY", "NIFTY_ONLY"):
+        if require_dual:
             armed = DUAL_CONFLUENCE_STATE["armed"]
             for k in list(armed.keys()):
                 try:
@@ -285,8 +284,6 @@ def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_5m: float, ema20
         port_cfg = load_portfolio_config()
         if not (port_cfg.get("require_dual_activation", True) and port_cfg.get("require_dual_ema20_cross", True)):
             return True
-        if str(port_cfg.get("trading_instruments", "BOTH")).strip().upper() not in ("BOTH", "PARALLEL_FIRST_TRIGGERED"):
-            return True
         other_sym = "SENSEX" if sym.upper() == "NIFTY" else "NIFTY"
         other_engine = LIVE_ENGINES.get(other_sym.lower())
         if not other_engine or getattr(other_engine, "active_position", None) is None:
@@ -336,8 +333,6 @@ def signal_partner_dual_exit(sym: str, exit_reason: str) -> None:
     port_cfg = load_portfolio_config()
     if not port_cfg.get("require_dual_activation", True):
         return
-    if str(port_cfg.get("trading_instruments", "BOTH")).strip().upper() not in ("BOTH", "PARALLEL_FIRST_TRIGGERED"):
-        return
     other_sym = "SENSEX" if sym.upper() == "NIFTY" else "NIFTY"
     other_eng = LIVE_ENGINES.get(other_sym.lower())
     if not other_eng or getattr(other_eng, "active_position", None) is None:
@@ -377,12 +372,6 @@ def _is_realtime_bar(bar_hhmm: str, max_age_mins: int = 3) -> bool:
 
 
 def _is_execution_allowed_for_symbol(symbol: str) -> bool:
-    inst = str(load_portfolio_config().get("trading_instruments", "BOTH")).strip().upper()
-    sym = symbol.strip().upper()
-    if inst in ("SENSEX", "SENSEX_ONLY"):
-        return sym == "SENSEX"
-    if inst in ("NIFTY", "NIFTY_ONLY"):
-        return sym == "NIFTY"
     return True
 
 
@@ -656,11 +645,6 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                 continue
 
             port_cfg = load_portfolio_config()
-            active_inst = str(port_cfg.get("trading_instruments", "BOTH")).strip().upper()
-            require_dual = bool(port_cfg.get("require_dual_activation", True))
-            if not require_dual and ((sym_upper == "NIFTY" and active_inst in ("SENSEX", "SENSEX_ONLY")) or (sym_upper == "SENSEX" and active_inst in ("NIFTY", "NIFTY_ONLY"))):
-                time.sleep(5)
-                continue
 
             new_day = now.strftime("%Y-%m-%d")
             if new_day != cur_day:
@@ -997,7 +981,7 @@ def main() -> None:
         "Per-strategy modes: "
         + ", ".join(
             f"{s}={'OFF' if not __import__('strategy_registry').is_strategy_enabled(s, load_portfolio_config()) else ('LIVE' if strategy_is_live(s) else 'PAPER')}"
-            for s in ("trend_runner", "trend_runner_sensex", "trend_runner_expiry", "trend_runner_expiry_sensex", "midpoint", "midpoint_sensex", "liquidity_trap")
+            for s in ("trend_runner", "trend_runner_sensex", "trend_runner_expiry", "trend_runner_expiry_sensex", "midpoint", "midpoint_sensex")
         )
     )
 
@@ -1028,15 +1012,7 @@ def main() -> None:
     def _mp_enabled(sym_u: str) -> bool:
         cfg = load_portfolio_config()
         sid = "midpoint" if sym_u == "NIFTY" else "midpoint_sensex"
-        if not __import__("strategy_registry").is_strategy_enabled(sid, cfg):
-            return False
-        # Paper mode runs independently; Live mode still respects trading_instruments if set
-        if not strategy_is_live(sid):
-            return True
-        inst = str(cfg.get("trading_instruments", "BOTH")).upper()
-        if sym_u == "NIFTY":
-            return inst in ("BOTH", "NIFTY", "NIFTY_ONLY", "PARALLEL_FIRST_TRIGGERED")
-        return inst in ("BOTH", "SENSEX", "SENSEX_ONLY", "PARALLEL_FIRST_TRIGGERED")
+        return __import__("strategy_registry").is_strategy_enabled(sid, cfg)
 
     for mp_sym, mp_scale, mp_lot, mp_step, mp_name, mp_sid in (
         ("NIFTY", 1.0, NIFTY_LOT_SIZE, 50, "strategy-midpoint", "midpoint"),
@@ -1069,26 +1045,6 @@ def main() -> None:
 
     from swing.swing_runner import run_swing_paper_loop
     threading.Thread(target=run_swing_paper_loop, args=(STOP_EVENT,), daemon=True, name="swing-paper").start()
-
-    threading.Thread(
-        target=run_liquidity_trap_loop,
-        kwargs={
-            "live_dir": LIVE_DIR,
-            "stop_event": STOP_EVENT,
-            "stop_file": STOP_FILE,
-            "is_live_fn": (lambda: strategy_is_live("liquidity_trap")),
-            "is_risk_locked_fn": (lambda: bool(is_risk_locked()[0])),
-            "is_realtime_bar_fn": _is_realtime_bar,
-            "get_option_ltp_fn": get_live_option_ltp,
-            "place_order_fn": place_kotak_order,
-            "log_order_fn": log_live_order_event,
-            "notify_fn": notify_system,
-            "is_enabled_fn": (lambda: __import__("strategy_registry").is_strategy_enabled("liquidity_trap", load_portfolio_config())),
-            "engines_dict": LIVE_ENGINES,
-        },
-        daemon=True,
-        name="strategy-liquidity-trap",
-    ).start()
 
     while not STOP_EVENT.is_set():
         time.sleep(1)
