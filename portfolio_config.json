@@ -19,8 +19,7 @@
     "trend_runner_expiry": true,
     "trend_runner_expiry_sensex": true,
     "midpoint": true,
-    "midpoint_sensex": true,
-    "liquidity_trap": true
+    "midpoint_sensex": true
   },
   "nifty_settings": {
     "initial_sl_pts": 60.0,
@@ -42,7 +41,6 @@
     "trend_runner_expiry": "paper",
     "trend_runner_expiry_sensex": "paper",
     "midpoint": "paper",
-    "midpoint_sensex": "paper",
-    "liquidity_trap": "paper"
+    "midpoint_sensex": "paper"
   }
 }

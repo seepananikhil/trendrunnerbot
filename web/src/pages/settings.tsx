@@ -15,7 +15,7 @@ interface HealthCheck {
 }
 
 type SettingsTab = "strategies" | "risk" | "broker" | "system"
-type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint" | "liquidity_trap"
+type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint"
 
 export function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("strategies")
@@ -57,7 +57,6 @@ export function SettingsPage() {
     trend_runner_expiry_sensex: true,
     midpoint: true,
     midpoint_sensex: true,
-    liquidity_trap: true,
   })
   const [modes, setModes] = useState<Record<string, string>>({
     trend_runner: "paper",
@@ -66,7 +65,6 @@ export function SettingsPage() {
     trend_runner_expiry_sensex: "paper",
     midpoint: "paper",
     midpoint_sensex: "paper",
-    liquidity_trap: "paper",
   })
   const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>>([
     { id: "trend_runner", name: "Trend Runner (NIFTY)", description: "NIFTY 15m ORB + VIX Dual Confluence", instruments: ["NIFTY"], enabled: true, mode: "paper" },
@@ -75,7 +73,6 @@ export function SettingsPage() {
     { id: "trend_runner_expiry_sensex", name: "Trend Runner Expiry (SENSEX)", description: "SENSEX expiry-day W1 ATM sidecar (Thu)", instruments: ["SENSEX"], enabled: true, mode: "paper" },
     { id: "midpoint", name: "50% Midpoint (NIFTY)", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "paper" },
     { id: "midpoint_sensex", name: "50% Midpoint (SENSEX)", description: "SENSEX ATM 1m midpoint scalper", instruments: ["SENSEX"], enabled: true, mode: "paper" },
-    { id: "liquidity_trap", name: "Liquidity Trap (SENSEX)", description: "SENSEX 5m sweep + reclaim continuation", instruments: ["SENSEX"], enabled: true, mode: "paper" },
   ])
   const getStrategyState = (id: string): "off" | "paper" | "live" => {
     if (!setups[id]) return "off"
@@ -224,7 +221,6 @@ export function SettingsPage() {
       EXPIRY_STRIKE_MODE: "atm",
       EXPIRY_NIFTY_TARGET_PTS: "150",
       EXPIRY_SENSEX_TARGET_PTS: "500",
-      LIQUIDITY_TRAP_LOTS: "1",
     }
     const defaultSetups: Record<string, boolean> = {
       trend_runner: true,
@@ -233,7 +229,6 @@ export function SettingsPage() {
       trend_runner_expiry_sensex: true,
       midpoint: true,
       midpoint_sensex: true,
-      liquidity_trap: true,
     }
     const defaultModes: Record<string, string> = {
       trend_runner: "paper",
@@ -242,7 +237,6 @@ export function SettingsPage() {
       trend_runner_expiry_sensex: "paper",
       midpoint: "paper",
       midpoint_sensex: "paper",
-      liquidity_trap: "paper",
     }
     setEnv(defaultEnv)
     setMaxTradesPerDay(2)
@@ -496,7 +490,6 @@ export function SettingsPage() {
               ["trend_runner", "Trend Runner"],
               ["trend_runner_expiry", "Trend Runner Expiry"],
               ["midpoint", "50% Midpoint"],
-              ["liquidity_trap", "Liquidity Trap (SENSEX)"],
             ] as const).map(([sid, label]) => (
               <button
                 key={sid}
@@ -728,36 +721,6 @@ export function SettingsPage() {
                     step={25}
                     value={env.EXPIRY_SENSEX_TARGET_PTS || "500"}
                     onChange={(e) => setEnv({ ...env, EXPIRY_SENSEX_TARGET_PTS: e.target.value })}
-                    className="h-8 text-[11px]"
-                  />
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {strategySubTab === "liquidity_trap" && (
-            <Card>
-              <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <CardTitle className="text-sm font-bold">Liquidity Trap (SENSEX)</CardTitle>
-                  <p className="text-[11px] text-muted-foreground">SENSEX 5m sweep + reclaim continuation · 09:35–11:45 &amp; 13:15–14:40 · BE@1.5R · 5m Swing Trail</p>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
-                  {renderStrategyPill("liquidity_trap", "SENSEX")}
-                </div>
-              </CardHeader>
-              <CardContent className="pt-3 grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>Instrument</Label>
-                  <Input value="SENSEX Only (5m)" readOnly className="h-8 text-[11px] bg-muted/40" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Lots (20 qty/lot)</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={env.LIQUIDITY_TRAP_LOTS || "1"}
-                    onChange={(e) => setEnv({ ...env, LIQUIDITY_TRAP_LOTS: e.target.value })}
                     className="h-8 text-[11px]"
                   />
                 </div>
