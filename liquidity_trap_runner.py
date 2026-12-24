@@ -47,6 +47,11 @@ def _prepare_5m_df(csv_path: Path) -> Optional[pd.DataFrame]:
         return None
     if df.empty or len(df) < 40:
         return None
+    col_map = {c.lower(): c for c in df.columns}
+    ren = {col_map[k]: k.capitalize() for k in ("timestamp", "open", "high", "low", "close", "volume") if k in col_map}
+    df = df.rename(columns=ren)
+    if "Close" not in df.columns or "Timestamp" not in df.columns:
+        return None
     df = df[df["Close"] > 0].copy()
     if df.empty:
         return None
@@ -107,7 +112,10 @@ def run_liquidity_trap_loop(
             time.sleep(2)
             continue
 
-        m5 = _prepare_5m_df(live_dir / f"SENSEX_1min_live_{today_str}.csv")
+        csv_cand = live_dir / f"sensex_1min_{today_str}.csv"
+        if not csv_cand.exists():
+            csv_cand = live_dir / f"SENSEX_1min_live_{today_str}.csv"
+        m5 = _prepare_5m_df(csv_cand)
         if m5 is None or len(m5) < 10:
             time.sleep(2)
             continue
