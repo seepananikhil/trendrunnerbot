@@ -66,6 +66,11 @@ ROOT = Path(__file__).resolve().parent
 WEB_DIST = ROOT / "web" / "dist"
 ENV_PATH = ROOT / ".env"
 PORTFOLIO_PATH = ROOT / "portfolio_config.json"
+DATA_PORTFOLIO_PATH = ROOT / "data" / "portfolio_config.json"
+
+
+def _active_portfolio_path() -> Path:
+    return DATA_PORTFOLIO_PATH if DATA_PORTFOLIO_PATH.exists() else PORTFOLIO_PATH
 STOP_FILE = ROOT / "STOP_TRADING"
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -1864,7 +1869,8 @@ class PanelHandler(BaseHTTPRequestHandler):
 
         if parsed_path == "/api/settings":
             env_safe = {k: os.getenv(k, "") for k in _ENV_SAFE_KEYS}
-            port_cfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {}
+            _pp = _active_portfolio_path()
+            port_cfg = json.loads(_pp.read_text(encoding="utf-8")) if _pp.exists() else {}
             tok_st = kotak_token_status(auto_login=False)
             r_locked, _ = is_risk_locked()
             from strategy_registry import get_strategy_catalog
@@ -2224,7 +2230,8 @@ class PanelHandler(BaseHTTPRequestHandler):
                 port_updates = data.get("portfolio") or {}
                 if port_updates:
                     try:
-                        pcfg = json.loads(PORTFOLIO_PATH.read_text(encoding="utf-8")) if PORTFOLIO_PATH.exists() else {}
+                        _pp = _active_portfolio_path()
+                        pcfg = json.loads(_pp.read_text(encoding="utf-8")) if _pp.exists() else {}
                         if isinstance(port_updates.get("setups"), dict):
                             merged_setups = dict(pcfg.get("setups") or {})
                             merged_setups.update(port_updates["setups"])
@@ -2241,10 +2248,11 @@ class PanelHandler(BaseHTTPRequestHandler):
                             tm_val = port_updates.get(pk) or port_updates.get("trailing_mode")
                             if tm_val and ek in _ENGINES_REF and hasattr(_ENGINES_REF[ek], "trailing_mode"):
                                 _ENGINES_REF[ek].trailing_mode = str(tm_val).strip().lower()
-                        with tempfile.NamedTemporaryFile("w", dir=PORTFOLIO_PATH.parent, encoding="utf-8", delete=False) as tmp:
+                        DATA_PORTFOLIO_PATH.parent.mkdir(parents=True, exist_ok=True)
+                        with tempfile.NamedTemporaryFile("w", dir=DATA_PORTFOLIO_PATH.parent, encoding="utf-8", delete=False) as tmp:
                             json.dump(pcfg, tmp, indent=2)
                         try:
-                            os.replace(tmp.name, PORTFOLIO_PATH)
+                            os.replace(tmp.name, DATA_PORTFOLIO_PATH)
                         finally:
                             Path(tmp.name).unlink(missing_ok=True)
                     except Exception as exc:

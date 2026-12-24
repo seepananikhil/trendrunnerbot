@@ -125,10 +125,14 @@ def any_strategy_live() -> bool:
     return any(strategy_is_live(item["id"]) for item in STRATEGY_CATALOG)
 
 
+DATA_PORTFOLIO_CONFIG_PATH = ROOT / "data" / "portfolio_config.json"
+
+
 def load_portfolio_config() -> dict:
-    if PORTFOLIO_CONFIG_PATH.exists():
+    cfg_path = DATA_PORTFOLIO_CONFIG_PATH if DATA_PORTFOLIO_CONFIG_PATH.exists() else PORTFOLIO_CONFIG_PATH
+    if cfg_path.exists():
         try:
-            return json.loads(PORTFOLIO_CONFIG_PATH.read_text(encoding="utf-8"))
+            return json.loads(cfg_path.read_text(encoding="utf-8"))
         except Exception as exc:
             logger.warning(f"Failed to parse portfolio_config.json: {exc}")
             return {"modes": {key: "paper" for key in ("trend_runner", "midpoint", "midpoint_sensex")}}
