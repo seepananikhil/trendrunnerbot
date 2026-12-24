@@ -627,7 +627,11 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
     """Run autonomous 1-min bar evaluation loop for NIFTY or SENSEX (base or expiry sidecar)."""
     sym_upper = symbol.upper()
     sym_lower = symbol.lower()
-    sid = "trend_runner_expiry" if expiry_sidecar else "trend_runner"
+    sid = (
+        ("trend_runner_expiry" if sym_upper == "NIFTY" else "trend_runner_expiry_sensex")
+        if expiry_sidecar
+        else ("trend_runner" if sym_upper == "NIFTY" else "trend_runner_sensex")
+    )
     eng_key = f"{sym_lower}_expiry" if expiry_sidecar else sym_lower
     log_tag = f"{sym_upper}_EXPIRY" if expiry_sidecar else sym_upper
     lot_size = SENSEX_LOT_SIZE if sym_upper == "SENSEX" else NIFTY_LOT_SIZE
@@ -693,15 +697,16 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                 continue
             last_mtime = cur_mtime
 
-            setups_cfg = port_cfg.get("setups", {})
+            from strategy_registry import is_strategy_enabled
             if expiry_sidecar:
                 from option_pricing import is_expiry_day
-                from strategy_registry import is_strategy_enabled
-                enable_trend = is_strategy_enabled("trend_runner_expiry", port_cfg) and is_expiry_day(sym_upper, cur_day)
+                enable_trend = is_strategy_enabled(sid, port_cfg) and is_expiry_day(sym_upper, cur_day)
                 eng_expiry_mode = "WEEKLY"
                 eng_rollover_dte = 0
             else:
-                enable_trend = bool(setups_cfg.get("trend_runner", True))
+                # Keep both legs scanning when Dual Confluence is active so partner ORB confirmation works
+                any_tr_on = is_strategy_enabled("trend_runner", port_cfg) or is_strategy_enabled("trend_runner_sensex", port_cfg)
+                enable_trend = is_strategy_enabled(sid, port_cfg) or (require_dual and any_tr_on)
                 eng_expiry_mode = None
                 eng_rollover_dte = None
             enable_trap = False
@@ -715,14 +720,8 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     default_tgt = "500" if sym_upper == "SENSEX" else "150"
                     raw_tgt = float(os.getenv(f"EXPIRY_{sym_upper}_TARGET_PTS", default_tgt) or default_tgt)
                     target_cfg = raw_tgt if raw_tgt > 0 else None
-                    def _expiry_inst_ok(sym: str) -> bool:
-                        ei = os.getenv("EXPIRY_INSTRUMENTS", "BOTH").strip().upper() or "BOTH"
-                        su = sym.strip().upper()
-                        if ei in ("NIFTY", "NIFTY_ONLY"):
-                            return su == "NIFTY"
-                        if ei in ("SENSEX", "SENSEX_ONLY"):
-                            return su == "SENSEX"
-                        return True
+                    def _expiry_inst_ok(sym: str, _sid=sid) -> bool:
+                        return is_strategy_enabled(_sid, load_portfolio_config())
                     entry_gate = _expiry_inst_ok
                     exit_gate = None
                     dual_follow = None
@@ -734,7 +733,11 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                         inst_cfg.get("strike_mode", os.getenv("STRIKE_MODE", "itm300" if sym_upper == "SENSEX" else "itm150")),
                     ).strip().lower()
                     target_cfg = None
-                    entry_gate = lambda sym, sig, t: check_dual_activation_gate(sym, sig, t) and _is_execution_allowed_for_symbol(sym)
+                    entry_gate = lambda sym, sig, t, _sid=sid: (
+                        is_strategy_enabled(_sid, load_portfolio_config())
+                        and check_dual_activation_gate(sym, sig, t)
+                        and (_is_execution_allowed_for_symbol(sym) or not strategy_is_live(_sid))
+                    )
                     exit_gate = check_dual_ema_cross_exit
                     dual_follow = get_pending_dual_entry
 
@@ -791,7 +794,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                         if engine.active_position is not None else strategy_is_live(sid))
             engine.live_trading = live_now
             engine.record_ledger = True
-            engine.notify_telegram = _is_execution_allowed_for_symbol(sym_upper)
+            engine.notify_telegram = is_strategy_enabled(sid, port_cfg)
 
             if engine.active_position is None:
                 base_cap = float(os.getenv("ACCOUNT_CAPITAL", "25000") or 25000.0)
@@ -992,7 +995,10 @@ def main() -> None:
     logger.info(f"Starting Single-Tenant Trading Execution Engine [Global Mode: {mode}]")
     logger.info(
         "Per-strategy modes: "
-        + ", ".join(f"{s}={'LIVE' if strategy_is_live(s) else 'PAPER'}" for s in ("trend_runner", "midpoint", "midpoint_sensex"))
+        + ", ".join(
+            f"{s}={'OFF' if not __import__('strategy_registry').is_strategy_enabled(s, load_portfolio_config()) else ('LIVE' if strategy_is_live(s) else 'PAPER')}"
+            for s in ("trend_runner", "trend_runner_sensex", "trend_runner_expiry", "trend_runner_expiry_sensex", "midpoint", "midpoint_sensex", "liquidity_trap")
+        )
     )
 
     # Authenticate Kotak Neo on startup
@@ -1024,6 +1030,9 @@ def main() -> None:
         sid = "midpoint" if sym_u == "NIFTY" else "midpoint_sensex"
         if not __import__("strategy_registry").is_strategy_enabled(sid, cfg):
             return False
+        # Paper mode runs independently; Live mode still respects trading_instruments if set
+        if not strategy_is_live(sid):
+            return True
         inst = str(cfg.get("trading_instruments", "BOTH")).upper()
         if sym_u == "NIFTY":
             return inst in ("BOTH", "NIFTY", "NIFTY_ONLY", "PARALLEL_FIRST_TRIGGERED")

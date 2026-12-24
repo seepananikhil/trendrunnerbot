@@ -315,43 +315,107 @@ def notify_system(title: str, details: str, level: str = "INFO") -> None:
     send_telegram_message(msg, dedup_key=f"sys_{title}_{level}", cooldown_sec=30.0)
 
 
+def _format_rs(val: float) -> str:
+    return f"+₹{val:,.0f}" if val >= 0 else f"-₹{abs(val):,.0f}"
+
+
+def _strategy_display_name(strategy_id: str, symbol: str) -> str:
+    sid = str(strategy_id or "").strip().lower()
+    sym = str(symbol or "").strip().upper() or "NIFTY"
+    if sid in ("trend_runner", ""):
+        return f"Trend Runner ({sym})"
+    if sid == "trend_runner_sensex":
+        return "Trend Runner (SENSEX)"
+    if sid == "trend_runner_expiry":
+        return f"Trend Runner Expiry ({sym})"
+    if sid == "trend_runner_expiry_sensex":
+        return "Trend Runner Expiry (SENSEX)"
+    if sid == "midpoint":
+        return f"50% Midpoint ({sym})"
+    if sid == "midpoint_sensex":
+        return "50% Midpoint (SENSEX)"
+    if sid == "liquidity_trap":
+        return "Liquidity Trap (SENSEX)"
+    return sid.replace("_", " ").title()
+
+
 def dispatch_daily_eod_report(
     target_date: Optional[str] = None,
     available_funds: Optional[float] = None,
 ) -> bool:
-    """Summarize today's closed trades and send EOD performance report via Telegram."""
+    """Summarize today's closed trades across all strategies (LIVE + PAPER) and send EOD report."""
     date_str = target_date or datetime.now(IST).strftime("%Y-%m-%d")
-    perf_dir = ROOT / "data" / "performance"
-    csv_candidates = [
-        (perf_dir / "trend_runner_paper_trades.csv", "NIFTY"),
-        (perf_dir / "trend_runner_sensex_paper_trades.csv", "SENSEX"),
-        (perf_dir / "trend_runner_trades.csv", ""),
-    ]
+    perf_dirs = [ROOT / "data" / "performance", ROOT / "paper" / "performance"]
 
     rows = []
     seen_keys = set()
-    for trades_csv, default_sym in csv_candidates:
-        if not trades_csv.exists():
+
+    def _add_row(r: dict, default_sid: str, default_mode: str, default_sym: str) -> None:
+        sym = str(r.get("symbol") or default_sym or "NIFTY").strip().upper()
+        sid = str(r.get("strategy_id") or default_sid).strip().lower()
+        if sym == "SENSEX" and sid == "trend_runner":
+            sid = "trend_runner_sensex"
+        elif sym == "SENSEX" and sid == "trend_runner_expiry":
+            sid = "trend_runner_expiry_sensex"
+        elif sym == "SENSEX" and sid == "midpoint":
+            sid = "midpoint_sensex"
+        mode = str(r.get("mode") or default_mode or "PAPER").strip().upper()
+        if mode not in ("LIVE", "PAPER"):
+            mode = "PAPER"
+        entry_t = str(r.get("entry_time") or "").strip()[:5]
+        opt = str(r.get("option") or r.get("option_symbol") or "").strip()
+        k = (date_str, sid, mode, sym, entry_t, opt)
+        if k in seen_keys:
+            return
+        seen_keys.add(k)
+        row_copy = dict(r)
+        row_copy["symbol"] = sym
+        row_copy["strategy_id"] = sid
+        row_copy["mode"] = mode
+        row_copy["option"] = opt or sym
+        rows.append(row_copy)
+
+    # 1. Unified per-strategy ledger first (captures Trend Runner, Expiry, Midpoint, etc.)
+    for pdir in perf_dirs:
+        ledger = pdir / "strategy_trades.csv"
+        if not ledger.exists():
             continue
         try:
-            with trades_csv.open("r", encoding="utf-8") as f:
+            with ledger.open("r", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
-                    if str(r.get("date", "")).strip() == date_str:
-                        if not r.get("symbol") and default_sym:
-                            r["symbol"] = default_sym
-                        k = (
-                            date_str,
-                            str(r.get("symbol") or default_sym).upper(),
-                            str(r.get("trade_num") or ""),
-                            str(r.get("entry_time") or ""),
-                        )
-                        if k not in seen_keys:
-                            seen_keys.add(k)
-                            rows.append(r)
+                    if str(r.get("date", "")).strip()[:10] == date_str:
+                        _add_row(r, str(r.get("strategy_id") or "trend_runner"), str(r.get("mode") or "PAPER"), "NIFTY")
         except Exception as exc:
-            logger.warning(f"Failed reading {trades_csv.name} for EOD report: {exc}")
+            logger.warning(f"Failed reading {ledger}: {exc}")
+
+    # 2. Strategy-specific CSVs (fallback & Liquidity Trap which writes its own CSVs)
+    csv_candidates = [
+        ("trend_runner_paper_trades.csv", "trend_runner", "PAPER", "NIFTY"),
+        ("trend_runner_sensex_paper_trades.csv", "trend_runner_sensex", "PAPER", "SENSEX"),
+        ("trend_runner_trades.csv", "trend_runner", "LIVE", "NIFTY"),
+        ("midpoint_paper_trades.csv", "midpoint", "PAPER", "NIFTY"),
+        ("liquidity_trap_paper_trades.csv", "liquidity_trap", "PAPER", "SENSEX"),
+        ("liquidity_trap_trades.csv", "liquidity_trap", "LIVE", "SENSEX"),
+    ]
+    for pdir in perf_dirs:
+        for fname, def_sid, def_mode, def_sym in csv_candidates:
+            trades_csv = pdir / fname
+            if not trades_csv.exists():
+                continue
+            try:
+                with trades_csv.open("r", encoding="utf-8") as f:
+                    for r in csv.DictReader(f):
+                        if str(r.get("date", "")).strip()[:10] == date_str:
+                            _add_row(r, def_sid, def_mode, def_sym)
+            except Exception as exc:
+                logger.warning(f"Failed reading {trades_csv.name} for EOD report: {exc}")
 
     total_pnl = sum(float(r.get("pnl_rupees") or 0.0) for r in rows)
+    live_rows = [r for r in rows if r.get("mode") == "LIVE"]
+    paper_rows = [r for r in rows if r.get("mode") == "PAPER"]
+    live_pnl = sum(float(r.get("pnl_rupees") or 0.0) for r in live_rows)
+    paper_pnl = sum(float(r.get("pnl_rupees") or 0.0) for r in paper_rows)
+
     wins = [r for r in rows if float(r.get("pnl_rupees") or 0.0) >= 0]
     losses = [r for r in rows if float(r.get("pnl_rupees") or 0.0) < 0]
     win_count = len(wins)
@@ -363,41 +427,65 @@ def dispatch_daily_eod_report(
     total_loss_pnl = abs(sum(float(r.get("pnl_rupees") or 0.0) for r in losses))
     pf = (total_win_pnl / total_loss_pnl) if total_loss_pnl > 0 else (99.0 if total_win_pnl > 0 else 1.0)
 
-    pnl_formatted = f"+₹{total_pnl:,.0f}" if total_pnl >= 0 else f"-₹{abs(total_pnl):,.0f}"
     pnl_dot = "🟢" if total_pnl >= 0 else "🔴"
-
     lines = [
         "📊 <b>EOD FnO PERFORMANCE REPORT</b>",
         f"📅 <b>Date:</b> {date_str}",
         "",
-        f"💰 <b>Final Realized PnL:</b> {pnl_dot} <b>{pnl_formatted}</b>",
+        f"💰 <b>Overall Realized PnL:</b> {pnl_dot} <b>{_format_rs(total_pnl)}</b>",
     ]
+    if live_rows and paper_rows:
+        lines.append(
+            f"   ├ <b>LIVE:</b> {_format_rs(live_pnl)} ({len(live_rows)} trades)\n"
+            f"   └ <b>PAPER:</b> {_format_rs(paper_pnl)} ({len(paper_rows)} trades)"
+        )
+    elif live_rows:
+        lines.append(f"   └ <b>Mode:</b> LIVE ({len(live_rows)} trades)")
+    elif paper_rows:
+        lines.append(f"   └ <b>Mode:</b> PAPER ({len(paper_rows)} trades)")
 
     if total_trades > 0:
         lines.extend([
             f"🎯 <b>Win Rate:</b> {win_rate:.1f}% ({win_count}W / {loss_count}L)",
             f"⚖️ <b>Profit Factor:</b> {pf:.2f} (Total {total_trades} trades)",
             "",
-            "<b>FnO Trades Closed Today:</b>",
+            "<b>Strategy-wise PnL:</b>",
         ])
+
+        by_strat: dict[tuple[str, str], list[dict]] = {}
         for r in rows:
+            label = _strategy_display_name(str(r.get("strategy_id") or ""), str(r.get("symbol") or ""))
+            by_strat.setdefault((label, str(r.get("mode") or "PAPER")), []).append(r)
+
+        for (label, mode), srows in sorted(by_strat.items(), key=lambda kv: (kv[0][1] != "LIVE", kv[0][0])):
+            spnl = sum(float(x.get("pnl_rupees") or 0.0) for x in srows)
+            sw = sum(1 for x in srows if float(x.get("pnl_rupees") or 0.0) >= 0)
+            sl = len(srows) - sw
+            sdot = "🟢" if spnl >= 0 else "🔴"
+            lines.append(f"• {sdot} <b>{_escape_html(label)} [{mode}]:</b> <b>{_format_rs(spnl)}</b> ({sw}W/{sl}L)")
+
+        lines.extend(["", "<b>Trades Closed Today:</b>"])
+        for r in rows[:20]:
             p = float(r.get("pnl_rupees") or 0.0)
             dot = "🟢" if p >= 0 else "🔴"
-            p_str = f"+₹{p:,.0f}" if p >= 0 else f"-₹{abs(p):,.0f}"
             sym = str(r.get("symbol") or "NIFTY")
             opt = _clean_option_name(str(r.get("option") or sym))
             if sym.upper() not in opt.upper():
                 opt = f"{sym} {opt}"
+            label = _strategy_display_name(str(r.get("strategy_id") or ""), sym)
+            mode = str(r.get("mode") or "PAPER")
             reason = str(r.get("exit_reason") or "").replace("_", " ").title()
             reason_str = f" · <i>{_escape_html(reason)}</i>" if reason else ""
-            lines.append(f"• {dot} <b>{_escape_html(opt)}:</b> {p_str}{reason_str}")
+            lines.append(f"• {dot} <b>{_escape_html(opt)}</b> [{_escape_html(label)} · {mode}]: {_format_rs(p)}{reason_str}")
+        if len(rows) > 20:
+            lines.append(f"<i>...and {len(rows) - 20} more trades.</i>")
     else:
         lines.append("ℹ️ <i>No trades closed today.</i>")
 
     if available_funds is not None:
         lines.extend(["", f"💼 <b>Available Funds:</b> ₹{available_funds:,.2f}"])
 
-    lines.extend(["", "⚡ <i>Nikhil Algo Live Trading Engine</i>"])
+    lines.extend(["", "⚡ <i>Nikhil Algo Trading Engine</i>"])
     summary = "\n".join(lines)
     send_telegram_message(summary, dedup_key=f"eod_{date_str}", cooldown_sec=300.0)
     return True

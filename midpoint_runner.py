@@ -558,7 +558,7 @@ def run_midpoint_loop(
                 continue
 
             df = pd.read_csv(live_file)
-            if df.empty or len(df) < 4:
+            if df.empty or len(df) < 3:
                 time.sleep(2)
                 continue
             last_mtime = mtime

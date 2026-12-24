@@ -567,6 +567,15 @@ def run_swing_cycle() -> dict[str, Any]:
         _write_json(TRADES_FILE, {"trades": closed_trades})
         _write_json(WATCHLIST_FILE, {"last_scan": today, "scan_date": scan_day, "watchlist": rem_wl})
         _save_candles_cache(held | {w["symbol"] for w in rem_wl})
+        _unrl_sign = "+" if total_unrl >= 0 else "-"
+        _realized_today = round(sum(float(t.get("pnl", 0.0)) for t in closed_now), 2)
+        _rt_sign = "+" if _realized_today >= 0 else "-"
+        _notify_tg(
+            f"📈 <b>SWINGER DAILY SUMMARY ({scan_day})</b>\n"
+            f"📦 <b>Open Positions:</b> {len(positions)} (Invested ₹{total_inv:,.0f})\n"
+            f"💰 <b>Unrealized PnL:</b> {_unrl_sign}₹{abs(total_unrl):,.0f}\n"
+            f"📡 <b>Radar:</b> {len(rem_wl)} | <b>Closed Today:</b> {len(closed_now)} ({_rt_sign}₹{abs(_realized_today):,.0f})"
+        )
         logger.info(f"[SWING] Paper cycle complete ({scan_day}): Open={len(positions)}, Radar={len(rem_wl)}, ClosedToday={len(closed_now)}")
         return get_swing_state()
 

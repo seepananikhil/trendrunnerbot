@@ -15,7 +15,12 @@
   "nifty_trailing_mode": "spot_ratchet",
   "setups": {
     "trend_runner": true,
-    "midpoint": true
+    "trend_runner_sensex": true,
+    "trend_runner_expiry": true,
+    "trend_runner_expiry_sensex": true,
+    "midpoint": true,
+    "midpoint_sensex": true,
+    "liquidity_trap": true
   },
   "nifty_settings": {
     "initial_sl_pts": 60.0,
@@ -30,5 +35,14 @@
     "reentry_cooloff_bars": 30,
     "vix_th": 1.8,
     "vix_call_th": 1.8
+  },
+  "modes": {
+    "trend_runner": "paper",
+    "trend_runner_sensex": "paper",
+    "trend_runner_expiry": "paper",
+    "trend_runner_expiry_sensex": "paper",
+    "midpoint": "paper",
+    "midpoint_sensex": "paper",
+    "liquidity_trap": "paper"
   }
 }

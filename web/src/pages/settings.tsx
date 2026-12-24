@@ -51,14 +51,74 @@ export function SettingsPage() {
   const [requireDualActivation, setRequireDualActivation] = useState<boolean>(true)
   const [niftyTrailingMode, setNiftyTrailingMode] = useState<string>("spot_ratchet")
   const [sensexTrailingMode, setSensexTrailingMode] = useState<string>("spot_ratchet")
-  const [setups, setSetups] = useState<Record<string, boolean>>({ trend_runner: true, trend_runner_expiry: false, midpoint: true, midpoint_sensex: true })
-  const [modes, setModes] = useState<Record<string, string>>({ trend_runner: "paper", trend_runner_expiry: "paper", midpoint: "paper", midpoint_sensex: "paper" })
+  const [setups, setSetups] = useState<Record<string, boolean>>({
+    trend_runner: true,
+    trend_runner_sensex: true,
+    trend_runner_expiry: true,
+    trend_runner_expiry_sensex: true,
+    midpoint: true,
+    midpoint_sensex: true,
+    liquidity_trap: true,
+  })
+  const [modes, setModes] = useState<Record<string, string>>({
+    trend_runner: "paper",
+    trend_runner_sensex: "paper",
+    trend_runner_expiry: "paper",
+    trend_runner_expiry_sensex: "paper",
+    midpoint: "paper",
+    midpoint_sensex: "paper",
+    liquidity_trap: "paper",
+  })
   const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>>([
-    { id: "trend_runner", name: "Trend Runner", description: "15m ORB + VIX Dual Confluence", instruments: ["NIFTY", "SENSEX"], enabled: true, mode: "paper" },
-    { id: "trend_runner_expiry", name: "Trend Runner Expiry", description: "Expiry-day W1 ATM sidecar with strict spot-point target", instruments: ["NIFTY", "SENSEX"], enabled: false, mode: "paper" },
+    { id: "trend_runner", name: "Trend Runner (NIFTY)", description: "NIFTY 15m ORB + VIX Dual Confluence", instruments: ["NIFTY"], enabled: true, mode: "paper" },
+    { id: "trend_runner_sensex", name: "Trend Runner (SENSEX)", description: "SENSEX 15m ORB + VIX Dual Confluence", instruments: ["SENSEX"], enabled: true, mode: "paper" },
+    { id: "trend_runner_expiry", name: "Trend Runner Expiry (NIFTY)", description: "NIFTY expiry-day W1 ATM sidecar (Tue)", instruments: ["NIFTY"], enabled: true, mode: "paper" },
+    { id: "trend_runner_expiry_sensex", name: "Trend Runner Expiry (SENSEX)", description: "SENSEX expiry-day W1 ATM sidecar (Thu)", instruments: ["SENSEX"], enabled: true, mode: "paper" },
     { id: "midpoint", name: "50% Midpoint (NIFTY)", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "paper" },
     { id: "midpoint_sensex", name: "50% Midpoint (SENSEX)", description: "SENSEX ATM 1m midpoint scalper", instruments: ["SENSEX"], enabled: true, mode: "paper" },
+    { id: "liquidity_trap", name: "Liquidity Trap (SENSEX)", description: "SENSEX 5m sweep + reclaim continuation", instruments: ["SENSEX"], enabled: true, mode: "paper" },
   ])
+  const getStrategyState = (id: string): "off" | "paper" | "live" => {
+    if (!setups[id]) return "off"
+    return modes[id] === "live" ? "live" : "paper"
+  }
+  const setStrategyState = (id: string, next: "off" | "paper" | "live") => {
+    if (next === "off") {
+      setSetups((prev) => ({ ...prev, [id]: false }))
+    } else {
+      setSetups((prev) => ({ ...prev, [id]: true }))
+      setModes((prev) => ({ ...prev, [id]: next }))
+    }
+  }
+  const renderStrategyPill = (id: string, prefix?: string) => {
+    const state = getStrategyState(id)
+    return (
+      <div className="inline-flex items-center gap-1.5">
+        {prefix && <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{prefix}</span>}
+        <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
+          {(["off", "paper", "live"] as const).map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => setStrategyState(id, opt)}
+              className={cn(
+                "px-2 py-0.5 rounded-md transition-colors cursor-pointer uppercase",
+                state === opt
+                  ? opt === "off"
+                    ? "bg-muted text-foreground"
+                    : opt === "paper"
+                      ? "bg-amber-500 text-slate-950"
+                      : "bg-emerald-500 text-slate-950"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {opt}
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+  }
   const [checks, setChecks] = useState<HealthCheck[]>([])
   const [saving, setSaving] = useState(false)
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false)
@@ -140,20 +200,24 @@ export function SettingsPage() {
       ...env,
       TRADING_MODE: "paper",
       SENSEX_STRIKE_MODE: "otm300",
-      NIFTY_STRIKE_MODE: "otm100",
+      NIFTY_STRIKE_MODE: "otm150",
       EXPIRY_MODE: "WEEKLY",
       ROLLOVER_DTE: "0",
       TRADING_LOTS: "1",
       MIDPOINT_LOTS: "1",
       MIDPOINT_SENSEX_LOTS: "1",
       SIZING_MODE: "fixed",
-      MAX_DAILY_LOSS: "0",
+      CAPITAL_PER_LOT: "25000",
+      MAX_LOTS_CAP: "100",
+      MAX_DAILY_LOSS: "10000",
       PER_TRADE_AUTO_CUT: "false",
-      PER_TRADE_LOSS_LIMIT: "1000",
-      PER_TRADE_LOSS_PCT: "0",
+      PER_TRADE_LOSS_LIMIT: "750",
+      PER_TRADE_LOSS_PCT: "10",
       PER_TRADE_TARGET_AUTO: "false",
-      PER_TRADE_TARGET_LIMIT: "1350",
-      PER_TRADE_TARGET_PCT: "16",
+      PER_TRADE_TARGET_LIMIT: "0",
+      PER_TRADE_TARGET_PCT: "0",
+      RISK_GUARDIAN_ENABLED: "true",
+      RISK_GUARDIAN_AUTO_CLOSE: "true",
       ACCOUNT_CAPITAL: "25000",
       ENABLE_RETRACE_ADDON: "false",
       RETRACE_ADDON_BE: "true",
@@ -166,20 +230,24 @@ export function SettingsPage() {
     }
     const defaultSetups: Record<string, boolean> = {
       trend_runner: true,
-      trend_runner_expiry: false,
+      trend_runner_sensex: true,
+      trend_runner_expiry: true,
+      trend_runner_expiry_sensex: true,
       midpoint: true,
       midpoint_sensex: true,
-      liquidity_trap: false,
+      liquidity_trap: true,
     }
     const defaultModes: Record<string, string> = {
       trend_runner: "paper",
+      trend_runner_sensex: "paper",
       trend_runner_expiry: "paper",
+      trend_runner_expiry_sensex: "paper",
       midpoint: "paper",
       midpoint_sensex: "paper",
       liquidity_trap: "paper",
     }
     setEnv(defaultEnv)
-    setInstruments("BOTH")
+    setInstruments("NIFTY")
     setMaxTradesPerDay(2)
     setRequireDualActivation(true)
     setNiftyTrailingMode("spot_ratchet")
@@ -195,7 +263,7 @@ export function SettingsPage() {
         body: JSON.stringify({
           env: { ...defaultEnv, STRIKE_MODE: defaultEnv.SENSEX_STRIKE_MODE },
           portfolio: {
-            trading_instruments: "BOTH",
+            trading_instruments: "NIFTY",
             max_trades_per_day: 2,
             reentry: true,
             require_dual_activation: true,
@@ -451,43 +519,14 @@ export function SettingsPage() {
 
           {strategySubTab === "trend_runner" && (
             <Card>
-              <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
-                <div>
+              <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
                   <CardTitle className="text-sm font-bold">Trend Runner</CardTitle>
                   <p className="text-[11px] text-muted-foreground">15m ORB + VIX Dual Confluence ({instruments === "BOTH" ? "NIFTY / SENSEX" : instruments})</p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
-                    <button
-                      type="button"
-                      onClick={() => setModes({ ...modes, trend_runner: "paper" })}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                        modes.trend_runner !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      PAPER
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setModes({ ...modes, trend_runner: "live" })}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                        modes.trend_runner === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      LIVE
-                    </button>
-                  </div>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(setups.trend_runner)}
-                      onChange={(e) => setSetups({ ...setups, trend_runner: e.target.checked })}
-                      className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                    />
-                    <span>{setups.trend_runner ? "Enabled" : "Disabled"}</span>
-                  </label>
+                <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
+                  {renderStrategyPill("trend_runner", "NIFTY")}
+                  {renderStrategyPill("trend_runner_sensex", "SENSEX")}
                 </div>
               </CardHeader>
               <CardContent className="p-3 space-y-3 text-[11px]">
@@ -640,43 +679,14 @@ export function SettingsPage() {
 
           {strategySubTab === "trend_runner_expiry" && (
             <Card>
-              <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
-                <div>
+              <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
                   <CardTitle className="text-sm font-bold">Trend Runner Expiry (W1 Sidecar)</CardTitle>
                   <p className="text-[11px] text-muted-foreground">Runs in parallel on expiry days only (NIFTY Tue / SENSEX Thu) using current-expiry W1 options &amp; strict spot target.</p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
-                    <button
-                      type="button"
-                      onClick={() => setModes({ ...modes, trend_runner_expiry: "paper" })}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                        modes.trend_runner_expiry !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      PAPER
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setModes({ ...modes, trend_runner_expiry: "live" })}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                        modes.trend_runner_expiry === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      LIVE
-                    </button>
-                  </div>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(setups.trend_runner_expiry)}
-                      onChange={(e) => setSetups({ ...setups, trend_runner_expiry: e.target.checked })}
-                      className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                    />
-                    <span>{setups.trend_runner_expiry ? "Enabled" : "Disabled"}</span>
-                  </label>
+                <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
+                  {renderStrategyPill("trend_runner_expiry", "NIFTY")}
+                  {renderStrategyPill("trend_runner_expiry_sensex", "SENSEX")}
                 </div>
               </CardHeader>
               <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -742,43 +752,13 @@ export function SettingsPage() {
 
           {strategySubTab === "liquidity_trap" && (
             <Card>
-              <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
-                <div>
+              <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
                   <CardTitle className="text-sm font-bold">Liquidity Trap (SENSEX)</CardTitle>
                   <p className="text-[11px] text-muted-foreground">SENSEX 5m sweep + reclaim continuation · 09:35–11:45 &amp; 13:15–14:40 · BE@1.5R · 5m Swing Trail</p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
-                    <button
-                      type="button"
-                      onClick={() => setModes({ ...modes, liquidity_trap: "paper" })}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                        modes.liquidity_trap !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      PAPER
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setModes({ ...modes, liquidity_trap: "live" })}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                        modes.liquidity_trap === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      LIVE
-                    </button>
-                  </div>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(setups.liquidity_trap)}
-                      onChange={(e) => setSetups({ ...setups, liquidity_trap: e.target.checked })}
-                      className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                    />
-                    <span>{setups.liquidity_trap ? "Enabled" : "Disabled"}</span>
-                  </label>
+                <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
+                  {renderStrategyPill("liquidity_trap", "SENSEX")}
                 </div>
               </CardHeader>
               <CardContent className="pt-3 grid gap-3 sm:grid-cols-2">
@@ -806,43 +786,13 @@ export function SettingsPage() {
                 .filter((item) => item.id === "midpoint" || item.id === "midpoint_sensex")
                 .map((item) => (
                   <Card key={item.id}>
-                    <CardHeader className="py-2 px-3 border-b border-border/60 flex flex-row flex-wrap items-center justify-between gap-2">
-                      <div>
+                    <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
+                      <div className="min-w-0 flex-1">
                         <CardTitle className="text-sm font-bold">{item.name}</CardTitle>
                         <p className="text-[11px] text-muted-foreground">{item.description}</p>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
-                          <button
-                            type="button"
-                            onClick={() => setModes({ ...modes, [item.id]: "paper" })}
-                            className={cn(
-                              "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                              modes[item.id] !== "live" ? "bg-amber-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                            )}
-                          >
-                            PAPER
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setModes({ ...modes, [item.id]: "live" })}
-                            className={cn(
-                              "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
-                              modes[item.id] === "live" ? "bg-emerald-500 text-slate-950" : "text-muted-foreground hover:text-foreground"
-                            )}
-                          >
-                            LIVE
-                          </button>
-                        </div>
-                        <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(setups[item.id])}
-                            onChange={(e) => setSetups({ ...setups, [item.id]: e.target.checked })}
-                            className="h-4 w-4 accent-emerald-500 cursor-pointer"
-                          />
-                          <span>{setups[item.id] ? "Enabled" : "Disabled"}</span>
-                        </label>
+                      <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
+                        {renderStrategyPill(item.id, item.id === "midpoint_sensex" ? "SENSEX" : "NIFTY")}
                       </div>
                     </CardHeader>
                     {(item.id === "midpoint" || item.id === "midpoint_sensex") && (
@@ -1233,23 +1183,13 @@ export function SettingsPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Active Strategies</Label>
-                <div className="flex flex-wrap gap-3 pt-1.5">
+                <Label>Active Strategies (Per-Index · Paper by default)</Label>
+                <div className="grid grid-cols-1 gap-1.5 pt-1">
                   {strategyCatalog.map((item) => (
-                    <label key={item.id} className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(setups[item.id])}
-                        onChange={(e) => setSetups({ ...setups, [item.id]: e.target.checked })}
-                        className="h-3.5 w-3.5 accent-emerald-500 cursor-pointer"
-                      />
-                      <span>{item.name}</span>
-                      <span className="text-[10px] font-semibold text-muted-foreground">
-                        ({(modes[item.id] || item.mode || "global") === "global"
-                          ? `Global:${String(env.TRADING_MODE || "paper").toUpperCase()}`
-                          : String(modes[item.id] || item.mode).toUpperCase()})
-                      </span>
-                    </label>
+                    <div key={item.id} className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5">
+                      <span className="text-xs font-semibold">{item.name}</span>
+                      {renderStrategyPill(item.id)}
+                    </div>
                   ))}
                 </div>
               </div>

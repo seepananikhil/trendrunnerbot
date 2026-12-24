@@ -14,9 +14,12 @@ function parseLine(line: string) {
 const LEVELS = ["All levels", "INFO", "WARNING", "ERROR", "CRITICAL", "DEBUG", "WARN+"]
 const QUICK_FILTERS: { label: string; query: string; level?: string }[] = [
   { label: "All", query: "" },
-  { label: "Swing5", query: "SWING5" },
-  { label: "SCRIP", query: "SCRIP" },
   { label: "Midpoint", query: "MIDPOINT" },
+  { label: "Trend Runner", query: "OR [" },
+  { label: "NIFTY", query: "NIFTY" },
+  { label: "SENSEX", query: "SENSEX" },
+  { label: "SCRIP", query: "SCRIP" },
+  { label: "Market Data", query: "market_data" },
   { label: "Warn + Error", query: "", level: "WARN+" },
 ]
 
@@ -84,9 +87,6 @@ export default function LogsPage() {
     <header className="flex flex-wrap items-center gap-3 mb-4">
       <h1 className="text-xl font-semibold tracking-tight">Live logs</h1>
       <span role="status" className="text-xs text-muted-foreground">{paused ? "Paused" : state}</span>
-      <span className="text-[11px] font-mono text-muted-foreground">
-        GET /api/execution-log?filter=SWING5&amp;level=WARN+
-      </span>
       <button className="ml-auto flex items-center gap-2 rounded-lg border px-3 h-9 text-xs hover:bg-muted"
         onClick={() => setPaused(!paused)}>
         {paused ? <Play size={14}/> : <Pause size={14}/>}{paused ? "Resume" : "Pause"}
@@ -110,7 +110,7 @@ export default function LogsPage() {
       <label className="flex min-w-0 flex-1 items-center gap-2 border rounded-lg px-3 h-10">
         <Search size={16} className="text-muted-foreground"/>
         <input type="search" aria-label="Search logs" className="w-full min-w-0 bg-transparent outline-none"
-          placeholder="Search symbol, engine or message (server-side, e.g. SWING5, SCRIP, 25550)" value={query} onChange={e => setQuery(e.target.value)}/>
+          placeholder="Search symbol, engine or message (server-side, e.g. MIDPOINT, NIFTY, SCRIP, 25550)" value={query} onChange={e => setQuery(e.target.value)}/>
         {query ? (
           <button type="button" aria-label="Clear search" className="text-muted-foreground hover:text-foreground" onClick={() => setQuery("")}>
             <X size={14}/>
