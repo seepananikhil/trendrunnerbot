@@ -160,7 +160,7 @@ def midpoint_entry_signal(bars):
     return None
 
 
-def midpoint_trade_exit(bars, signal, sl_pts: float = 30.0, target_pts: float = 100.0, trail_arm: float = 45.0, trail_gap: float = 4.0):
+def midpoint_trade_exit(bars, signal, sl_pts: float = 30.0, target_pts: float = 100.0, trail_arm: float = 50.0, trail_gap: float = 4.0):
     """Replay the exporter stop, target and trailing rules on closed candles.
 
     User rule (2026-12, Dec-08): NO trailing SL until +40 favourable points.
@@ -435,7 +435,7 @@ def midpoint_day_state(
     scale: float = 1.0,
     sl_pts: float = 30.0,
     target_pts: float = 100.0,
-    trail_arm: float = 45.0,
+    trail_arm: float = 50.0,
     trail_gap: float = 4.0,
 ):
     """Evaluate closed bars through the phase machine; return {'closed': [...], 'open': sig_or_None}."""
@@ -542,7 +542,7 @@ def midpoint_day_trades(
     scale: float = 1.0,
     sl_pts: float = 30.0,
     target_pts: float = 100.0,
-    trail_arm: float = 45.0,
+    trail_arm: float = 50.0,
     trail_gap: float = 4.0,
 ):
     """Full-day phase machine: first entry, then SL_FLIP / REENTRY / REV2 / REV3 follow-ups."""
