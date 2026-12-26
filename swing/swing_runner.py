@@ -437,17 +437,6 @@ def run_swing_cycle(radar_only: bool = False) -> dict[str, Any]:
         })
         _write_json(TRADES_FILE, {"trades": closed_trades})
         _write_json(WATCHLIST_FILE, {"last_scan": today, "scan_date": scan_day, "watchlist": rem_wl})
-        if not radar_only or new_radar_cnt > 0:
-            _unrl_sign = "+" if total_unrl >= 0 else "-"
-            _realized_today = round(sum(float(t.get("pnl", 0.0)) for t in closed_now), 2)
-            _rt_sign = "+" if _realized_today >= 0 else "-"
-            tag = "POST-CLOSE RADAR" if radar_only else "DAILY SUMMARY"
-            _notify_tg(
-                f"📈 <b>SS3 {tag} ({scan_day})</b>\n"
-                f"📦 <b>Open:</b> {len(positions)}/{max_slots} (₹{total_inv:,.0f})\n"
-                f"💰 <b>Unrealized:</b> {_unrl_sign}₹{abs(total_unrl):,.0f}\n"
-                f"📡 <b>Radar:</b> {len(rem_wl)} (+{new_radar_cnt} new) | <b>Closed Today:</b> {len(closed_now)} ({_rt_sign}₹{abs(_realized_today):,.0f})"
-            )
         logger.info(f"[SWING] SS3 Pure-Chartink ({'radar_only' if radar_only else 'full'}, {scan_day}): Open={len(positions)}, Radar={len(rem_wl)} (+{new_radar_cnt}), ClosedToday={len(closed_now)}")
         return get_swing_state()
 
