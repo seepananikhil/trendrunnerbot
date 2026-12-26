@@ -101,7 +101,8 @@ def kotak_login(totp_code: Optional[str] = None, mpin: Optional[str] = None, for
 
 def _kotak_login_unlocked(totp_code: Optional[str] = None, mpin: Optional[str] = None) -> dict:
     """Authenticate with Kotak Neo using 2-step TOTP + MPIN flow."""
-    global _KOTAK_CLIENT
+    global _KOTAK_CLIENT, _LAST_KOTAK_LOGIN_ATTEMPT
+    _LAST_KOTAK_LOGIN_ATTEMPT = time.time()
     if NeoAPI is None:
         return {"ok": False, "error": "kotakneoapi is not installed"}
 
@@ -167,6 +168,9 @@ def _kotak_login_unlocked(totp_code: Optional[str] = None, mpin: Optional[str] =
 
     if not isinstance(step1, dict) or "data" not in step1:
         err = str(step1.get("error", "Invalid TOTP login response") if isinstance(step1, dict) else step1)
+        if "429" in err or "too many request" in err.lower():
+            # Back off 15 minutes on Kotak 429 rate-limit so we don't keep resetting their window
+            _LAST_KOTAK_LOGIN_ATTEMPT = time.time() + 780.0
         notify_system("Kotak Neo Login Failed", err, level="ERROR")
         return {"ok": False, "error": err}
 
