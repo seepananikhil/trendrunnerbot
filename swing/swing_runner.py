@@ -37,7 +37,7 @@ FULL_SS3_CLAUSE = (
     "and daily close >= 100 and daily close <= 3000 "
     "and daily close > daily open "
     "and daily close * daily volume >= 100000000 "
-    "and daily close * daily volume <= 2500000000 "
+    "and daily close * daily volume <= 10000000000 "
     "and daily volume >= daily sma( daily volume , 60 ) * 6.0 "
     "and daily close - daily low >= ( daily high - daily low ) * 0.80 "
     "and daily close <= daily max( 500 , daily high ) * 0.90 "
@@ -55,7 +55,7 @@ FULL_SS3_CLAUSE = (
 DEFAULT_CONFIG = {
     "mode": "paper",
     "enabled": True,
-    "strategy": "SS3 Pure-Chartink (MCap > 1000 Cr · Rs 100-3000 · Path A+B · Vol >= 6x · Wick >= 0.80 · Turn Rs 10-250 Cr · DD500 <= -10%)",
+    "strategy": "SS3 Pure-Chartink (MCap > 1000 Cr · Rs 100-3000 · Path A+B · Vol >= 6x · Wick >= 0.80 · Turn Rs 10-1000 Cr · DD500 <= -10%)",
     "capital_allocated": 300000.0,
     "base_position_size": 25000.0,
     "max_open_positions": 12,
