@@ -15,7 +15,7 @@ interface HealthCheck {
 }
 
 type SettingsTab = "strategies" | "risk" | "broker" | "system"
-type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint"
+type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint" | "ss3_swing"
 
 export function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("strategies")
@@ -76,38 +76,64 @@ export function SettingsPage() {
   ])
   const [swingMode, setSwingMode] = useState<"paper" | "live">("paper")
   const [swingSaving, setSwingSaving] = useState(false)
+  const [swingCfg, setSwingCfg] = useState({
+    capital_allocated: "300000",
+    base_position_size: "25000",
+    option_reserve_cash: "50000",
+    max_open_positions: "12",
+  })
   useEffect(() => {
     fetch("/api/swing/state", { cache: "no-store", credentials: "include" })
       .then((r) => r.json())
       .then((j) => {
-        if (j?.ok && (j.config?.mode === "live" || j.config?.mode === "paper")) {
-          setSwingMode(j.config.mode)
+        if (j?.ok && j.config) {
+          if (j.config.mode === "live" || j.config.mode === "paper") {
+            setSwingMode(j.config.mode)
+          }
+          setSwingCfg({
+            capital_allocated: String(j.config.capital_allocated ?? 300000),
+            base_position_size: String(j.config.base_position_size ?? 25000),
+            option_reserve_cash: String(j.config.option_reserve_cash ?? 50000),
+            max_open_positions: String(j.config.max_open_positions ?? 12),
+          })
         }
       })
       .catch(() => {})
   }, [])
-  const updateSwingMode = async (next: "paper" | "live") => {
+  const saveSwingConfig = async (override?: Record<string, any>) => {
     setSwingSaving(true)
     try {
+      const payload = override ?? {
+        mode: swingMode,
+        capital_allocated: Number(swingCfg.capital_allocated) || 300000,
+        base_position_size: Number(swingCfg.base_position_size) || 25000,
+        option_reserve_cash: Number(swingCfg.option_reserve_cash) || 0,
+        max_open_positions: Number(swingCfg.max_open_positions) || 12,
+      }
       const res = await fetch("/api/swing/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ mode: next }),
+        body: JSON.stringify(payload),
       })
       const j = await res.json()
       if (j?.ok) {
-        setSwingMode(next)
-        toast.success(`SS3 Swing set to ${next.toUpperCase()} mode`)
+        if (payload.mode === "live" || payload.mode === "paper") setSwingMode(payload.mode)
+        toast.success(
+          override?.mode
+            ? `SS3 Swing set to ${String(override.mode).toUpperCase()} mode`
+            : "SS3 Swing settings saved"
+        )
       } else {
-        toast.error(j?.error || "Failed to update SS3 Swing mode")
+        toast.error(j?.error || "Failed to update SS3 Swing settings")
       }
     } catch {
-      toast.error("Failed to update SS3 Swing mode")
+      toast.error("Failed to update SS3 Swing settings")
     } finally {
       setSwingSaving(false)
     }
   }
+  const updateSwingMode = async (next: "paper" | "live") => saveSwingConfig({ mode: next })
   const getStrategyState = (id: string): "off" | "paper" | "live" => {
     if (!setups[id]) return "off"
     return modes[id] === "live" ? "live" : "paper"
@@ -524,6 +550,7 @@ export function SettingsPage() {
               ["trend_runner", "Trend Runner"],
               ["trend_runner_expiry", "Trend Runner Expiry"],
               ["midpoint", "50% Midpoint"],
+              ["ss3_swing", "SS3 Swing"],
             ] as const).map(([sid, label]) => (
               <button
                 key={sid}
@@ -794,6 +821,96 @@ export function SettingsPage() {
                   </Card>
                 ))}
             </div>
+          )}
+
+          {strategySubTab === "ss3_swing" && (
+            <Card>
+              <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
+                <div>
+                  <CardTitle className="text-sm font-bold">SS3 Swing (Chartink · Equity CNC)</CardTitle>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    MCap &gt; ₹1,000 Cr · ₹100–₹3,000 · Vol ≥ 6× · Wick ≥ 0.80 · Turn ₹10–1,000 Cr · DD500 ≤ -10% · 09:16 IST Limit Buy
+                  </p>
+                </div>
+                <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold shrink-0">
+                  {(["paper", "live"] as const).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={swingSaving}
+                      onClick={() => void updateSwingMode(opt)}
+                      className={cn(
+                        "rounded-md px-2.5 py-0.5 uppercase tracking-wider transition",
+                        swingMode === opt
+                          ? opt === "live"
+                            ? "bg-rose-600 text-white"
+                            : "bg-emerald-600 text-white"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 space-y-3 text-[11px]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Capital Pool (₹)</Label>
+                    <Input
+                      type="number"
+                      min={25000}
+                      step={25000}
+                      value={swingCfg.capital_allocated}
+                      onChange={(e) => setSwingCfg({ ...swingCfg, capital_allocated: e.target.value })}
+                      className="h-8 text-[11px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Lot Size (₹)</Label>
+                    <Input
+                      type="number"
+                      min={5000}
+                      step={5000}
+                      value={swingCfg.base_position_size}
+                      onChange={(e) => setSwingCfg({ ...swingCfg, base_position_size: e.target.value })}
+                      className="h-8 text-[11px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Option Reserve (₹)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={5000}
+                      value={swingCfg.option_reserve_cash}
+                      onChange={(e) => setSwingCfg({ ...swingCfg, option_reserve_cash: e.target.value })}
+                      className="h-8 text-[11px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Max Open Slots</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={60}
+                      step={1}
+                      value={swingCfg.max_open_positions}
+                      onChange={(e) => setSwingCfg({ ...swingCfg, max_open_positions: e.target.value })}
+                      className="h-8 text-[11px]"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] text-muted-foreground font-mono">
+                    Auto: 09:16 (Live Limit) · 15:25 &amp; 15:40 IST (Mon–Fri) · SL −1% below signal low · BE +0.5% @ +20%
+                  </span>
+                  <Button size="sm" disabled={swingSaving} onClick={() => void saveSwingConfig()}>
+                    {swingSaving ? "Saving..." : "Save SS3 Settings"}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           )}
         </div>
       )}
