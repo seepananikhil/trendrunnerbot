@@ -514,10 +514,17 @@ class TrendRunnerPaperEngine:
         # --- Incremental 5m Bar & 20-EMA Tracker (for Model D Trailing) ---
         day_str = str(bar.get("date") or self.current_day_str)
         if day_str and day_str != self.last_day_processed:
+            if getattr(self, "last_bar_close", None):
+                self.prev_day_close = float(self.last_bar_close)
             self.last_day_processed = day_str
             self.current_5m_bar = None
             self.ema20_5m = None
             self.slow_vix_put_done = False
+            self.day_open = float(o)
+        elif getattr(self, "day_open", None) is None and float(o) > 0:
+            self.day_open = float(o)
+        if float(c) > 0:
+            self.last_bar_close = float(c)
 
         try:
             minute = int(t_str.split(":")[1])
@@ -913,7 +920,9 @@ class TrendRunnerPaperEngine:
                 if self.enable_trend_runner and (TREND_RUNNER_START_TIME <= t_str <= "13:00"):
                     if or_range >= 30.0:
                         bo_side = evaluate_bo_candle(
-                            self.symbol, o, h, l, c, vix_chg, t_str, or_high, or_low, vwap=vwap, trade_num=1
+                            self.symbol, o, h, l, c, vix_chg, t_str, or_high, or_low, vwap=vwap, trade_num=1,
+                            day_open=getattr(self, "day_open", None),
+                            prev_close=kwargs.get("prev_close") or getattr(self, "prev_day_close", None),
                         )
                         if bo_side == "CALL":
                             sig = "LONG"

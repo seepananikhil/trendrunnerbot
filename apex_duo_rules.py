@@ -28,11 +28,11 @@ SENSEX_EMA_BUFFER_PTS: float = 30.0
 EMA_TIMEFRAME: str = "1m"
 EMA_PERIOD: int = 200
 
-NIFTY_EMA_ARM_PTS: float = 50.0
-SENSEX_EMA_ARM_PTS: float = 150.0
+NIFTY_EMA_ARM_PTS: float = 0.0
+SENSEX_EMA_ARM_PTS: float = 0.0
 
 TREND_RUNNER_START_TIME: str = "09:40"
-CALL_CUTOFF_TIME: str = "10:45"
+CALL_CUTOFF_TIME: str = "10:00"  # Hardened #6 CALL (BO): 09:40-10:00 only (10:16-10:45 lost -₹34.6k)
 REENTRY_CUTOFF_TIME: str = "13:30"
 REENTRY_COOLOFF_BARS: int = 20
 ADDON_CUTOFF_TIME: str = "14:15"
@@ -44,11 +44,13 @@ ADDON_NIFTY_BE_ARM_PTS: float = 75.0
 ADDON_SENSEX_BE_ARM_PTS: float = 225.0
 ADDON_NIFTY_BE_LOCK_PTS: float = 5.0
 ADDON_SENSEX_BE_LOCK_PTS: float = 15.0
-VIX_CALL_TH: float = 1.8
+VIX_CALL_TH: float = 3.0  # Hardened #6 CALL (BO): require VIX Δ <= -3.0%
 VIX_PUT_TH: float = 0.0
+ENABLE_CALL_BREAKOUTS: bool = True  # Hardened #6: Gap Up + 09:40-10:00 + VIX Δ <= -3.0% (60% WR, PF 3.31, +₹42.8k, DD ₹10k)
+CALL_REQUIRE_GAP_UP: bool = True
 VIX_CRUSH_MIN_LEVEL: float = 15.0
 VIX_CRUSH_SMA_DAYS: int = 20
-MIN_TREND_VIX_LEVEL: float = 14.0
+MIN_TREND_VIX_LEVEL: float = 12.5  # Locked: +₹44.2k net vs 14.0 (PF 1.61, ₹+2.05L, DD ₹30.7k in 2021-2026 Real W1)
 MIN_TREND_VIX_EXPANDING_LEVEL: float = 12.5
 DUAL_ACTIVATION_WINDOW_SECS: int = 3600
 SLOW_VIX_PUT_START_TIME: str = "10:15"
@@ -114,6 +116,8 @@ def evaluate_bo_candle(
     level_low: float,
     vwap: Optional[float] = None,
     trade_num: int = 1,
+    day_open: Optional[float] = None,
+    prev_close: Optional[float] = None,
 ) -> Optional[str]:
     """
     Evaluate whether a candle is a valid Breakout (BO) entry candle.
@@ -133,16 +137,18 @@ def evaluate_bo_candle(
     vwap_long_ok = True if vwap is None else (c > vwap)
     vwap_short_ok = True if vwap is None else (c < vwap)
     call_time_ok = (t_str <= CALL_CUTOFF_TIME) if trade_num == 1 else True
+    call_gap_ok = True
+    if CALL_REQUIRE_GAP_UP and day_open is not None and prev_close is not None and prev_close > 0:
+        call_gap_ok = day_open >= prev_close
 
-    valid_call_vix = (body_ratio >= BODY_CONVICTION_TH and vix_chg <= 0.0) or (
-        body_ratio >= BODY_STANDARD_TH and vix_chg <= -VIX_CALL_TH
-    )
+    # Hardened #6 CALL (BO): strictly require VIX Δ <= -VIX_CALL_TH (-3.0%) + Gap Up + 09:40-10:00
+    valid_call_vix = body_ratio >= BODY_STANDARD_TH and vix_chg <= -VIX_CALL_TH
     valid_put_vix = body_ratio >= BODY_STANDARD_TH and vix_chg >= VIX_PUT_TH
 
     long_stretch_ok = True if c <= 0 else ((c - level_high) / c <= MAX_OR_STRETCH_PCT)
     short_stretch_ok = True if c <= 0 else ((level_low - c) / c <= MAX_OR_STRETCH_PCT)
 
-    if (c > level_high) and (c > o) and vwap_long_ok and long_wick_ok and valid_call_vix and call_time_ok and long_stretch_ok:
+    if ENABLE_CALL_BREAKOUTS and (c > level_high) and (c > o) and vwap_long_ok and long_wick_ok and valid_call_vix and call_time_ok and call_gap_ok and long_stretch_ok:
         return "CALL"
     if (c < level_low) and (c < o) and vwap_short_ok and short_wick_ok and valid_put_vix and short_stretch_ok:
         return "PUT"
@@ -435,46 +441,4 @@ def evaluate_afternoon_reclaim_candle(
         return "CALL"
     if (day_high - c) >= ext_th * 0.4 and c < o and c < ema200 and c < vwap and prev_c >= min(prev_ema200, prev_vwap):
         return "PUT"
-    return None
-
-
-# --- 5m Liquidity Trap Continuation (Mode=B, SENSEX-only, BE@1.5R + 5m Swing Trail) ---
-LIQ_TRAP_BODY_TH: float = 0.60
-LIQ_TRAP_SENSEX_MIN_SL: float = 45.0
-LIQ_TRAP_SENSEX_MAX_SL: float = 150.0
-LIQ_TRAP_SENSEX_WICK_BUF: float = 10.0
-
-
-def evaluate_liquidity_trap_5m(
-    o: float,
-    h: float,
-    l: float,
-    c: float,
-    prev_c: float,
-    t_str: str,
-    sw_lo: float,
-    sw_hi: float,
-    sweep_lo: float,
-    sweep_hi: float,
-    vwap: Optional[float],
-    ema20_15m: Optional[float],
-) -> Optional[tuple[str, float]]:
-    """
-    Evaluate 5m Liquidity Trap Continuation (09:35-11:45 & 13:15-14:40).
-    Returns (side, sl_dist_pts) or None.
-    """
-    if not (("09:35" <= t_str <= "11:45") or ("13:15" <= t_str <= "14:40")):
-        return None
-    if vwap is None or ema20_15m is None or ema20_15m <= 0.0:
-        return None
-    rng = h - l
-    body_ratio = abs(c - o) / rng if rng > 0 else 0.0
-    if body_ratio < LIQ_TRAP_BODY_TH:
-        return None
-    if c > ema20_15m and c > vwap and sweep_lo < sw_lo and c > sw_lo and c > o and prev_c <= sw_lo:
-        sl_dist = min(LIQ_TRAP_SENSEX_MAX_SL, max(LIQ_TRAP_SENSEX_MIN_SL, c - (sweep_lo - LIQ_TRAP_SENSEX_WICK_BUF)))
-        return "CALL", sl_dist
-    if c < ema20_15m and c < vwap and sweep_hi > sw_hi and c < sw_hi and c < o and prev_c >= sw_hi:
-        sl_dist = min(LIQ_TRAP_SENSEX_MAX_SL, max(LIQ_TRAP_SENSEX_MIN_SL, (sweep_hi + LIQ_TRAP_SENSEX_WICK_BUF) - c))
-        return "PUT", sl_dist
     return None
