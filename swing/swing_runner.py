@@ -53,11 +53,12 @@ FULL_SS3_CLAUSE = (
 )
 
 DEFAULT_CONFIG = {
-    "mode": "paper",
+    "mode": "paper",  # Flip to "live" in swing/data/config.json to auto-place CNC Limit Buy wick orders
     "enabled": True,
     "strategy": "SS3 Pure-Chartink (MCap > 1000 Cr · Rs 100-3000 · Path A+B · Vol >= 6x · Wick >= 0.80 · Turn Rs 10-1000 Cr · DD500 <= -10%)",
     "capital_allocated": 300000.0,
     "base_position_size": 25000.0,
+    "option_reserve_cash": 50000.0,  # Hard reserve kept untouched for option-buying strategies
     "max_open_positions": 12,
     "cooldown_target_retrace_pct": 40.0,
     "cooldown_max_wait_days": 3,
@@ -300,6 +301,13 @@ def run_swing_cycle(radar_only: bool = False) -> dict[str, Any]:
 
                 if ex:
                     qty = int(pos["qty"])
+                    if str(cfg.get("mode", "paper")).lower() == "live":
+                        sell_oid, _, sell_err = _place_live_cnc_market_sell(sym, qty)
+                        if not sell_oid:
+                            logger.error(f"[SWING] Live EXIT failed for {sym}: {sell_err}")
+                            _notify_tg(f"⚠️ <b>SS3 LIVE EXIT FAILED · {sym}</b>\n{sell_err}")
+                            surviving.append(pos)
+                            continue
                     pnl = round(qty * (exp - ep), 2)
                     pnl_pct = round((exp / ep - 1.0) * 100.0, 2)
                     ct = {
@@ -358,6 +366,15 @@ def run_swing_cycle(radar_only: bool = False) -> dict[str, Any]:
                 oo, hh, ll, c = q["open"], q["high"], q["low"], q["close"]
                 bl = float(item["blast_low"])
                 pb = float(item["target_pb_price"])
+                # In live mode, entries happen intraday via 09:16 IST CNC Limit Buy orders (poll_live_radar_fills).
+                if str(cfg.get("mode", "paper")).lower() == "live":
+                    item.pop("live_order_id", None)
+                    item.pop("live_order_date", None)
+                    item["current_price"] = round(c, 2)
+                    item["days_on_radar"] = days_since
+                    item["status"] = "Awaiting next-day Limit Buy"
+                    rem_wl.append(item)
+                    continue
                 if ll <= pb and len(positions) < max_slots:
                     ep = round(min(oo, pb) if oo < pb else pb, 2)
                     qty = int(lot_size // ep)
@@ -474,6 +491,229 @@ def get_swing_state() -> dict[str, Any]:
     }
 
 
+def _get_kotak_cash(client: Any) -> float:
+    """Best-effort live available cash from Kotak Neo limits()."""
+    try:
+        res = client.limits()
+        if not isinstance(res, dict):
+            return 0.0
+        for key in ("Net", "net", "MarginAvailable", "availableCash", "CollateralValue"):
+            val = res.get(key)
+            if val is not None:
+                return float(str(val).replace(",", ""))
+        data = res.get("data")
+        if isinstance(data, dict):
+            for key in ("Net", "net", "availableCash", "cash"):
+                val = data.get(key)
+                if val is not None:
+                    return float(str(val).replace(",", ""))
+    except Exception:
+        pass
+    return 0.0
+
+
+def _place_live_cnc_limit_buy(sym: str, pb_price: float, lot_size: float, reserve_cash: float) -> tuple[str | None, int, str]:
+    """Place a live Kotak CNC DAY Limit Buy at pb_price (protects option_reserve_cash)."""
+    try:
+        from broker_kotak import get_kotak_client
+        client = get_kotak_client()
+        if not client:
+            return None, 0, "Kotak client not connected"
+        cash = _get_kotak_cash(client)
+        usable_cash = cash - reserve_cash
+        if usable_cash < lot_size:
+            return None, 0, f"Insufficient free cash after ₹{reserve_cash:,.0f} option reserve (cash=₹{cash:,.0f})"
+        qty = int(lot_size // pb_price)
+        if qty <= 0:
+            return None, 0, f"Lot ₹{lot_size:,.0f} too small for price ₹{pb_price:.2f}"
+        trd_sym = f"{sym.upper().strip()}-EQ"
+        resp = client.place_order(
+            exchange_segment="nse_cm",
+            product="CNC",
+            price=f"{round(pb_price, 2):.2f}",
+            order_type="L",
+            quantity=str(qty),
+            validity="DAY",
+            trading_symbol=trd_sym,
+            transaction_type="B",
+            amo="NO",
+        )
+        if isinstance(resp, dict) and resp.get("stat") == "Ok" and resp.get("nOrdNo"):
+            return str(resp["nOrdNo"]), qty, ""
+        return None, 0, str(resp)
+    except Exception as exc:
+        return None, 0, str(exc)
+
+
+def _place_live_cnc_market_sell(sym: str, qty: int) -> tuple[str | None, float, str]:
+    """Place a live Kotak CNC Market SELL on SL/BE exit (checks sellable qty first)."""
+    try:
+        from broker_kotak import get_kotak_client
+        client = get_kotak_client()
+        if not client:
+            return None, 0.0, "Kotak client not connected"
+        sym_u = sym.upper().strip()
+        sellable = qty
+        try:
+            hres = client.holdings()
+            rows = (hres.get("data") or []) if isinstance(hres, dict) else []
+            for h in rows:
+                hsym = str(h.get("symbol") or h.get("displaySymbol") or "").strip().upper()
+                if hsym == sym_u:
+                    sellable = int(h.get("sellableQuantity") or h.get("quantity") or 0)
+                    break
+        except Exception:
+            pass
+        if sellable <= 0:
+            return None, 0.0, f"Sellable qty is 0 for {sym_u}"
+        sell_qty = min(qty, sellable)
+        resp = client.place_order(
+            exchange_segment="nse_cm",
+            product="CNC",
+            price="0",
+            order_type="MKT",
+            quantity=str(sell_qty),
+            validity="DAY",
+            trading_symbol=f"{sym_u}-EQ",
+            transaction_type="S",
+            amo="NO",
+        )
+        if isinstance(resp, dict) and resp.get("stat") == "Ok" and resp.get("nOrdNo"):
+            return str(resp["nOrdNo"]), 0.0, ""
+        return None, 0.0, str(resp)
+    except Exception as exc:
+        return None, 0.0, str(exc)
+
+
+def arm_live_radar_orders() -> None:
+    """At 09:16 IST (live mode only), place DAY CNC Limit Buy orders at PB for active Radar setups."""
+    with _LOCK:
+        ensure_initialized()
+        cfg = _read_json(CONFIG_FILE, DEFAULT_CONFIG)
+        if str(cfg.get("mode", "paper")).lower() != "live":
+            return
+        port = _read_json(PORTFOLIO_FILE, {"positions": []})
+        wl_db = _read_json(WATCHLIST_FILE, {"watchlist": []})
+        positions = list(port.get("positions", []))
+        watchlist = list(wl_db.get("watchlist", []))
+        if not watchlist:
+            return
+        today_s = datetime.now(IST).strftime("%Y-%m-%d")
+        lot_size = float(cfg.get("base_position_size", 25000.0))
+        reserve_cash = float(cfg.get("option_reserve_cash", 50000.0))
+        max_slots = int(cfg.get("max_open_positions", 12))
+        max_wait = int(cfg.get("cooldown_max_wait_days", 3))
+        held = {p["symbol"] for p in positions}
+        changed = False
+        for item in watchlist:
+            sym = item["symbol"]
+            if sym in held or len(positions) >= max_slots:
+                continue
+            if item.get("live_order_date") == today_s and item.get("live_order_id"):
+                continue
+            if _trading_days_between(item["alert_date"], today_s) > max_wait:
+                continue
+            pb = float(item["target_pb_price"])
+            oid, qty, err = _place_live_cnc_limit_buy(sym, pb, lot_size, reserve_cash)
+            if oid:
+                item["live_order_id"] = oid
+                item["live_order_date"] = today_s
+                item["live_order_qty"] = qty
+                item["status"] = f"Live LIMIT BUY @ ₹{pb:,.2f}"
+                changed = True
+                _notify_tg(
+                    f"📌 <b>SS3 LIVE LIMIT PLACED · {sym}</b>\n"
+                    f"🎯 Buy {qty} qty @ <b>₹{pb:,.2f}</b> (CNC DAY)\n"
+                    f"🧾 Order ID: <code>{oid}</code>\n"
+                    f"⏳ Fills instantly on intraday wick"
+                )
+            else:
+                logger.warning(f"[SWING] Live limit buy skipped for {sym}: {err}")
+        if changed:
+            wl_db["watchlist"] = watchlist
+            _write_json(WATCHLIST_FILE, wl_db)
+
+
+def poll_live_radar_fills() -> None:
+    """Poll Kotak order_report() during market hours to detect filled wick Limit Buys immediately."""
+    with _LOCK:
+        ensure_initialized()
+        cfg = _read_json(CONFIG_FILE, DEFAULT_CONFIG)
+        if str(cfg.get("mode", "paper")).lower() != "live":
+            return
+        wl_db = _read_json(WATCHLIST_FILE, {"watchlist": []})
+        watchlist = list(wl_db.get("watchlist", []))
+        today_s = datetime.now(IST).strftime("%Y-%m-%d")
+        active = [w for w in watchlist if w.get("live_order_id") and w.get("live_order_date") == today_s]
+        if not active:
+            return
+        try:
+            from broker_kotak import get_kotak_client
+            client = get_kotak_client()
+            if not client:
+                return
+            rep = client.order_report()
+            orders = (rep.get("data") or []) if isinstance(rep, dict) else []
+            by_id = {str(o.get("nOrdNo")): o for o in orders if o.get("nOrdNo")}
+        except Exception:
+            return
+        port = _read_json(PORTFOLIO_FILE, {"positions": []})
+        positions = list(port.get("positions", []))
+        held = {p["symbol"] for p in positions}
+        rem_wl = []
+        filled_any = False
+        for item in watchlist:
+            oid = str(item.get("live_order_id") or "")
+            ord_row = by_id.get(oid) if (oid and item.get("live_order_date") == today_s) else None
+            st = str((ord_row or {}).get("ordSt") or "").lower()
+            if ord_row and ("complete" in st or "traded" in st):
+                sym = item["symbol"]
+                if sym not in held:
+                    ep = round(float(ord_row.get("avgPrc") or item["target_pb_price"]), 2)
+                    qty = int(ord_row.get("fldQty") or item.get("live_order_qty") or 0)
+                    bl = float(item["blast_low"])
+                    sl_px = round(bl * 0.99, 2)
+                    inv = round(qty * ep, 2)
+                    if qty > 0:
+                        positions.append({
+                            "symbol": sym,
+                            "signal_date": item["alert_date"],
+                            "entry_date": today_s,
+                            "entry_price": ep,
+                            "cmp": ep,
+                            "qty": qty,
+                            "invested": inv,
+                            "sl_price": sl_px,
+                            "highest_price": ep,
+                            "highest_close": ep,
+                            "be_active": False,
+                            "days_held": 0,
+                            "unrealized_pnl": 0.0,
+                            "unrealized_pnl_pct": 0.0,
+                            "_last_bar_dt": today_s,
+                            "live_order_id": oid,
+                        })
+                        held.add(sym)
+                        filled_any = True
+                        _notify_tg(
+                            f"🟢 <b>SS3 LIVE ENTRY FILLED · {sym}</b>\n"
+                            f"💵 ₹{ep:,.2f} ({qty} qty · ₹{inv:,.0f})\n"
+                            f"🛑 SL: ₹{sl_px:,.2f} (Signal Low −1%)\n"
+                            f"🧾 Order ID: <code>{oid}</code>"
+                        )
+                continue
+            rem_wl.append(item)
+        if filled_any:
+            port["positions"] = positions
+            port["total_open"] = len(positions)
+            port["total_invested"] = round(sum(float(p["invested"]) for p in positions), 2)
+            port["total_unrealized_pnl"] = round(sum(float(p.get("unrealized_pnl", 0.0)) for p in positions), 2)
+            port["last_updated"] = datetime.now(IST).isoformat()
+            _write_json(PORTFOLIO_FILE, port)
+            wl_db["watchlist"] = rem_wl
+            _write_json(WATCHLIST_FILE, wl_db)
+
+
 def refresh_open_positions() -> None:
     """Refresh CMP and unrealized P&L for open positions only (no entries/exits/alerts)."""
     with _LOCK:
@@ -507,25 +747,34 @@ def refresh_open_positions() -> None:
 
 
 def run_swing_paper_loop(stop_event: threading.Event) -> None:
-    """Refresh open positions on startup, then run 15:25 IST full + 15:40 IST post-close Radar sweeps (weekdays)."""
+    """Refresh on startup; in live mode arm 09:16 IST CNC Limit Buys + poll fills every 60s; run 15:25/15:40 IST scans."""
     ensure_initialized()
     try:
         refresh_open_positions()
     except Exception as exc:
         logger.warning(f"[SWING] Startup refresh skipped: {exc}")
+    last_arm_day: str | None = None
     last_full_day: str | None = None
     last_radar_day: str | None = None
+    poll_tick = 0
     while not stop_event.is_set():
         try:
             now = datetime.now(IST)
             today_s = now.strftime("%Y-%m-%d")
+            hm = (now.hour, now.minute)
             if now.weekday() < 5:
-                if (now.hour, now.minute) >= (15, 25) and last_full_day != today_s:
+                if (9, 16) <= hm < (15, 20) and last_arm_day != today_s:
+                    arm_live_radar_orders()
+                    last_arm_day = today_s
+                if (9, 15) <= hm <= (15, 30) and poll_tick % 2 == 0:
+                    poll_live_radar_fills()
+                if hm >= (15, 25) and last_full_day != today_s:
                     run_swing_cycle(radar_only=False)
                     last_full_day = today_s
-                if (now.hour, now.minute) >= (15, 40) and last_radar_day != today_s:
+                if hm >= (15, 40) and last_radar_day != today_s:
                     run_swing_cycle(radar_only=True)
                     last_radar_day = today_s
+            poll_tick += 1
         except Exception as exc:
             logger.error(f"[SWING] Daily loop error: {exc}")
         stop_event.wait(30.0)
