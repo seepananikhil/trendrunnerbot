@@ -458,6 +458,32 @@ def run_swing_cycle(radar_only: bool = False) -> dict[str, Any]:
         return get_swing_state()
 
 
+def update_swing_config(updates: dict[str, Any]) -> dict[str, Any]:
+    """Safely update runtime SS3 swing config fields (mode, capital, lot, reserve, max_slots)."""
+    with _LOCK:
+        ensure_initialized()
+        cfg = _read_json(CONFIG_FILE, DEFAULT_CONFIG)
+        if "mode" in updates:
+            m = str(updates["mode"]).strip().lower()
+            if m in ("paper", "live"):
+                cfg["mode"] = m
+        for k, lo in (
+            ("capital_allocated", 25000.0),
+            ("base_position_size", 5000.0),
+            ("option_reserve_cash", 0.0),
+        ):
+            if k in updates and updates[k] is not None:
+                cfg[k] = max(lo, float(updates[k]))
+        if "max_open_positions" in updates and updates["max_open_positions"] is not None:
+            cfg["max_open_positions"] = max(1, int(updates["max_open_positions"]))
+        _write_json(CONFIG_FILE, cfg)
+        logger.info(
+            f"[SWING] Config updated: mode={cfg.get('mode')}, pool={cfg.get('capital_allocated')}, "
+            f"lot={cfg.get('base_position_size')}, reserve={cfg.get('option_reserve_cash')}, slots={cfg.get('max_open_positions')}"
+        )
+        return get_swing_state()
+
+
 def get_swing_state() -> dict[str, Any]:
     ensure_initialized()
     cfg = _read_json(CONFIG_FILE, DEFAULT_CONFIG)

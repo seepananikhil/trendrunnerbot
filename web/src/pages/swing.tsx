@@ -7,7 +7,31 @@ export function SwingPage() {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [scanning, setScanning] = useState(false)
+  const [savingMode, setSavingMode] = useState(false)
   const [tab, setTab] = useState<"positions" | "radar" | "trades">("positions")
+
+  const toggleMode = async (nextMode: "paper" | "live") => {
+    setSavingMode(true)
+    try {
+      const res = await fetch("/api/swing/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ mode: nextMode }),
+      })
+      const json = await res.json()
+      if (json.ok) {
+        setData(json)
+        toast.success(`SS3 Swing switched to ${nextMode.toUpperCase()} mode`)
+      } else {
+        toast.error(json.error || "Failed to update mode")
+      }
+    } catch {
+      toast.error("Failed to update SS3 mode")
+    } finally {
+      setSavingMode(false)
+    }
+  }
 
   const load = async () => {
     try {
@@ -78,18 +102,44 @@ export function SwingPage() {
               <TrendingUp className="size-5 text-emerald-500" />
               SS3 Swing Engine
             </h1>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
-              Pure Chartink · {cfg.mode || "paper"}
+            <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+              (cfg.mode || "paper") === "live"
+                ? "bg-rose-500/15 text-rose-500 border-rose-500/40"
+                : "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
+            }`}>
+              Pure Chartink · {(cfg.mode || "paper").toUpperCase()}
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
-            {cfg.strategy || "SS3 Pure-Chartink (MCap > 1000 Cr · ₹100–₹3000 · Vol ≥ 6× · Wick ≥ 0.80 · Turn ₹10–250 Cr · DD500 ≤ -10%)"}
+            {cfg.strategy || "SS3 Pure-Chartink (MCap > 1000 Cr · ₹100–₹3000 · Vol ≥ 6× · Wick ≥ 0.80 · Turn ₹10–1000 Cr · DD500 ≤ -10%)"}
           </p>
           <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
-            Last scan: {data?.scan_date || "Pending"} · Auto: 15:25 &amp; 15:40 IST (Mon–Fri)
+            Last scan: {data?.scan_date || "Pending"} · Auto: 09:16 (Live Limit) · 15:25 &amp; 15:40 IST (Mon–Fri) · Opt Reserve: ₹{Number(cfg.option_reserve_cash || 50000).toLocaleString("en-IN")}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center rounded-lg border p-0.5 bg-muted/40">
+            <button
+              type="button"
+              disabled={savingMode}
+              onClick={() => void toggleMode("paper")}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                (cfg.mode || "paper") !== "live" ? "bg-emerald-600 text-white" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              PAPER
+            </button>
+            <button
+              type="button"
+              disabled={savingMode}
+              onClick={() => void toggleMode("live")}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                (cfg.mode || "paper") === "live" ? "bg-rose-600 text-white" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              LIVE
+            </button>
+          </div>
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={`size-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
             Refresh

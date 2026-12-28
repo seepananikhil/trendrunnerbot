@@ -1648,6 +1648,13 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(200, run_swing_cycle())
             return
 
+        if self.path == "/api/swing/config":
+            from swing.swing_runner import update_swing_config
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+            self._send_json(200, update_swing_config(body if isinstance(body, dict) else {}))
+            return
+
         if parsed_path in ("/api/live-logs", "/api/execution-log", "/api/exececution-log"):
             try:
                 stat = (ROOT / "logs" / "engine.log").stat()
@@ -2044,6 +2051,13 @@ class PanelHandler(BaseHTTPRequestHandler):
         if self.path == "/api/swing/scan":
             from swing.swing_runner import run_swing_cycle
             self._send_json(200, run_swing_cycle())
+            return
+
+        if self.path == "/api/swing/config":
+            from swing.swing_runner import update_swing_config
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+            self._send_json(200, update_swing_config(body if isinstance(body, dict) else {}))
             return
 
         if self.path in ("/api/auth/reset_pin", "/api/auth/factory_reset"):
