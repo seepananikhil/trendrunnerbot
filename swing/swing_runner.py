@@ -474,9 +474,45 @@ def get_swing_state() -> dict[str, Any]:
     }
 
 
+def refresh_open_positions() -> None:
+    """Refresh CMP and unrealized P&L for open positions only (no entries/exits/alerts)."""
+    with _LOCK:
+        ensure_initialized()
+        port = _read_json(PORTFOLIO_FILE, {"positions": []})
+        positions: list[dict[str, Any]] = list(port.get("positions", []))
+        if not positions:
+            return
+        updated = False
+        for pos in positions:
+            q = _get_today_quote(pos["symbol"])
+            if not q:
+                continue
+            ep = float(pos["entry_price"])
+            qty = int(pos["qty"])
+            c = q["close"]
+            pos["cmp"] = round(c, 2)
+            pos["highest_price"] = max(float(pos.get("highest_price", ep)), q["high"])
+            pos["highest_close"] = max(float(pos.get("highest_close", ep)), c)
+            pos["unrealized_pnl"] = round(qty * (c - ep), 2)
+            pos["unrealized_pnl_pct"] = round((c / ep - 1.0) * 100.0, 2)
+            pos["last_bar_date"] = q["date"]
+            updated = True
+        if updated:
+            port["total_invested"] = round(sum(float(p["invested"]) for p in positions), 2)
+            port["total_unrealized_pnl"] = round(sum(float(p.get("unrealized_pnl", 0.0)) for p in positions), 2)
+            port["last_updated"] = datetime.now(IST).isoformat()
+            port["positions"] = positions
+            _write_json(PORTFOLIO_FILE, port)
+            logger.info(f"[SWING] Startup refresh updated {len(positions)} open positions.")
+
+
 def run_swing_paper_loop(stop_event: threading.Event) -> None:
-    """Run SS3 Pure-Chartink paper scan at 15:25 IST + 15:40 IST post-close Radar sweep (weekdays)."""
+    """Refresh open positions on startup, then run 15:25 IST full + 15:40 IST post-close Radar sweeps (weekdays)."""
     ensure_initialized()
+    try:
+        refresh_open_positions()
+    except Exception as exc:
+        logger.warning(f"[SWING] Startup refresh skipped: {exc}")
     last_full_day: str | None = None
     last_radar_day: str | None = None
     while not stop_event.is_set():
