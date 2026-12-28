@@ -74,6 +74,40 @@ export function SettingsPage() {
     { id: "midpoint", name: "50% Midpoint (NIFTY)", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "paper" },
     { id: "midpoint_sensex", name: "50% Midpoint (SENSEX)", description: "SENSEX ATM 1m midpoint scalper", instruments: ["SENSEX"], enabled: true, mode: "paper" },
   ])
+  const [swingMode, setSwingMode] = useState<"paper" | "live">("paper")
+  const [swingSaving, setSwingSaving] = useState(false)
+  useEffect(() => {
+    fetch("/api/swing/state", { cache: "no-store", credentials: "include" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.ok && (j.config?.mode === "live" || j.config?.mode === "paper")) {
+          setSwingMode(j.config.mode)
+        }
+      })
+      .catch(() => {})
+  }, [])
+  const updateSwingMode = async (next: "paper" | "live") => {
+    setSwingSaving(true)
+    try {
+      const res = await fetch("/api/swing/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ mode: next }),
+      })
+      const j = await res.json()
+      if (j?.ok) {
+        setSwingMode(next)
+        toast.success(`SS3 Swing set to ${next.toUpperCase()} mode`)
+      } else {
+        toast.error(j?.error || "Failed to update SS3 Swing mode")
+      }
+    } catch {
+      toast.error("Failed to update SS3 Swing mode")
+    } finally {
+      setSwingSaving(false)
+    }
+  }
   const getStrategyState = (id: string): "off" | "paper" | "live" => {
     if (!setups[id]) return "off"
     return modes[id] === "live" ? "live" : "paper"
@@ -1127,6 +1161,29 @@ export function SettingsPage() {
                       {renderStrategyPill(item.id)}
                     </div>
                   ))}
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5">
+                    <span className="text-xs font-semibold">SS3 Swing (Chartink · Equity)</span>
+                    <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
+                      {(["paper", "live"] as const).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          disabled={swingSaving}
+                          onClick={() => void updateSwingMode(opt)}
+                          className={cn(
+                            "rounded-md px-2.5 py-0.5 uppercase tracking-wider transition",
+                            swingMode === opt
+                              ? opt === "live"
+                                ? "bg-rose-600 text-white"
+                                : "bg-emerald-600 text-white"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

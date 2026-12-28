@@ -7,31 +7,7 @@ export function SwingPage() {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [scanning, setScanning] = useState(false)
-  const [savingMode, setSavingMode] = useState(false)
   const [tab, setTab] = useState<"positions" | "radar" | "trades">("positions")
-
-  const toggleMode = async (nextMode: "paper" | "live") => {
-    setSavingMode(true)
-    try {
-      const res = await fetch("/api/swing/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ mode: nextMode }),
-      })
-      const json = await res.json()
-      if (json.ok) {
-        setData(json)
-        toast.success(`SS3 Swing switched to ${nextMode.toUpperCase()} mode`)
-      } else {
-        toast.error(json.error || "Failed to update mode")
-      }
-    } catch {
-      toast.error("Failed to update SS3 mode")
-    } finally {
-      setSavingMode(false)
-    }
-  }
 
   const load = async () => {
     try {
@@ -118,28 +94,6 @@ export function SwingPage() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center rounded-lg border p-0.5 bg-muted/40">
-            <button
-              type="button"
-              disabled={savingMode}
-              onClick={() => void toggleMode("paper")}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
-                (cfg.mode || "paper") !== "live" ? "bg-emerald-600 text-white" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              PAPER
-            </button>
-            <button
-              type="button"
-              disabled={savingMode}
-              onClick={() => void toggleMode("live")}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
-                (cfg.mode || "paper") === "live" ? "bg-rose-600 text-white" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              LIVE
-            </button>
-          </div>
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={`size-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
             Refresh
