@@ -420,13 +420,39 @@ def _read_day_candles(symbol: str, date_str: str) -> dict:
                 if or_bars:
                     rh0 = or_bars[0]["high"]
                     rl0 = or_bars[0]["low"]
+                    mid0 = round((rh0 + rl0) / 2.0, 2)
+                    buf0 = 15.0 if sym == "SENSEX" else 5.0
+                    fixed_at = or_bars[0]["time"]
+                    try:
+                        from midpoint_runner import step_midpoint_state
+                        mp_bars = [
+                            {"hm": c["time"], "open": c["open"], "high": c["high"], "low": c["low"], "close": c["close"]}
+                            for c in candles
+                            if c["time"] >= "09:15"
+                        ]
+                        st = step_midpoint_state(mp_bars, symbol=sym, scale=3.0 if sym == "SENSEX" else 1.0)
+                        sig0 = None
+                        if st.get("closed"):
+                            sig0 = st["closed"][0][0]
+                        elif st.get("open"):
+                            sig0 = st["open"]
+                        elif st.get("armed"):
+                            sig0 = st["armed"]
+                        if sig0 and sig0.get("midpoint") is not None:
+                            rh0 = float(sig0.get("range_high") or rh0)
+                            rl0 = float(sig0.get("range_low") or rl0)
+                            mid0 = round(float(sig0["midpoint"]), 2)
+                            fixed_at = str(sig0.get("range_fixed_at") or sig0.get("hm") or fixed_at)
+                    except Exception:
+                        pass
                     setup = {
                         "or_high": max(c["high"] for c in or_bars),
                         "or_low": min(c["low"] for c in or_bars),
                         "range_high": rh0,
                         "range_low": rl0,
-                        "mid": round((rh0 + rl0) / 2.0, 2),
-                        "buffer": 15.0 if sym == "SENSEX" else 5.0,
+                        "mid": mid0,
+                        "buffer": buf0,
+                        "range_fixed_at": fixed_at,
                     }
         except Exception as exc:
             logger.debug(f"Failed reading {p}: {exc}")
