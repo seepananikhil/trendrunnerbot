@@ -1082,23 +1082,8 @@ def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) ->
                         except (TypeError, ValueError):
                             return default
 
-                    curves_map = {}
-                    curve_file = ROOT / "data" / "performance" / "pnl_curves" / f"{date_str}.json"
-                    if curve_file.exists():
-                        try:
-                            import json as _json
-                            curves_map = _json.loads(curve_file.read_text(encoding="utf-8")) or {}
-                        except Exception:
-                            curves_map = {}
-                    et_hhmm = str(r.get("entry_time") or "").strip()[:5]
-                    sym_u = str(r.get("symbol") or "").strip().upper()
                     sid_s = str(r.get("strategy_id") or "").strip()
-                    curve_pts = (
-                        curves_map.get(f"{sid_s}:{sym_u}:{et_hhmm}")
-                        or curves_map.get(f"{sym_u.lower()}:{et_hhmm}")
-                        or curves_map.get(f"{sym_u.lower()}_expiry:{et_hhmm}")
-                        or None
-                    )
+                    sym_u = str(r.get("symbol") or "").strip().upper()
                     trades.append({
                         "date": date_str,
                         "strategy_id": sid_s,
@@ -1113,7 +1098,7 @@ def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) ->
                         "exit_reason": str(r.get("exit_reason") or "").strip(),
                         "pnl_points": _f(r.get("pnl_points")),
                         "max_fav": _f(r.get("max_fav")),
-                        "pnl_curve": curve_pts,
+                        "mfe_rs": _f(r.get("mfe_rs")),
                         "option_entry_price": _f(r.get("option_entry_price")),
                         "option_exit_price": _f(r.get("option_exit_price")),
                         "option_pnl_points": _f(r.get("option_pnl_points")),
