@@ -45,13 +45,13 @@ export function ClosedTradeCard({
       onClick={onSelect}
       className={cn(
         onSelect && "cursor-pointer",
-        "p-3.5 rounded-xl border border-border/70 bg-card hover:bg-muted/25 hover:border-border transition-all shadow-2xs space-y-2.5"
+        "p-3.5 rounded-xl border border-border/70 bg-card hover:bg-muted/25 hover:border-border transition-all shadow-2xs space-y-2"
       )}
     >
-      {/* Row 1: Instrument + Expiry | P&L + Points */}
+      {/* Row 1: Instrument + Expiry + LIVE/PAPER | P&L + Points */}
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-bold text-sm text-foreground tracking-tight leading-none" title={rawSym}>
               {opt.name}
             </span>
@@ -60,9 +60,6 @@ export function ClosedTradeCard({
                 {opt.expiry}
               </span>
             )}
-          </div>
-          {/* Row 2: Borderless Tonal Meta Pills */}
-          <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
             <span className={cn(
               "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold shrink-0 leading-none",
               isLive ? "bg-emerald-500/12 text-emerald-500" : "bg-sky-500/12 text-sky-400"
@@ -70,24 +67,20 @@ export function ClosedTradeCard({
               <span className={cn("size-1 rounded-full", isLive ? "bg-emerald-500" : "bg-sky-400")} />
               {isLive ? "LIVE" : "PAPER"}
             </span>
+          </div>
+          {/* Row 2: Strategy + Lots (qty) */}
+          <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-muted-foreground">
             <span className={cn(
-              "px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 leading-none",
-              isCall
-                ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-                : "bg-rose-500/12 text-rose-600 dark:text-rose-400"
-            )}>
-              {trade.side}
-            </span>
-            <span className={cn(
-              "px-1.5 py-0.5 rounded-md text-[9px] font-semibold shrink-0 leading-none",
-              isVixTrap
-                ? "bg-purple-500/12 text-purple-600 dark:text-purple-400"
-                : "bg-muted/70 text-foreground/80"
+              "font-medium leading-none",
+              isVixTrap ? "text-purple-500 dark:text-purple-400" : "text-foreground/75"
             )}>
               {strat}
             </span>
             {qtyLabel && (
-              <span className="text-muted-foreground font-mono text-[10px] leading-none">{qtyLabel}</span>
+              <>
+                <span className="opacity-40">·</span>
+                <span className="font-mono text-[10px] leading-none">{qtyLabel}</span>
+              </>
             )}
           </div>
         </div>
