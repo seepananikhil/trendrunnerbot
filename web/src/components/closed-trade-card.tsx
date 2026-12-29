@@ -33,7 +33,6 @@ export function ClosedTradeCard({
   const opt = formatOptionParts(rawSym)
   const strat = formatStrategyLabel(setupLabel)
   const isLive = Boolean(trade.mode && trade.mode.toUpperCase().includes("LIVE"))
-  const hasMfe = Number(trade.max_fav || 0) > 0 || Number(trade.mfe_rs || 0) > 0
   const isSensex = rawSym.toUpperCase().includes("SENSEX") || rawSym.toUpperCase().includes("BSESN")
   const lotSize = isSensex ? 20 : 65
   const qtyNum = trade.qty != null ? Number(trade.qty) : null
@@ -109,13 +108,8 @@ export function ClosedTradeCard({
         </div>
       </div>
 
-      {/* Row 3: Borderless Aligned Mini-Grid (Time | Price | Peak MFE) */}
-      <div
-        className={cn(
-          "grid gap-2 px-2.5 py-2 rounded-lg bg-muted/40 font-mono",
-          hasMfe ? "grid-cols-3" : "grid-cols-2"
-        )}
-      >
+      {/* Row 3: Borderless Aligned 2-Col Mini-Grid (Time | Price) */}
+      <div className="grid grid-cols-2 gap-2 px-2.5 py-2 rounded-lg bg-muted/40 font-mono">
         <div className="min-w-0" title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}>
           <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/75">Time</div>
           <div className="text-[11px] font-semibold text-foreground truncate">
@@ -123,7 +117,7 @@ export function ClosedTradeCard({
           </div>
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 text-right">
           <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/75">Price</div>
           <div className="text-[11px] font-semibold text-foreground truncate">
             {buyPx > 0
@@ -131,16 +125,6 @@ export function ClosedTradeCard({
               : "Market"}
           </div>
         </div>
-
-        {hasMfe && (
-          <div className="min-w-0 text-right">
-            <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/75">Peak (MFE)</div>
-            <div className="text-[11px] font-bold text-emerald-500 truncate">
-              {Number(trade.mfe_rs || 0) > 0 ? `+₹${Math.round(Number(trade.mfe_rs)).toLocaleString("en-IN")}` : ""}
-              {Number(trade.max_fav || 0) > 0 ? `${Number(trade.mfe_rs || 0) > 0 ? " · " : ""}+${Number(trade.max_fav).toFixed(0)}p` : ""}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   )
