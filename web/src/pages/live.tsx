@@ -759,10 +759,20 @@ export function LivePage() {
     })
   }, [openTrades, scalpSpot])
 
-  // Active Strategy Positions (Apex Duo Trend Runner SENSEX & NIFTY)
-  const activeSensexStrategy = strategyTelemetry.data?.state?.sensex?.in_position ? strategyTelemetry.data.state.sensex : null
-  const activeNiftyStrategy = strategyTelemetry.data?.state?.nifty?.in_position ? strategyTelemetry.data.state.nifty : null
+  // Active Strategy Positions (filtered to match tradeModeFilter so PAPER never leaks into LIVE)
+  const rawSensexStrategy = strategyTelemetry.data?.state?.sensex?.in_position ? strategyTelemetry.data.state.sensex : null
+  const rawNiftyStrategy = strategyTelemetry.data?.state?.nifty?.in_position ? strategyTelemetry.data.state.nifty : null
+  const activeSensexStrategy = rawSensexStrategy && Boolean(rawSensexStrategy.active_position?.execution_live) === (tradeModeFilter === "LIVE") ? rawSensexStrategy : null
+  const activeNiftyStrategy = rawNiftyStrategy && Boolean(rawNiftyStrategy.active_position?.execution_live) === (tradeModeFilter === "LIVE") ? rawNiftyStrategy : null
   const strategyActiveCount = (activeSensexStrategy ? 1 : 0) + (activeNiftyStrategy ? 1 : 0)
+  const activeStrategySyms = useMemo(() => {
+    const s = new Set<string>()
+    for (const st of [activeSensexStrategy, activeNiftyStrategy]) {
+      const sym = String(st?.active_position?.option_symbol || "").toUpperCase().trim()
+      if (sym) s.add(sym)
+    }
+    return s
+  }, [activeSensexStrategy, activeNiftyStrategy])
 
   // Running strategy index points
   const strategyLivePts = useMemo(() => {
@@ -795,8 +805,14 @@ export function LivePage() {
     return pnl
   }, [activeSensexStrategy, activeNiftyStrategy])
 
-  // Aggregate active count (manual scalp trades + running automated strategy trades)
-  const totalActiveCount = openTrades.length + strategyActiveCount
+  // Aggregate active count (manual scalp trades + running automated strategy trades, deduplicated by option symbol)
+  const visibleOpenTrades = useMemo(() => {
+    return openTrades.filter((t) => {
+      const sym = String(t.option || t.symbol || "").toUpperCase().trim()
+      return !sym || !activeStrategySyms.has(sym)
+    })
+  }, [openTrades, activeStrategySyms])
+  const totalActiveCount = visibleOpenTrades.length + strategyActiveCount
 
 
 
@@ -2067,7 +2083,7 @@ export function LivePage() {
                         setActiveChart("SENSEX")
                         setScalpSpot("SENSEX")
                       }}
-                      isLiveMode={tradeModeFilter === "LIVE"}
+                      isLiveMode={Boolean(activeSensexStrategy.active_position?.execution_live)}
                     />
                   )}
                   {activeNiftyStrategy && (
@@ -2079,12 +2095,12 @@ export function LivePage() {
                         setActiveChart("NIFTY")
                         setScalpSpot("NIFTY")
                       }}
-                      isLiveMode={tradeModeFilter === "LIVE"}
+                      isLiveMode={Boolean(activeNiftyStrategy.active_position?.execution_live)}
                     />
                   )}
 
-                  {/* Manual / Scalp Open Positions */}
-                  {openTrades.map((trade, idx) => (
+                  {/* Manual / Scalp Open Positions (deduplicated against active strategy cards) */}
+                  {visibleOpenTrades.map((trade, idx) => (
                     <ActiveTradeCard
                       key={`active-trade-${idx}-${trade.option || trade.symbol}`}
                       trade={trade}
@@ -2096,7 +2112,7 @@ export function LivePage() {
                   ))}
 
                   {/* Empty state when neither strategy nor manual trades are open */}
-                  {!activeSensexStrategy && !activeNiftyStrategy && openTrades.length === 0 && (
+                  {!activeSensexStrategy && !activeNiftyStrategy && visibleOpenTrades.length === 0 && (
                     <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground px-4">
                       <ShieldCheck className="w-9 h-9 mb-2 text-muted-foreground/50" />
                       <div className="text-xs font-semibold text-foreground">No Active Positions</div>

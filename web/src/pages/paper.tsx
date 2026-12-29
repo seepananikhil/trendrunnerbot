@@ -11,7 +11,32 @@ type Trade = {
   exit_price: number; pnl_rupees: number; pnl_points: number; exit_reason: string
 }
 const names: Record<string,string> = {
-  trend_runner: "Trend Runner", midpoint: "50% Midpoint", sensex_swing5: "SENSEX 5-Bar Swing"
+  trend_runner: "Trend Runner", trend_runner_expiry: "Trend Runner Expiry", midpoint: "50% Midpoint", sensex_swing5: "SENSEX 5-Bar Swing"
+}
+const engineMeta: Record<string, { strategy_id: string; symbol: string; label: string }> = {
+  nifty: { strategy_id: "trend_runner", symbol: "NIFTY", label: "Trend Runner" },
+  sensex: { strategy_id: "trend_runner", symbol: "SENSEX", label: "Trend Runner" },
+  nifty_expiry: { strategy_id: "trend_runner_expiry", symbol: "NIFTY", label: "Trend Runner Expiry" },
+  sensex_expiry: { strategy_id: "trend_runner_expiry", symbol: "SENSEX", label: "Trend Runner Expiry" },
+  midpoint: { strategy_id: "midpoint", symbol: "NIFTY", label: "50% Midpoint" },
+  midpoint_sensex: { strategy_id: "midpoint", symbol: "SENSEX", label: "50% Midpoint" },
+}
+type OpenPos = {
+  key: string
+  strategy_id: string
+  strategy_label: string
+  symbol: string
+  mode: "LIVE" | "PAPER"
+  side: string
+  option_symbol: string
+  entry_time: string
+  entry_price: number
+  current_sl: number
+  option_entry_price: number
+  option_ltp: number | null
+  option_pnl_pts: number | null
+  option_pnl_rs: number | null
+  stage: string
 }
 const money = (v:number) => v.toLocaleString("en-IN", {style:"currency",currency:"INR",signDisplay:"exceptZero"})
 const tone = (v:number) => v > 0 ? "text-emerald-500" : v < 0 ? "text-rose-500" : ""
@@ -100,6 +125,46 @@ export function PaperPage() {
   const total = summarize(calendar)
   const paperStats = summarize(report.filter(d=>d.mode==="PAPER"))
   const liveStats = summarize(report.filter(d=>d.mode==="LIVE"))
+
+  const openPositions: OpenPos[] = (() => {
+    const ss = (engine?.strategy_state ?? {}) as Record<string, any>
+    const out: OpenPos[] = []
+    for (const [k, meta] of Object.entries(engineMeta)) {
+      const st = ss[k]
+      const pos = st?.in_position ? st.active_position : null
+      if (!pos) continue
+      const posMode: "LIVE" | "PAPER" = pos.execution_live ? "LIVE" : "PAPER"
+      if (strategy !== "ALL" && meta.strategy_id !== strategy) continue
+      if (symbol !== "ALL" && meta.symbol !== symbol) continue
+      if (mode !== "COMBINED" && mode !== posMode) continue
+      const entryOpt = Number(pos.option_entry_price ?? 0)
+      const ltpOpt = pos.option_ltp != null ? Number(pos.option_ltp) : null
+      const pts = pos.option_pnl_pts != null ? Number(pos.option_pnl_pts) : (ltpOpt != null && entryOpt > 0 ? ltpOpt - entryOpt : null)
+      const rs = pos.option_pnl_rs != null ? Number(pos.option_pnl_rs) : (pos.real_pnl_rs != null ? Number(pos.real_pnl_rs) : null)
+      out.push({
+        key: k,
+        strategy_id: meta.strategy_id,
+        strategy_label: meta.label,
+        symbol: meta.symbol,
+        mode: posMode,
+        side: String(pos.side || "").toUpperCase(),
+        option_symbol: String(pos.option_symbol || pos.option || meta.symbol),
+        entry_time: String(pos.entry_time || "—").slice(0, 5),
+        entry_price: Number(pos.entry_price || 0),
+        current_sl: Number(pos.current_sl || pos.initial_sl || 0),
+        option_entry_price: entryOpt,
+        option_ltp: ltpOpt,
+        option_pnl_pts: pts,
+        option_pnl_rs: rs,
+        stage: String(pos.stage || ""),
+      })
+    }
+    return out
+  })()
+  const openPaper = openPositions.filter(p => p.mode === "PAPER")
+  const openLive = openPositions.filter(p => p.mode === "LIVE")
+  const openPaperRs = openPaper.reduce((s, p) => s + (p.option_pnl_rs ?? 0), 0)
+  const openLiveRs = openLive.reduce((s, p) => s + (p.option_pnl_rs ?? 0), 0)
   const stats = (key:string) => summarize(calendar.filter(d=>d.date===key))
   const inspect = hover || date
   const info = stats(inspect)
@@ -153,12 +218,26 @@ export function PaperPage() {
       <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 min-w-0">
         <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">Paper Net P&L</div>
         <div className={"my-1 text-lg font-semibold sm:text-2xl "+tone(paperStats.net)}>{paperStats.trades ? money(paperStats.net) : "—"}</div>
-        <div className="text-xs text-muted-foreground">{paperStats.trades} trades · {paperStats.winRate}% win</div>
+        <div className="text-xs text-muted-foreground">
+          {paperStats.trades} trades · {paperStats.winRate}% win
+          {openPaper.length > 0 && (
+            <span className={"ml-1.5 font-mono font-semibold "+tone(openPaperRs)}>
+              · {openPaper.length} open ({money(openPaperRs)})
+            </span>
+          )}
+        </div>
       </div>
       <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 min-w-0">
         <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">Live Net P&L</div>
         <div className={"my-1 text-lg font-semibold sm:text-2xl "+tone(liveStats.net)}>{liveStats.trades ? money(liveStats.net) : "—"}</div>
-        <div className="text-xs text-muted-foreground">{liveStats.trades} trades · {liveStats.winRate}% win</div>
+        <div className="text-xs text-muted-foreground">
+          {liveStats.trades} trades · {liveStats.winRate}% win
+          {openLive.length > 0 && (
+            <span className={"ml-1.5 font-mono font-semibold "+tone(openLiveRs)}>
+              · {openLive.length} open ({money(openLiveRs)})
+            </span>
+          )}
+        </div>
       </div>
       <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 min-w-0">
         <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Broker MTM Today</div>
@@ -173,6 +252,76 @@ export function PaperPage() {
     </div>
 
     {status && <p role="status" className="text-sm">{status}</p>}
+
+    {/* RUNNING POSITIONS (LIVE + PAPER) */}
+    {openPositions.length > 0 && (
+      <section className="rounded-xl border border-emerald-500/30 bg-card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-2 text-xs">
+          <div className="flex items-center gap-2 font-bold uppercase tracking-wider">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+            </span>
+            Running Now ({openPositions.length})
+          </div>
+          <div className="flex items-center gap-3 font-mono text-[11px]">
+            {openLive.length > 0 && (
+              <span className={tone(openLiveRs)}>Live: <b>{money(openLiveRs)}</b> ({openLive.length})</span>
+            )}
+            {openPaper.length > 0 && (
+              <span className={tone(openPaperRs)}>Paper: <b>{money(openPaperRs)}</b> ({openPaper.length})</span>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-2 lg:grid-cols-3">
+          {openPositions.map((p) => {
+            const isLong = p.side === "LONG" || p.side === "CALL"
+            const isProfitLocked = p.current_sl > 0 && p.entry_price > 0 && (isLong ? p.current_sl > p.entry_price : p.current_sl < p.entry_price)
+            const lockedPts = isProfitLocked ? Math.abs(p.current_sl - p.entry_price) : 0
+            return (
+              <div key={p.key} className="rounded-lg border border-border/70 bg-muted/20 p-2.5 text-xs space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={"inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase "+(p.mode==="LIVE" ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" : "bg-sky-500/15 text-sky-400 border border-sky-500/30")}>
+                        <span className={"size-1.5 rounded-full "+(p.mode==="LIVE" ? "bg-emerald-500" : "bg-sky-400")} />
+                        {p.mode}
+                      </span>
+                      <span className={"rounded px-1.5 py-0.5 text-[9px] font-bold uppercase "+(isLong ? "bg-emerald-500/15 text-emerald-500" : "bg-rose-500/15 text-rose-500")}>
+                        {p.side}
+                      </span>
+                      <span className="truncate font-semibold text-foreground">{p.option_symbol}</span>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">
+                      {p.symbol} {p.strategy_label} · Entry {p.entry_time}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right font-mono">
+                    <div className={"text-sm font-bold "+tone(p.option_pnl_rs ?? 0)}>
+                      {p.option_pnl_rs != null ? money(p.option_pnl_rs) : "—"}
+                    </div>
+                    <div className={"text-[10px] "+tone(p.option_pnl_pts ?? 0)}>
+                      {p.option_pnl_pts != null ? (p.option_pnl_pts >= 0 ? "+" : "")+p.option_pnl_pts.toFixed(1)+" opt pt" : "—"}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border/40 pt-1.5 font-mono text-[10px] text-muted-foreground">
+                  <span>
+                    Opt: <b className="text-foreground">{p.option_entry_price > 0 ? p.option_entry_price.toFixed(1) : "—"}</b>
+                    {" → "}
+                    <b className="text-foreground">{p.option_ltp != null ? p.option_ltp.toFixed(1) : "—"}</b>
+                  </span>
+                  <span>
+                    Spot SL: <b className={isProfitLocked ? "text-emerald-500" : "text-foreground"}>{p.current_sl > 0 ? p.current_sl.toFixed(1) : "—"}</b>
+                    {isProfitLocked && <span className="ml-1 text-emerald-500">(+{lockedPts.toFixed(0)} locked)</span>}
+                  </span>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+    )}
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="grid grid-cols-2 divide-x">
         {["LIVE","PAPER"].map(key=>{
