@@ -354,7 +354,7 @@ class TrendRunnerPaperEngine:
         self.pyramid = False  # Pyramiding permanently disabled
         self.ema200_retest_addon = kwargs.get(
             "ema200_retest_addon",
-            os.getenv("ENABLE_EMA200_RETEST_ADDON", "false").strip().lower() in ("1", "true", "yes"),
+            os.getenv("ENABLE_EMA200_RETEST_ADDON", "true").strip().lower() in ("1", "true", "yes"),
         )
         self.ema200_retest_wick_sl = kwargs.get(
             "ema200_retest_wick_sl",

@@ -38,7 +38,7 @@ export function SettingsPage() {
     PER_TRADE_TARGET_LIMIT: "1350",
     PER_TRADE_TARGET_PCT: "16",
     ACCOUNT_CAPITAL: "25000",
-    ENABLE_EMA200_RETEST_ADDON: "false",
+    ENABLE_EMA200_RETEST_ADDON: "true",
     EMA200_RETEST_WICK_SL: "false",
     EMA200_RETEST_SIDE: "PUT",
     EMA200_RETEST_CUTOFF: "14:30",
@@ -277,7 +277,7 @@ export function SettingsPage() {
       RISK_GUARDIAN_ENABLED: "true",
       RISK_GUARDIAN_AUTO_CLOSE: "true",
       ACCOUNT_CAPITAL: "25000",
-      ENABLE_EMA200_RETEST_ADDON: "false",
+      ENABLE_EMA200_RETEST_ADDON: "true",
       EMA200_RETEST_WICK_SL: "false",
     EMA200_RETEST_SIDE: "PUT",
     EMA200_RETEST_CUTOFF: "14:30",
@@ -663,7 +663,7 @@ export function SettingsPage() {
                   <div className="space-y-1.5">
                     <Label>Add-On (Lot #2)</Label>
                     <select
-                      value={String(env.ENABLE_EMA200_RETEST_ADDON || "false")}
+                      value={String(env.ENABLE_EMA200_RETEST_ADDON || "true")}
                       onChange={(e) => setEnv({ ...env, ENABLE_EMA200_RETEST_ADDON: e.target.value })}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
@@ -673,7 +673,7 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                {String(env.ENABLE_EMA200_RETEST_ADDON || "false") === "true" && (
+                {String(env.ENABLE_EMA200_RETEST_ADDON || "true") === "true" && (
                   <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-2">
                     <p className="text-[11px] text-muted-foreground">
                       Adds 1 extra lot when price tests the 1m 200-EMA (after +20p NIFTY / +60p SENSEX), respects it, and closes back in trend direction within 5 bars.
