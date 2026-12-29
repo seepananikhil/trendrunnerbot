@@ -646,9 +646,15 @@ export function SettingsPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label>Trailing SL Mode</Label>
-                    <div className="w-full h-8 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 flex items-center text-[11px] font-semibold text-emerald-500">
-                      Locked · 1m 200-EMA (10p / 30p buffer)
-                    </div>
+                    <select
+                      value={String(env.MFE_TRAILING_LOCK || "3k_keep70")}
+                      onChange={(e) => setEnv({ ...env, MFE_TRAILING_LOCK: e.target.value })}
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                    >
+                      <option value="3k_keep70">1m 200-EMA + ₹3k/lot → Keep 70% Peak</option>
+                      <option value="4k_gap2k">1m 200-EMA + ₹4k/lot → Peak − ₹2k/lot</option>
+                      <option value="off">1m 200-EMA only (10p / 30p buffer)</option>
+                    </select>
                   </div>
                   <div className="space-y-1.5">
                     <Label>Add-On (Lot #2)</Label>
@@ -659,18 +665,6 @@ export function SettingsPage() {
                     >
                       <option value="false">Disabled</option>
                       <option value="true">Enabled (200-EMA Touch + Reversal)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>MFE Trailing Lock</Label>
-                    <select
-                      value={String(env.MFE_TRAILING_LOCK || "3k_keep70")}
-                      onChange={(e) => setEnv({ ...env, MFE_TRAILING_LOCK: e.target.value })}
-                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                    >
-                      <option value="off">Off (1m 200-EMA only)</option>
-                      <option value="3k_keep70">₹3,000/lot → Keep 70% Peak</option>
-                      <option value="4k_gap2k">₹4,000/lot → Peak − ₹2,000/lot</option>
                     </select>
                   </div>
                 </div>
