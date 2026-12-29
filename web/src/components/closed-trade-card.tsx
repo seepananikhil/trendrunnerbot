@@ -86,7 +86,7 @@ export function ClosedTradeCard({
               <span className="text-muted-foreground font-mono">{trade.qty} qty</span>
             )}
             <span className="text-muted-foreground/50">·</span>
-            <span className="text-muted-foreground font-mono">
+            <span className="text-muted-foreground font-mono" title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}>
               {trade.entry ? String(trade.entry).slice(0, 5) : "—"} → {trade.exit ? String(trade.exit).slice(0, 5) : "Open"}
             </span>
           </div>
@@ -123,12 +123,6 @@ export function ClosedTradeCard({
             MFE
             {Number(trade.mfe_rs || 0) > 0 ? ` +₹${Math.round(Number(trade.mfe_rs)).toLocaleString("en-IN")}` : ""}
             {Number(trade.max_fav || 0) > 0 ? ` (+${Number(trade.max_fav).toFixed(1)} pt)` : ""}
-          </span>
-        )}
-
-        {trade.exit_reason && (
-          <span className="px-1.5 py-0.5 rounded bg-background/80 border border-border/60 text-muted-foreground font-sans text-[9px] font-semibold uppercase tracking-wider">
-            {trade.exit_reason.replace(/_/g, " ")}
           </span>
         )}
       </div>
