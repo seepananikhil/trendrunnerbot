@@ -11,6 +11,8 @@ type Props = {
     exit?: string
     qty?: number | null
     exit_reason?: string
+    option_entry_price?: number | null
+    option_exit_price?: number | null
     max_fav?: number | null
     mfe_rs?: number | null
   }
@@ -101,8 +103,8 @@ export function ClosedTradeCard({
         </div>
       </div>
 
-      {/* Row 3: Sleek Single-Line Time & Spot Strip */}
-      <div className="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg bg-muted/40 font-mono text-[11px]">
+      {/* Row 3: Sleek Single-Line Time | Option Price | Spot Strip */}
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-muted/40 font-mono text-[10.5px] flex-wrap">
         <span
           className="text-muted-foreground whitespace-nowrap"
           title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
@@ -112,7 +114,17 @@ export function ClosedTradeCard({
           <span className="text-foreground font-semibold">{trade.exit ? String(trade.exit).slice(0, 5) : "Open"}</span>
         </span>
 
-        <span className="text-muted-foreground whitespace-nowrap truncate">
+        {Number(trade.option_entry_price || 0) > 0 && (
+          <span className="text-muted-foreground whitespace-nowrap">
+            <span className="text-foreground font-semibold">₹{Number(trade.option_entry_price).toFixed(1)}</span>
+            <span className="mx-1 opacity-50">→</span>
+            <span className="text-foreground font-semibold">
+              {Number(trade.option_exit_price || 0) > 0 ? `₹${Number(trade.option_exit_price).toFixed(1)}` : "Open"}
+            </span>
+          </span>
+        )}
+
+        <span className="text-muted-foreground whitespace-nowrap">
           {buyPx > 0 ? (
             <>
               <span className="text-foreground font-semibold">{ledger ? buyPx.toFixed(1) : "₹" + buyPx.toFixed(1)}</span>
