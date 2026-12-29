@@ -364,8 +364,8 @@ class TrendRunnerPaperEngine:
             kwargs.get("ema200_retest_side", os.getenv("EMA200_RETEST_SIDE", "PUT"))
         ).strip().upper() or "PUT"
         self.ema200_retest_cutoff: str = str(
-            kwargs.get("ema200_retest_cutoff", os.getenv("EMA200_RETEST_CUTOFF", "13:30"))
-        ).strip()[:5] or "13:30"
+            kwargs.get("ema200_retest_cutoff", os.getenv("EMA200_RETEST_CUTOFF", "14:30"))
+        ).strip()[:5] or "14:30"
         self.mfe_trailing_lock: str = str(
             kwargs.get("mfe_trailing_lock", os.getenv("MFE_TRAILING_LOCK", "3k_keep70"))
         ).strip().lower() or "3k_keep70"
@@ -672,7 +672,7 @@ class TrendRunnerPaperEngine:
                 elif (
                     (not pos.get("addon_active"))
                     and (not pos.get("addon_closed"))
-                    and t_str <= str(getattr(self, "ema200_retest_cutoff", "13:30") or "13:30")
+                    and t_str <= str(getattr(self, "ema200_retest_cutoff", "14:30") or "14:30")
                     and (
                         str(getattr(self, "ema200_retest_side", "PUT") or "PUT").upper() == "BOTH"
                         or (str(getattr(self, "ema200_retest_side", "PUT") or "PUT").upper() == "PUT" and sig == "SHORT")

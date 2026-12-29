@@ -2287,7 +2287,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                             if hasattr(eng, "ema200_retest_side"):
                                 eng.ema200_retest_side = er_side
                     if "EMA200_RETEST_CUTOFF" in clean_updates:
-                        er_cut = clean_updates["EMA200_RETEST_CUTOFF"].strip()[:5] or "13:30"
+                        er_cut = clean_updates["EMA200_RETEST_CUTOFF"].strip()[:5] or "14:30"
                         for eng in _ENGINES_REF.values():
                             if hasattr(eng, "ema200_retest_cutoff"):
                                 eng.ema200_retest_cutoff = er_cut

@@ -41,7 +41,7 @@ export function SettingsPage() {
     ENABLE_EMA200_RETEST_ADDON: "false",
     EMA200_RETEST_WICK_SL: "false",
     EMA200_RETEST_SIDE: "PUT",
-    EMA200_RETEST_CUTOFF: "13:30",
+    EMA200_RETEST_CUTOFF: "14:30",
     MFE_TRAILING_LOCK: "3k_keep70",
     EXPIRY_LOTS: "1",
     EXPIRY_INSTRUMENTS: "BOTH",
@@ -280,7 +280,7 @@ export function SettingsPage() {
       ENABLE_EMA200_RETEST_ADDON: "false",
       EMA200_RETEST_WICK_SL: "false",
     EMA200_RETEST_SIDE: "PUT",
-    EMA200_RETEST_CUTOFF: "13:30",
+    EMA200_RETEST_CUTOFF: "14:30",
       MFE_TRAILING_LOCK: "3k_keep70",
       EXPIRY_LOTS: "1",
       EXPIRY_INSTRUMENTS: "BOTH",
@@ -694,13 +694,13 @@ export function SettingsPage() {
                       <div className="space-y-1">
                         <Label>Add-On Cutoff</Label>
                         <select
-                          value={String(env.EMA200_RETEST_CUTOFF || "13:30")}
+                          value={String(env.EMA200_RETEST_CUTOFF || "14:30")}
                           onChange={(e) => setEnv({ ...env, EMA200_RETEST_CUTOFF: e.target.value })}
                           className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                         >
-                          <option value="12:00">12:00 IST</option>
                           <option value="13:30">13:30 IST</option>
                           <option value="14:15">14:15 IST</option>
+                          <option value="14:30">14:30 IST</option>
                         </select>
                       </div>
                       <div className="space-y-1">
