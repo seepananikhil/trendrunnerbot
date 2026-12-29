@@ -85,10 +85,6 @@ export function ClosedTradeCard({
             {trade.qty != null && (
               <span className="text-muted-foreground font-mono">{trade.qty} qty</span>
             )}
-            <span className="text-muted-foreground/50">·</span>
-            <span className="text-muted-foreground font-mono" title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}>
-              {trade.entry ? String(trade.entry).slice(0, 5) : "—"} → {trade.exit ? String(trade.exit).slice(0, 5) : "Open"}
-            </span>
           </div>
         </div>
 
@@ -106,17 +102,23 @@ export function ClosedTradeCard({
         </div>
       </div>
 
-      {/* Row 3: Price Flow + Exit Reason */}
-      <div className="flex flex-wrap gap-1 items-center justify-between px-2 py-1.5 rounded-lg bg-muted/40 border border-border/50 text-[11px] font-mono">
-        {buyPx > 0 ? (
-          <div className="flex items-center gap-1">
-            <span className="font-bold text-foreground">{ledger ? buyPx.toFixed(2) : "₹"+buyPx.toFixed(1)}</span>
-            <span className="text-muted-foreground/60 text-[10px]">→</span>
-            <span className="font-bold text-foreground">{ledger ? sellPx.toFixed(2) : sellPx > 0 ? `₹${sellPx.toFixed(1)}` : "Open"}</span>
-          </div>
-        ) : (
-          <span className="text-[10px] text-muted-foreground">Market Price</span>
-        )}
+      {/* Row 3: Combined Entry/Exit Time + Price Flow + MFE Badge */}
+      <div className="flex flex-wrap gap-1.5 items-center justify-between px-2 py-1.5 rounded-lg bg-muted/40 border border-border/50 text-[11px] font-mono">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[10px] text-muted-foreground" title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}>
+            {trade.entry ? String(trade.entry).slice(0, 5) : "—"} → {trade.exit ? String(trade.exit).slice(0, 5) : "Open"}
+          </span>
+          <span className="text-muted-foreground/40">·</span>
+          {buyPx > 0 ? (
+            <span className="flex items-center gap-1">
+              <span className="font-bold text-foreground">{ledger ? buyPx.toFixed(2) : "₹"+buyPx.toFixed(1)}</span>
+              <span className="text-muted-foreground/60 text-[10px]">→</span>
+              <span className="font-bold text-foreground">{ledger ? sellPx.toFixed(2) : sellPx > 0 ? `₹${sellPx.toFixed(1)}` : "Open"}</span>
+            </span>
+          ) : (
+            <span className="text-[10px] text-muted-foreground">Market Price</span>
+          )}
+        </div>
 
         {(Number(trade.max_fav || 0) > 0 || Number(trade.mfe_rs || 0) > 0) && (
           <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-500 font-mono text-[9px] font-semibold">
