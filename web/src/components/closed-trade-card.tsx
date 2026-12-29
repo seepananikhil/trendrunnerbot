@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils"
 import { formatOptionParts, formatStrategyLabel } from "@/lib/format-option"
+import { PnlSparkline } from "@/components/pnl-sparkline"
 
 type Props = {
   trade: {
@@ -11,6 +12,8 @@ type Props = {
     exit?: string
     qty?: number | null
     exit_reason?: string
+    max_fav?: number | null
+    pnl_curve?: [string, number][] | null
   }
   setupLabel: string
   isCall: boolean
@@ -116,12 +119,20 @@ export function ClosedTradeCard({
           <span className="text-[10px] text-muted-foreground">Market Price</span>
         )}
 
+        {Number(trade.max_fav || 0) > 0 && (
+          <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-500 font-mono text-[9px] font-semibold">
+            MFE +{Number(trade.max_fav).toFixed(1)} pt
+          </span>
+        )}
+
         {trade.exit_reason && (
           <span className="px-1.5 py-0.5 rounded bg-background/80 border border-border/60 text-muted-foreground font-sans text-[9px] font-semibold uppercase tracking-wider">
             {trade.exit_reason.replace(/_/g, " ")}
           </span>
         )}
       </div>
+
+      <PnlSparkline curve={trade.pnl_curve} />
     </div>
   )
 }

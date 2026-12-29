@@ -1,4 +1,5 @@
 import { ClosedTradeCard } from "@/components/closed-trade-card"
+import { PnlSparkline } from "@/components/pnl-sparkline"
 import { formatOptionParts } from "@/lib/format-option"
 import { useEffect, useState } from "react"
 import { Maximize2, Minimize2, CalendarDays, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react"
@@ -10,6 +11,7 @@ type Trade = {
   mode: string; strategy_id: string; symbol: string; side: string; option: string
   entry_time: string; exit_time: string; qty: number; entry_price: number
   exit_price: number; pnl_rupees: number; pnl_points: number; exit_reason: string
+  max_fav?: number; pnl_curve?: [string, number][] | null
 }
 const names: Record<string,string> = {
   trend_runner: "Trend Runner", trend_runner_expiry: "Trend Runner Expiry", midpoint: "50% Midpoint", sensex_swing5: "SENSEX 5-Bar Swing"
@@ -38,6 +40,8 @@ type OpenPos = {
   option_pnl_pts: number | null
   option_pnl_rs: number | null
   stage: string
+  max_fav: number
+  pnl_curve: [string, number][] | null
 }
 const money = (v:number) => v.toLocaleString("en-IN", {style:"currency",currency:"INR",signDisplay:"exceptZero"})
 const tone = (v:number) => v > 0 ? "text-emerald-500" : v < 0 ? "text-rose-500" : ""
@@ -158,6 +162,8 @@ export function PaperPage() {
         option_pnl_pts: pts,
         option_pnl_rs: rs,
         stage: String(pos.stage || ""),
+        max_fav: Number(pos.max_fav || 0),
+        pnl_curve: Array.isArray(pos.pnl_curve) ? pos.pnl_curve : null,
       })
     }
     return out
@@ -328,6 +334,12 @@ export function PaperPage() {
                     {isProfitLocked && <span className="ml-1 text-emerald-500 font-semibold">(+{lockedPts.toFixed(0)} locked)</span>}
                   </span>
                 </div>
+                {p.max_fav > 0 && (
+                  <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+                    <span>MFE <b className="text-emerald-500">+{p.max_fav.toFixed(1)} pt</b></span>
+                  </div>
+                )}
+                <PnlSparkline curve={p.pnl_curve} />
               </div>
             )
           })}

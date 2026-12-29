@@ -1,4 +1,5 @@
 import { ClosedTradeCard } from "@/components/closed-trade-card"
+import { PnlSparkline } from "@/components/pnl-sparkline"
 import { formatOptionParts, formatStrategyLabel } from "@/lib/format-option"
 import { useState, useMemo, useCallback, useEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
@@ -488,6 +489,17 @@ function ActiveStrategyPositionCard({
           )}
         </span>
       </div>
+
+      {Number(pos.max_fav || 0) > 0 && (
+        <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground px-0.5">
+          <span>MFE <b className="text-emerald-500">+{Number(pos.max_fav).toFixed(1)} pt</b></span>
+          {pos.mfe_floor_rs != null && (
+            <span className="text-emerald-500 font-semibold">Floor +₹{Math.round(Number(pos.mfe_floor_rs)).toLocaleString("en-IN")}</span>
+          )}
+        </div>
+      )}
+
+      <PnlSparkline curve={pos.pnl_curve} />
     </div>
   )
 }

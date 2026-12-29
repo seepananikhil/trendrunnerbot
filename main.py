@@ -875,8 +875,47 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                             pos_snap["option_ltp"] = round(ltp, 2)
                             if opt_in > 0 and not pos_snap.get("is_replay_entry"):
                                 opt_pts = round(ltp - opt_in, 2)
+                                opt_rs = round(opt_pts * lots * lot_size, 2)
                                 pos_snap["option_pnl_pts"] = opt_pts
-                                pos_snap["option_pnl_rs"] = round(opt_pts * lots * lot_size, 2)
+                                pos_snap["option_pnl_rs"] = opt_rs
+                                # Track intraday P&L curve & MFE peak on the live position dict
+                                live_pos = engine.active_position
+                                if isinstance(live_pos, dict):
+                                    live_pos["mfe_rs"] = max(float(live_pos.get("mfe_rs") or 0.0), opt_rs)
+                                    curve = live_pos.setdefault("pnl_curve", [])
+                                    if isinstance(curve, list):
+                                        if not curve or curve[-1][0] != t1m:
+                                            curve.append([t1m, opt_rs])
+                                            try:
+                                                c_dir = ROOT / "data" / "performance" / "pnl_curves"
+                                                c_dir.mkdir(parents=True, exist_ok=True)
+                                                c_file = c_dir / f"{today_s}.json"
+                                                c_data = json.loads(c_file.read_text(encoding="utf-8")) if c_file.exists() else {}
+                                                et_k = str(live_pos.get("entry_time") or "")[:5]
+                                                c_data[f"{eng_key}:{et_k}"] = curve
+                                                c_file.write_text(json.dumps(c_data), encoding="utf-8")
+                                            except Exception:
+                                                pass
+                                        else:
+                                            curve[-1][1] = opt_rs
+                                    pos_snap["mfe_rs"] = live_pos["mfe_rs"]
+                                    pos_snap["pnl_curve"] = list(curve) if isinstance(curve, list) else []
+                                    # Check opt-in MFE Trailing Lock (per-lot Rupee scaling)
+                                    mfe_mode = str(getattr(engine, "mfe_trailing_lock", "off") or "off").lower()
+                                    if mfe_mode in ("3k_keep70", "4k_gap2k"):
+                                        mfe_v = float(live_pos.get("mfe_rs") or 0.0)
+                                        arm_v = (3000.0 if mfe_mode == "3k_keep70" else 4000.0) * lots
+                                        if mfe_v >= arm_v:
+                                            floor_v = (mfe_v * 0.70) if mfe_mode == "3k_keep70" else (mfe_v - 2000.0 * lots)
+                                            pos_snap["mfe_floor_rs"] = round(floor_v, 2)
+                                            if opt_rs <= floor_v and not expiry_sidecar:
+                                                logger.warning(f"[{log_tag}] MFE Trailing Lock hit ({mfe_mode}): PnL {opt_rs:+.0f} <= Floor {floor_v:+.0f} (Peak {mfe_v:+.0f})")
+                                                try:
+                                                    ex_res = engine.force_exit(spot_px, t1m, reason="MFE_LOCK")
+                                                    if ex_res:
+                                                        logger.info(f"[{log_tag}] MFE_LOCK Exit: {ex_res}")
+                                                except Exception as _mfe_exc:
+                                                    logger.error(f"[{log_tag}] MFE_LOCK exit failed: {_mfe_exc}")
                     except Exception:
                         pass
             BOT_TELEMETRY[eng_key] = {

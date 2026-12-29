@@ -101,6 +101,7 @@ _ENV_SAFE_KEYS = (
     "NO_MANUAL_TRADES",
     "ENABLE_EMA200_RETEST_ADDON",
     "EMA200_RETEST_WICK_SL",
+    "MFE_TRAILING_LOCK",
     "EXPIRY_LOTS",
     "EXPIRY_INSTRUMENTS",
     "EXPIRY_STRIKE_MODE",
@@ -1081,11 +1082,28 @@ def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) ->
                         except (TypeError, ValueError):
                             return default
 
+                    curves_map = {}
+                    curve_file = ROOT / "data" / "performance" / "pnl_curves" / f"{date_str}.json"
+                    if curve_file.exists():
+                        try:
+                            import json as _json
+                            curves_map = _json.loads(curve_file.read_text(encoding="utf-8")) or {}
+                        except Exception:
+                            curves_map = {}
+                    et_hhmm = str(r.get("entry_time") or "").strip()[:5]
+                    sym_u = str(r.get("symbol") or "").strip().upper()
+                    sid_s = str(r.get("strategy_id") or "").strip()
+                    curve_pts = (
+                        curves_map.get(f"{sid_s}:{sym_u}:{et_hhmm}")
+                        or curves_map.get(f"{sym_u.lower()}:{et_hhmm}")
+                        or curves_map.get(f"{sym_u.lower()}_expiry:{et_hhmm}")
+                        or None
+                    )
                     trades.append({
                         "date": date_str,
-                        "strategy_id": str(r.get("strategy_id") or "").strip(),
+                        "strategy_id": sid_s,
                         "mode": r_mode,
-                        "symbol": str(r.get("symbol") or "").strip().upper(),
+                        "symbol": sym_u,
                         "side": str(r.get("side") or "").strip().upper(),
                         "option": str(r.get("option") or "").strip(),
                         "entry_time": str(r.get("entry_time") or "").strip(),
@@ -1094,6 +1112,8 @@ def _read_ledger_trades(date_str: str, mode: str, strategy: str, symbol: str) ->
                         "exit_price": _f(r.get("exit_price")),
                         "exit_reason": str(r.get("exit_reason") or "").strip(),
                         "pnl_points": _f(r.get("pnl_points")),
+                        "max_fav": _f(r.get("max_fav")),
+                        "pnl_curve": curve_pts,
                         "option_entry_price": _f(r.get("option_entry_price")),
                         "option_exit_price": _f(r.get("option_exit_price")),
                         "option_pnl_points": _f(r.get("option_pnl_points")),
@@ -2274,6 +2294,11 @@ class PanelHandler(BaseHTTPRequestHandler):
                         for eng in _ENGINES_REF.values():
                             if hasattr(eng, "ema200_retest_wick_sl"):
                                 eng.ema200_retest_wick_sl = er_sl_on
+                    if "MFE_TRAILING_LOCK" in clean_updates:
+                        mfe_mode = clean_updates["MFE_TRAILING_LOCK"].strip().lower() or "off"
+                        for eng in _ENGINES_REF.values():
+                            if hasattr(eng, "mfe_trailing_lock"):
+                                eng.mfe_trailing_lock = mfe_mode
 
                     neo_changed = any(k.startswith("NEO_") for k in clean_updates)
                     tg_changed = any(k.startswith("TELEGRAM_") for k in clean_updates)

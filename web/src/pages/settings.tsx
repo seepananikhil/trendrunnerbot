@@ -40,6 +40,7 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
     ENABLE_EMA200_RETEST_ADDON: "false",
     EMA200_RETEST_WICK_SL: "false",
+    MFE_TRAILING_LOCK: "off",
     EXPIRY_LOTS: "1",
     EXPIRY_INSTRUMENTS: "BOTH",
     EXPIRY_STRIKE_MODE: "atm",
@@ -276,6 +277,7 @@ export function SettingsPage() {
       ACCOUNT_CAPITAL: "25000",
       ENABLE_EMA200_RETEST_ADDON: "false",
       EMA200_RETEST_WICK_SL: "false",
+      MFE_TRAILING_LOCK: "off",
       EXPIRY_LOTS: "1",
       EXPIRY_INSTRUMENTS: "BOTH",
       EXPIRY_STRIKE_MODE: "atm",
@@ -657,6 +659,18 @@ export function SettingsPage() {
                     >
                       <option value="false">Disabled</option>
                       <option value="true">Enabled (200-EMA Touch + Reversal)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>MFE Trailing Lock</Label>
+                    <select
+                      value={String(env.MFE_TRAILING_LOCK || "off")}
+                      onChange={(e) => setEnv({ ...env, MFE_TRAILING_LOCK: e.target.value })}
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                    >
+                      <option value="off">Off (1m 200-EMA only · +₹2.26L, PF 1.59)</option>
+                      <option value="3k_keep70">₹3k/lot → Keep 70% Peak (+₹2.50L, PF 1.67, Low DD)</option>
+                      <option value="4k_gap2k">₹4k/lot → Peak − ₹2k/lot (+₹2.53L, PF 1.67, 6/6 yrs)</option>
                     </select>
                   </div>
                 </div>

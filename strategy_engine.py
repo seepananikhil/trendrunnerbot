@@ -360,6 +360,9 @@ class TrendRunnerPaperEngine:
             "ema200_retest_wick_sl",
             os.getenv("EMA200_RETEST_WICK_SL", "false").strip().lower() in ("1", "true", "yes"),
         )
+        self.mfe_trailing_lock: str = str(
+            kwargs.get("mfe_trailing_lock", os.getenv("MFE_TRAILING_LOCK", "off"))
+        ).strip().lower() or "off"
         self.reentry = reentry
         self.max_trades_per_day = max_trades_per_day if reentry else 1
         self.vix_th = vix_th
