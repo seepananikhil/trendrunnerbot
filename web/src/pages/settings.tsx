@@ -48,8 +48,8 @@ export function SettingsPage() {
   })
   const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
   const [requireDualActivation, setRequireDualActivation] = useState<boolean>(true)
-  const [niftyTrailingMode, setNiftyTrailingMode] = useState<string>("spot_ratchet")
-  const [sensexTrailingMode, setSensexTrailingMode] = useState<string>("spot_ratchet")
+  const [niftyTrailingMode, setNiftyTrailingMode] = useState<string>("ema200_1m")
+  const [sensexTrailingMode, setSensexTrailingMode] = useState<string>("ema200_1m")
   const [setups, setSetups] = useState<Record<string, boolean>>({
     trend_runner: true,
     trend_runner_sensex: true,
@@ -301,8 +301,8 @@ export function SettingsPage() {
     setEnv(defaultEnv)
     setMaxTradesPerDay(2)
     setRequireDualActivation(true)
-    setNiftyTrailingMode("spot_ratchet")
-    setSensexTrailingMode("spot_ratchet")
+    setNiftyTrailingMode("ema200_1m")
+    setSensexTrailingMode("ema200_1m")
     setSetups(defaultSetups)
     setModes(defaultModes)
     setConfirmSaveOpen(false)
@@ -319,9 +319,9 @@ export function SettingsPage() {
             reentry: true,
             require_dual_activation: true,
             require_dual_ema20_cross: true,
-            trailing_mode: "spot_ratchet",
-            nifty_trailing_mode: "spot_ratchet",
-            sensex_trailing_mode: "spot_ratchet",
+            trailing_mode: "ema200_1m",
+            nifty_trailing_mode: "ema200_1m",
+            sensex_trailing_mode: "ema200_1m",
             setups: defaultSetups,
             modes: defaultModes,
           },
@@ -644,17 +644,9 @@ export function SettingsPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label>Trailing SL Mode</Label>
-                    <select
-                      value={niftyTrailingMode}
-                      onChange={(e) => {
-                        setNiftyTrailingMode(e.target.value)
-                        setSensexTrailingMode(e.target.value)
-                      }}
-                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                    >
-                      <option value="spot_ratchet">Ratchet Profit Locks</option>
-                      <option value="ema20_5m">200 EMA Ride</option>
-                    </select>
+                    <div className="w-full h-8 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 flex items-center text-[11px] font-semibold text-emerald-500">
+                      Locked · 1m 200-EMA (10p / 30p buffer)
+                    </div>
                   </div>
                   <div className="space-y-1.5">
                     <Label>Winning Retrace Add-On (Lot #2)</Label>

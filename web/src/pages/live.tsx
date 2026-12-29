@@ -1,4 +1,5 @@
 import { ClosedTradeCard } from "@/components/closed-trade-card"
+import { formatOptionParts, formatStrategyLabel } from "@/lib/format-option"
 import { useState, useMemo, useCallback, useEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
@@ -84,6 +85,7 @@ function ActiveTradeCard({
   const isSensex = (trade.symbol || trade.option || "").toUpperCase().includes("SENSEX")
   const [tpVal, setTpVal] = useState<number>(() => trade.tp_pts || 0)
   const [tlVal, setTlVal] = useState<number>(() => trade.tl_pts || 0)
+  const [showTargets, setShowTargets] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
 
@@ -118,51 +120,96 @@ function ActiveTradeCard({
   const tlPresets = isSensex ? [20, 40, 60, 100] : [5, 10, 15, 25]
 
   return (
-    <div className="p-3 rounded-lg border border-border bg-card shadow-2xs hover:border-border/80 transition-all space-y-2.5">
-      {/* Header: Option Symbol + Side Badge + Realtime PnL + Square Off */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-bold text-xs text-foreground truncate font-sans">
-            {sym}
-          </span>
-          {trade.mode && trade.mode.toUpperCase().includes("LIVE") ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
-              <span className="size-1 rounded-full bg-emerald-400 animate-pulse" />
-              LIVE
+    <div className="p-3 rounded-xl border border-border bg-card shadow-2xs hover:border-border/80 transition-all space-y-2">
+      {/* Row 1: Clean Instrument Name + Expiry Pill + Right-Aligned P&L */}
+      {(() => {
+        const opt = formatOptionParts(sym)
+        return (
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-bold text-sm text-foreground tracking-tight leading-tight" title={sym}>
+              {opt.name}
             </span>
-          ) : (
-            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
-              PAPER
+            {opt.expiry && (
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-muted text-muted-foreground border border-border/60 shrink-0">
+                {opt.expiry}
+              </span>
+            )}
+          </div>
+          {/* Row 2: Compact Badges & Meta (no awkward wrapping) */}
+          <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+            {trade.mode && trade.mode.toUpperCase().includes("LIVE") ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shrink-0">
+                <span className="size-1 rounded-full bg-emerald-500 animate-pulse" />
+                LIVE
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">
+                PAPER
+              </span>
+            )}
+            <span
+              className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
+                trade.side === "CALL" || trade.side === "BUY"
+                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
+                  : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25"
+              }`}
+            >
+              {trade.side}
             </span>
-          )}
-          <span
-            className={`px-1.5 py-0.2 rounded text-[10px] font-bold uppercase shrink-0 ${
-              trade.side === "CALL" || trade.side === "BUY"
-                ? "bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-400 dark:border-emerald-600/40"
-                : "bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-950 dark:text-rose-400 dark:border-rose-600/40"
-            }`}
-          >
-            {trade.side}
+            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-muted text-foreground/80 border border-border/60 shrink-0">
+              {formatStrategyLabel(trade.trigger_label || trade.strategy)}
+            </span>
+            <span className="text-muted-foreground font-mono">{trade.qty || 1} qty</span>
+            <span className="text-muted-foreground/50">·</span>
+            <span className="text-muted-foreground font-mono">In {trade.entry ? String(trade.entry).slice(0, 5) : "09:30"}</span>
+          </div>
+        </div>
+
+        <div className="text-right shrink-0">
+          <div className={`text-base font-black font-mono tracking-tight leading-tight ${isProfitable ? "text-emerald-500 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"}`}>
+            {isProfitable ? "+" : ""}{fmtRs(pnl)}
+          </div>
+          <div className={`text-[11px] font-bold font-mono ${isProfitable ? "text-emerald-600/80 dark:text-emerald-400/80" : "text-rose-600/80 dark:text-rose-400/80"}`}>
+            {pts >= 0 ? `+${pts.toFixed(1)}` : pts.toFixed(1)} pts
+          </div>
+        </div>
+      </div>
+        )
+      })()}
+
+      {/* Row 3: Price Flow + Action Buttons (Targets toggle & Square Off) */}
+      <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-muted/40 border border-border/50 text-[11px] font-mono">
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="font-bold text-foreground">
+            {Number(trade.buy_price || 0) > 0 ? `₹${Number(trade.buy_price).toFixed(1)}` : (entryPx > 0 ? `₹${entryPx.toFixed(1)}` : "--")}
           </span>
-          <span className="text-[10px] text-muted-foreground font-mono">
-            ({trade.qty || 1} qty)
+          <span className="text-muted-foreground/60 text-[10px]">→</span>
+          <span className="font-bold text-foreground">
+            {curLtp > 0 ? `₹${curLtp.toFixed(1)}` : "--"}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="text-right">
-            <div className={`text-sm sm:text-base font-black font-mono tracking-tight ${isProfitable ? "text-emerald-500 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"}`}>
-              {isProfitable ? "+" : ""}{fmtRs(pnl)}
-            </div>
-            <div className={`text-[11px] font-bold font-mono ${isProfitable ? "text-emerald-600/80 dark:text-emerald-400/80" : "text-rose-600/80 dark:text-rose-400/80"}`}>
-              {pts >= 0 ? `+${pts.toFixed(1)}` : pts.toFixed(1)} pts
-            </div>
-          </div>
-
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowTargets((v) => !v)}
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-border/70 bg-background/80 hover:bg-muted text-[10px] font-sans font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          >
+            <Zap className="w-2.5 h-2.5 text-amber-500" />
+            <span>Targets</span>
+            {(tpVal > 0 || tlVal > 0) && (
+              <span className="font-mono text-[9px] text-foreground/80 ml-0.5">
+                {tpVal > 0 ? `+${tpVal}` : ""}{tpVal > 0 && tlVal > 0 ? "/" : ""}{tlVal > 0 ? `-${tlVal}` : ""}
+              </span>
+            )}
+            <ChevronDown className={`w-3 h-3 transition-transform ${showTargets ? "rotate-180" : ""}`} />
+          </button>
           <Button
             variant="outline"
             size="sm"
-            className="h-6 text-[10px] px-2 border-rose-400/50 text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:border-rose-500/40 dark:text-rose-400 font-semibold cursor-pointer"
+            className="h-6 text-[10px] px-2 border-rose-400/50 text-rose-700 hover:bg-rose-50 hover:text-rose-800 dark:border-rose-500/40 dark:text-rose-400 font-sans font-semibold cursor-pointer"
             onClick={() => onSquareOff(trade)}
             title="Square Off Position Immediately"
           >
@@ -171,34 +218,16 @@ function ActiveTradeCard({
         </div>
       </div>
 
-      {/* Clean Traded Price Summary Row */}
-      <div className="flex items-center justify-between p-2 rounded-lg bg-muted/40 border border-border/50 text-[11px] font-mono">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider">Price</span>
-          <span className="font-bold text-foreground">
-            {Number(trade.buy_price || 0) > 0 ? `₹${Number(trade.buy_price).toFixed(1)}` : (entryPx > 0 ? `₹${entryPx.toFixed(1)}` : "--")}
-          </span>
-          <span className="text-muted-foreground/60 text-[10px]">➔</span>
-          <span className="font-bold text-foreground">
-            {curLtp > 0 ? `₹${curLtp.toFixed(1)}` : "--"}
-          </span>
-        </div>
-        <span className="text-[10px] text-muted-foreground">{trade.entry || "09:30"}</span>
-      </div>
+      {/* Expandable Bracket Targets Editor (collapsed by default) */}
+      {(showTargets || justSaved) && (
+      <div className="pt-0.5 space-y-1.5">
+        {justSaved && !showTargets && (
+          <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5 animate-fadeIn">
+            <Check className="w-3 h-3" /> Saved
+          </div>
+        )}
 
-      {/* Interactive Bracket Inputs: TP & TL */}
-      <div className="space-y-1.5 pt-0.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-            <Zap className="w-3 h-3 text-amber-500" /> Bracket Targets
-          </span>
-          {justSaved && (
-            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5 animate-fadeIn">
-              <Check className="w-3 h-3" /> Saved
-            </span>
-          )}
-        </div>
-
+        {showTargets && (<>
         <div className="grid grid-cols-2 gap-2">
           {/* Target Profit (TP) */}
           <div className="p-1.5 rounded-md bg-emerald-500/5 border border-emerald-500/30 space-y-1">
@@ -326,7 +355,9 @@ function ActiveTradeCard({
             </>
           )}
         </Button>
+        </>)}
       </div>
+      )}
     </div>
   )
 }
@@ -369,148 +400,92 @@ function ActiveStrategyPositionCard({
   const isLockingProfit = pos.current_sl && (isLong ? pos.current_sl > pos.entry_price : pos.current_sl < pos.entry_price)
   const lockedPts = isLockingProfit ? Math.abs(pos.current_sl - pos.entry_price) : 0
 
+  const rawSym = String(pos.option_symbol || pos.option || symbol)
+  const opt = formatOptionParts(rawSym)
+  const qty = lots * lotSize
+
   return (
     <div
       onClick={onSelectSymbol}
-      className="p-3 rounded-lg border border-emerald-500/40 bg-linear-to-br from-emerald-500/10 via-card to-card shadow-xs hover:border-emerald-500/70 transition-all cursor-pointer space-y-2.5"
+      className="p-3 rounded-xl border border-border bg-card hover:border-border/80 transition-all cursor-pointer shadow-2xs space-y-2"
     >
-      {/* Header: Pulsing Live Beacon, Symbol, Mode, Side, and Live Money P&L */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
-          </span>
-          <span className="font-extrabold text-xs text-foreground truncate font-sans">
-            {symbol} Trend Runner
-          </span>
-          <span className={`px-1.5 py-0.2 rounded text-[9px] font-extrabold tracking-wide uppercase shrink-0 ${
-            isLiveMode
-              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-              : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
-          }`}>
-            {isLiveMode ? "LIVE" : "PAPER"}
-          </span>
-          <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase shrink-0 ${
-            isLong
-              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-              : "bg-rose-500/20 text-rose-400 border border-rose-500/30"
-          }`}>
-            {pos.side}
-          </span>
-        </div>
-
-        {/* Real-time Money P&L & Index Points */}
-        <div className="text-right shrink-0">
-          <div className={`text-sm font-extrabold font-mono ${displayPnl == null ? "text-muted-foreground" : isPnlPositive ? "text-emerald-500" : "text-rose-500"}`}>
-            {displayPnl == null ? "—" : `${isPnlPositive ? "+" : ""}${fmtRs(displayPnl)}`}
-          </div>
-          <div className="text-[10px] text-muted-foreground font-mono">
-            {isProfit ? "+" : ""}{ptsDiff.toFixed(1)} pt spot
-          </div>
-        </div>
-      </div>
-
-      {/* Contract & Live Option Premium Box */}
-      <div className="p-2 rounded bg-muted/50 border border-border/70 space-y-1">
-        <div className="flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-mono font-bold text-foreground text-xs truncate">
-              {pos.option_symbol || pos.option}
+      {/* Row 1: Clean Instrument Name + Expiry Pill | Right-Aligned P&L */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-bold text-sm text-foreground tracking-tight leading-tight" title={rawSym}>
+              {opt.name}
             </span>
-            <span className="text-[10px] text-muted-foreground font-mono shrink-0">
-              ({lots}L · {lots * lotSize}Q)
-            </span>
-          </div>
-          <div className="text-[10px] text-muted-foreground font-mono shrink-0">
-            Entry: <strong className="text-foreground">{pos.entry_time}</strong>
-          </div>
-        </div>
-
-        {/* Real Option Premium Row */}
-        {hasRealOpt && (
-          <div className="flex items-center justify-between pt-1 border-t border-border/50 text-[11px] font-mono">
-            <div>
-              <span className="text-muted-foreground text-[10px]">Opt Entry: </span>
-              <span className="font-bold text-foreground">₹{Number(pos.option_entry_price).toFixed(1)}</span>
-              {pos.pyramided && pos.pyramid_option_entry && (
-                <span className="text-[9px] text-muted-foreground ml-1">(L2: ₹{Number(pos.pyramid_option_entry).toFixed(1)})</span>
-              )}
-            </div>
-            <div>
-              <span className="text-muted-foreground text-[10px]">Opt LTP: </span>
-              <span className="font-bold text-emerald-500">₹{Number(pos.option_ltp).toFixed(1)}</span>
-              <span className={`text-[10px] font-bold ml-1 ${(optPts ?? 0) >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
-                {optPts != null ? `(${optPts >= 0 ? "+" : ""}${Number(optPts).toFixed(1)}pt)` : ""}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 4-Stat Metric Grid */}
-      <div className="grid grid-cols-2 gap-2 text-[11px]">
-        {/* Entry Spot */}
-        <div className="p-1.5 rounded bg-background/60 border border-border/50">
-          <div className="text-[10px] text-muted-foreground font-medium">Entry Spot</div>
-          <div className="font-mono font-bold text-foreground text-xs">
-            {Number(pos.entry_price).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-          </div>
-          <div className="text-[9px] text-muted-foreground">OR High: {state.or_high ? Number(state.or_high).toFixed(1) : "-"}</div>
-        </div>
-
-        {/* Current Spot */}
-        <div className="p-1.5 rounded bg-background/60 border border-border/50">
-          <div className="text-[10px] text-muted-foreground font-medium">Current Spot</div>
-          <div className="font-mono font-bold text-foreground text-xs">
-            {Number(spot).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-          </div>
-          <div className="text-[9px] text-muted-foreground">Peak: {pos.peak_high ? Number(pos.peak_high).toFixed(1) : "-"}</div>
-        </div>
-
-        {/* Trailing Stop Loss */}
-        <div className="p-1.5 rounded bg-amber-500/5 border border-amber-500/30">
-          <div className="text-[10px] text-amber-600 dark:text-amber-400 font-bold flex items-center justify-between">
-            <span>Trailing SL</span>
-            {isLockingProfit && (
-              <span className="text-[9px] font-mono text-emerald-500 font-bold">
-                +{lockedPts.toFixed(0)}pt Lock
+            {opt.expiry && (
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-muted text-muted-foreground border border-border/60 shrink-0">
+                {opt.expiry}
               </span>
             )}
           </div>
-          <div className="font-mono font-bold text-amber-600 dark:text-amber-400 text-xs">
-            {Number(pos.current_sl).toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-          </div>
-          <div className="text-[9px] text-muted-foreground font-mono">
-            Init: {Number(pos.initial_sl).toFixed(1)}
+          {/* Row 2: Mode · Side · Strategy · Qty · Entry Time */}
+          <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+            {isLiveMode ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shrink-0">
+                <span className="size-1 rounded-full bg-emerald-500 animate-pulse" />
+                LIVE
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sky-500/15 text-sky-400 border border-sky-500/30 shrink-0">
+                PAPER
+              </span>
+            )}
+            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
+              isLong
+                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
+                : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25"
+            }`}>
+              {pos.side}
+            </span>
+            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-muted text-foreground/80 border border-border/60 shrink-0">
+              {formatStrategyLabel(pos.stage)}
+            </span>
+            <span className="text-muted-foreground font-mono">{qty} qty</span>
+            <span className="text-muted-foreground/50">·</span>
+            <span className="text-muted-foreground font-mono">In {pos.entry_time ? String(pos.entry_time).slice(0, 5) : "—"}</span>
           </div>
         </div>
 
-        {/* Max Favorable Excursion */}
-        <div className="p-1.5 rounded bg-background/60 border border-border/50">
-          <div className="text-[10px] text-muted-foreground font-medium">Max Fav Excursion</div>
-          <div className="font-mono font-bold text-emerald-500 text-xs">
-            +{pos.max_fav ? Number(pos.max_fav).toFixed(1) : "0.0"} pts
+        <div className="text-right shrink-0">
+          <div className={`text-base font-black font-mono tracking-tight leading-tight ${displayPnl == null ? "text-muted-foreground" : isPnlPositive ? "text-emerald-500 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"}`}>
+            {displayPnl == null ? "—" : `${isPnlPositive ? "+" : ""}${fmtRs(displayPnl)}`}
           </div>
-          <div className="text-[9px] text-muted-foreground">
-            Stage: {pos.stage ? String(pos.stage).replace("STAGE1_", "") : "TREND"}
+          <div className={`text-[11px] font-bold font-mono ${(optPts ?? ptsDiff) >= 0 ? "text-emerald-600/80 dark:text-emerald-400/80" : "text-rose-600/80 dark:text-rose-400/80"}`}>
+            {optPts != null
+              ? `${optPts >= 0 ? "+" : ""}${Number(optPts).toFixed(1)} pts`
+              : `${isProfit ? "+" : ""}${ptsDiff.toFixed(1)} spot`}
           </div>
         </div>
       </div>
 
-      {/* Protection / Status Pill Footer */}
-      <div className="flex items-center justify-between pt-0.5 text-[10px]">
-        {isLockingProfit ? (
-          <span className="inline-flex items-center gap-1 text-emerald-500 font-semibold">
-            <ShieldCheck className="size-3" /> Profit Locked (+{lockedPts.toFixed(1)} pts)
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-amber-500 font-semibold">
-            <ShieldAlert className="size-3" /> Initial SL Active ({pos.sl_pts} pts)
-          </span>
-        )}
-        <span className="text-muted-foreground hover:text-foreground text-[10px] font-semibold underline underline-offset-2">
-          View on Chart &rarr;
+      {/* Row 3: Option Price Flow + Trailing SL */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-muted/40 border border-border/50 text-[11px] font-mono">
+        <div className="flex items-center gap-1 min-w-0">
+          {hasRealOpt ? (
+            <>
+              <span className="font-bold text-foreground">₹{Number(pos.option_entry_price).toFixed(1)}</span>
+              <span className="text-muted-foreground/60 text-[10px]">→</span>
+              <span className="font-bold text-foreground">₹{Number(pos.option_ltp).toFixed(1)}</span>
+            </>
+          ) : (
+            <span className="text-[10px] text-muted-foreground">
+              Spot {Number(pos.entry_price).toFixed(1)} → {Number(spot).toFixed(1)}
+            </span>
+          )}
+        </div>
+
+        <span className="text-[10px] font-mono shrink-0">
+          <span className="text-muted-foreground">SL </span>
+          <b className={isLockingProfit ? "text-emerald-500" : "text-foreground"}>
+            {Number(pos.current_sl || pos.initial_sl || 0).toFixed(1)}
+          </b>
+          {isLockingProfit && (
+            <span className="ml-1 text-emerald-500 font-semibold">(+{lockedPts.toFixed(0)} locked)</span>
+          )}
         </span>
       </div>
     </div>
@@ -529,7 +504,6 @@ export function LivePage() {
 
   // Side Panel state: open / collapsed, and active tab
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
-  const [sideTab, setSideTab] = useState<"ACTIVE" | "CLOSED" | "ENGINES" | "SUMMARY">("ACTIVE")
 
   // Scalp Widget State
   const [showScalpBar, setShowScalpBar] = useState(true)
@@ -634,8 +608,8 @@ export function LivePage() {
   // Polling feeds: All strategy and broker positions (strictly for today)
   const liveTradesPoll = usePoll<OptionTrade[]>(today ? `/api/trades?date=${today}` : "/api/trades", 2500)
 
-  const [tradeModeFilter, setTradeModeFilter] = useState<"LIVE" | "PAPER">("PAPER")
-  const modeFilterInit = useRef(false)
+  const [tradeModeFilter, setTradeModeFilter] = useState<"LIVE" | "PAPER" | "ALL">("LIVE")
+  const modeFilterInit = useRef(true)
   useEffect(() => {
     if (!modeFilterInit.current && status?.mode) {
       modeFilterInit.current = true
@@ -708,9 +682,10 @@ export function LivePage() {
 
   const liveMetrics = useMemo(() => computeMetrics(liveTrades), [liveTrades, computeMetrics])
   const paperMetrics = useMemo(() => computeMetrics(paperTrades), [paperTrades, computeMetrics])
+  const allMetrics = useMemo(() => computeMetrics(tradesList), [tradesList, computeMetrics])
 
   // Active view metrics based on selected tradeModeFilter
-  const activeMetrics = tradeModeFilter === "LIVE" ? liveMetrics : paperMetrics
+  const activeMetrics = tradeModeFilter === "LIVE" ? liveMetrics : tradeModeFilter === "PAPER" ? paperMetrics : allMetrics
   const openTrades = activeMetrics.open
   const closedTrades = activeMetrics.closed
   const summaryMetrics = activeMetrics
@@ -762,8 +737,10 @@ export function LivePage() {
   // Active Strategy Positions (filtered to match tradeModeFilter so PAPER never leaks into LIVE)
   const rawSensexStrategy = strategyTelemetry.data?.state?.sensex?.in_position ? strategyTelemetry.data.state.sensex : null
   const rawNiftyStrategy = strategyTelemetry.data?.state?.nifty?.in_position ? strategyTelemetry.data.state.nifty : null
-  const activeSensexStrategy = rawSensexStrategy && Boolean(rawSensexStrategy.active_position?.execution_live) === (tradeModeFilter === "LIVE") ? rawSensexStrategy : null
-  const activeNiftyStrategy = rawNiftyStrategy && Boolean(rawNiftyStrategy.active_position?.execution_live) === (tradeModeFilter === "LIVE") ? rawNiftyStrategy : null
+  const matchesStrategyMode = (st: any) =>
+    tradeModeFilter === "ALL" || Boolean(st?.active_position?.execution_live) === (tradeModeFilter === "LIVE")
+  const activeSensexStrategy = rawSensexStrategy && matchesStrategyMode(rawSensexStrategy) ? rawSensexStrategy : null
+  const activeNiftyStrategy = rawNiftyStrategy && matchesStrategyMode(rawNiftyStrategy) ? rawNiftyStrategy : null
   const strategyActiveCount = (activeSensexStrategy ? 1 : 0) + (activeNiftyStrategy ? 1 : 0)
   const activeStrategySyms = useMemo(() => {
     const s = new Set<string>()
@@ -1062,32 +1039,6 @@ export function LivePage() {
 
         {/* Center / Right: Scalper Toggle, Chart Switcher, Side Panel Toggle */}
         <div className="flex items-center space-x-2 shrink-0">
-          {/* Strategy Engines Side Panel Toggle */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isSidePanelOpen && sideTab === "ENGINES") {
-                setIsSidePanelOpen(false)
-              } else {
-                setIsSidePanelOpen(true)
-                setSideTab("ENGINES")
-              }
-            }}
-            className={`px-2.5 py-1 rounded-md transition-all flex items-center gap-1.5 font-bold text-xs border shadow-xs cursor-pointer ${
-              isSidePanelOpen && sideTab === "ENGINES"
-                ? "bg-emerald-500/25 border-emerald-500 text-emerald-400 ring-1 ring-emerald-500/40"
-                : "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-            }`}
-            title="Toggle engines panel"
-          >
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
-            <Terminal className="w-3.5 h-3.5" />
-            <span>Engines</span>
-          </button>
-
           {/* Scalper Toggle Button */}
           <button
             onClick={() => setShowScalpBar(!showScalpBar)}
@@ -1112,7 +1063,6 @@ export function LivePage() {
                 onClick={() => {
                   setTradeModeFilter("LIVE")
                   setIsSidePanelOpen(true)
-                  setSideTab(liveMetrics.openCount > 0 ? "ACTIVE" : "SUMMARY")
                 }}
                 className={`flex items-center space-x-1 px-2 py-1 rounded-md border text-xs font-mono font-bold shadow-xs transition-all cursor-pointer select-none ${
                   displayLivePnl > 0
@@ -1138,7 +1088,6 @@ export function LivePage() {
             onClick={() => {
               setTradeModeFilter("PAPER")
               setIsSidePanelOpen(true)
-              setSideTab(totalActiveCount > 0 ? "ACTIVE" : "SUMMARY")
             }}
             className={`flex items-center space-x-1 px-2 py-1 rounded-md border text-xs font-mono font-bold shadow-xs transition-all cursor-pointer select-none ${
               (paperMetrics.totalPnl + strategyLiveEstPnl) > 0
@@ -1970,377 +1919,190 @@ export function LivePage() {
         {/* SIDE PANEL */}
         {isSidePanelOpen && (
           <aside className="w-80 lg:w-96 flex-none bg-card border-l border-border flex flex-col shadow-xs overflow-hidden z-10 animate-fadeIn">
-            {/* Header: Clean Segmented Tabs & Collapse Button */}
-            <div className="flex-none p-2 border-b border-border bg-muted/30 flex items-center justify-between gap-1.5">
-              <div className="flex items-center bg-muted/80 p-0.5 rounded-lg border border-border flex-1">
-                <button
-                  onClick={() => setSideTab("ACTIVE")}
-                  className={`flex-1 py-1 text-[11px] font-semibold rounded transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    sideTab === "ACTIVE"
-                      ? "bg-background text-foreground shadow-xs font-bold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Radio className={`w-2.5 h-2.5 ${totalActiveCount > 0 ? "text-emerald-500 animate-pulse" : "text-muted-foreground"}`} />
-                  <span>Active</span>
-                  <span className={`px-1 py-0.2 rounded text-[9px] font-mono font-bold leading-none ${
-                    totalActiveCount > 0 ? "bg-emerald-500 text-white" : "bg-muted text-muted-foreground"
-                  }`}>
-                    {totalActiveCount}
-                  </span>
-                </button>
-                <button
-                  onClick={() => setSideTab("CLOSED")}
-                  className={`flex-1 py-1 text-[11px] font-semibold rounded transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    sideTab === "CLOSED"
-                      ? "bg-background text-foreground shadow-xs font-bold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Clock className="w-2.5 h-2.5 text-muted-foreground" />
-                  <span>Closed</span>
-                  <span className="px-1 py-0.2 rounded text-[9px] font-mono font-bold bg-muted text-muted-foreground leading-none">
-                    {closedTrades.length}
-                  </span>
-                </button>
-                <button
-                  onClick={() => setSideTab("ENGINES")}
-                  className={`flex-1 py-1 text-[11px] font-semibold rounded transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    sideTab === "ENGINES"
-                      ? "bg-background text-foreground shadow-xs font-bold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Terminal className="w-2.5 h-2.5 text-emerald-500" />
-                  <span>Engines</span>
-                </button>
-                <button
-                  onClick={() => setSideTab("SUMMARY")}
-                  className={`flex-1 py-1 text-[11px] font-semibold rounded transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    sideTab === "SUMMARY"
-                      ? "bg-background text-foreground shadow-xs font-bold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <TrendingUp className="w-2.5 h-2.5 text-primary" />
-                  <span>Summary</span>
-                </button>
+            {/* Single-row mode filter + collapse button */}
+            <div className="flex-none px-2 py-2 border-b border-border/70 bg-muted/20 flex items-center gap-1.5">
+              <div className="flex-1 grid grid-cols-3 gap-1 p-0.5 bg-muted/80 rounded-md border border-border">
+                {([
+                  { key: "PAPER", label: "Paper", dot: "bg-sky-400", count: paperMetrics.openCount + paperMetrics.closedCount + (rawSensexStrategy && !rawSensexStrategy.active_position?.execution_live ? 1 : 0) + (rawNiftyStrategy && !rawNiftyStrategy.active_position?.execution_live ? 1 : 0) },
+                  { key: "LIVE", label: "Live", dot: "bg-rose-500", count: liveMetrics.openCount + liveMetrics.closedCount },
+                  { key: "ALL", label: "All", dot: "bg-violet-500", count: allMetrics.openCount + allMetrics.closedCount },
+                ] as const).map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onClick={() => setTradeModeFilter(m.key)}
+                    className={`py-1 text-[11px] font-bold rounded flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                      tradeModeFilter === m.key
+                        ? "bg-background text-foreground shadow-2xs font-extrabold"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span className={`size-1.5 rounded-full ${m.dot}`} />
+                    <span>{m.label}</span>
+                    <span className="text-[10px] font-mono opacity-75">({m.count})</span>
+                  </button>
+                ))}
               </div>
 
               <button
                 onClick={() => setIsSidePanelOpen(false)}
-                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition-colors"
+                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition-colors shrink-0"
                 title="Collapse Side Panel"
               >
                 <PanelRightClose className="w-4 h-4" />
               </button>
             </div>
 
-            {/* MODE SWITCHER: REAL LIVE VS APEX DUO PAPER */}
-            <div className="px-3 pt-2 pb-1.5 border-b border-border/70 bg-muted/20">
-              <div className="grid grid-cols-2 gap-1.5 p-0.5 bg-muted/80 rounded-md border border-border">
-                <button
-                  type="button"
-                  onClick={() => setTradeModeFilter("LIVE")}
-                  className={`py-1 text-xs font-bold rounded flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    tradeModeFilter === "LIVE"
-                      ? "bg-background text-foreground shadow-2xs font-extrabold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <span className="size-2 rounded-full bg-rose-500" />
-                  <span>Real Live (Kotak)</span>
-                  <span className="text-[10px] font-mono opacity-80">({liveMetrics.openCount + liveMetrics.closedCount})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTradeModeFilter("PAPER")}
-                  className={`py-1 text-xs font-bold rounded flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    tradeModeFilter === "PAPER"
-                      ? "bg-background text-foreground shadow-2xs font-extrabold"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <span className="size-2 rounded-full bg-sky-400" />
-                  <span>Apex Duo (Paper)</span>
-                  <span className="text-[10px] font-mono opacity-80">({paperMetrics.openCount + strategyActiveCount + paperMetrics.closedCount})</span>
-                </button>
+            {/* Paper vs Live Summary (shown when All is selected) */}
+            {tradeModeFilter === "ALL" && (() => {
+              const paperStratOpen = [rawSensexStrategy, rawNiftyStrategy].filter((s) => s && !s.active_position?.execution_live)
+              const liveStratOpen = [rawSensexStrategy, rawNiftyStrategy].filter((s) => s && Boolean(s.active_position?.execution_live))
+              const paperStratPnl = paperStratOpen.reduce((sum, s) => sum + Number(s?.active_position?.option_pnl_rs ?? s?.active_position?.real_pnl_rs ?? 0), 0)
+              const liveStratPnl = liveStratOpen.reduce((sum, s) => sum + Number(s?.active_position?.option_pnl_rs ?? s?.active_position?.real_pnl_rs ?? 0), 0)
+              const liveOpenDedup = new Set(liveStratOpen.map((s) => String(s?.active_position?.option_symbol || "").toUpperCase()).filter(Boolean))
+              const extraLiveOpen = liveMetrics.open.filter((t) => !liveOpenDedup.has(String(t.option || t.symbol || "").toUpperCase())).length
+              const paperOpenCount = paperMetrics.openCount + paperStratOpen.length
+              const liveOpenCount = extraLiveOpen + liveStratOpen.length
+              const paperNet = paperMetrics.realizedPnl + paperMetrics.runningPnl + paperStratPnl
+              const liveNet = liveMetrics.realizedPnl + (liveStratOpen.length > 0 && extraLiveOpen === 0 ? liveStratPnl : liveMetrics.runningPnl + liveStratPnl)
+              return (
+                <div className="flex-none grid grid-cols-2 gap-1.5 px-2 py-2 border-b border-border/70 bg-muted/10 text-[11px]">
+                  <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 px-2.5 py-1.5 space-y-0.5">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                        <span className="size-1.5 rounded-full bg-sky-400" />
+                        Paper
+                      </span>
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        {paperOpenCount + paperMetrics.closedCount}T
+                      </span>
+                    </div>
+                    <div className={`text-sm font-black font-mono tracking-tight ${pnlClass(paperNet)}`}>
+                      {paperNet >= 0 ? "+" : ""}{fmtRs(paperNet)}
+                    </div>
+                    <div className="text-[9px] font-mono text-muted-foreground">
+                      {paperOpenCount} open · {paperMetrics.closedCount} closed
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-rose-500/25 bg-rose-500/5 px-2.5 py-1.5 space-y-0.5">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-rose-500">
+                        <span className="size-1.5 rounded-full bg-rose-500" />
+                        Live
+                      </span>
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        {liveOpenCount + liveMetrics.closedCount}T
+                      </span>
+                    </div>
+                    <div className={`text-sm font-black font-mono tracking-tight ${pnlClass(liveNet)}`}>
+                      {liveNet >= 0 ? "+" : ""}{fmtRs(liveNet)}
+                    </div>
+                    <div className="text-[9px] font-mono text-muted-foreground">
+                      {liveOpenCount} open · {liveMetrics.closedCount} closed
+                    </div>
+                  </div>
+                </div>
+              )
+            })()}
+
+            {/* UNIFIED TRADES (Open + Closed) */}
+            <div className="flex-1 overflow-y-auto">
+              <div className="p-2.5 space-y-3">
+                  {/* Open Positions */}
+                  {(activeSensexStrategy || activeNiftyStrategy || visibleOpenTrades.length > 0) && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                        <span className="flex items-center gap-1.5">
+                          <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          Open ({totalActiveCount})
+                        </span>
+                        <span className={`font-mono ${pnlClass(summaryMetrics.runningPnl)}`}>
+                          {summaryMetrics.runningPnl >= 0 ? "+" : ""}{fmtRs(summaryMetrics.runningPnl)}
+                        </span>
+                      </div>
+                      {activeSensexStrategy && (
+                        <ActiveStrategyPositionCard
+                          symbol="SENSEX"
+                          state={activeSensexStrategy}
+                          currentLtp={sensexLtp}
+                          onSelectSymbol={() => {
+                            setActiveChart("SENSEX")
+                            setScalpSpot("SENSEX")
+                          }}
+                          isLiveMode={Boolean(activeSensexStrategy.active_position?.execution_live)}
+                        />
+                      )}
+                      {activeNiftyStrategy && (
+                        <ActiveStrategyPositionCard
+                          symbol="NIFTY"
+                          state={activeNiftyStrategy}
+                          currentLtp={niftyLtp}
+                          onSelectSymbol={() => {
+                            setActiveChart("NIFTY")
+                            setScalpSpot("NIFTY")
+                          }}
+                          isLiveMode={Boolean(activeNiftyStrategy.active_position?.execution_live)}
+                        />
+                      )}
+                      {visibleOpenTrades.map((trade, idx) => (
+                        <ActiveTradeCard
+                          key={`active-trade-${idx}-${trade.option || trade.symbol}`}
+                          trade={trade}
+                          onUpdateTpTl={async (t: OptionTrade, tp: number, tl: number) => {
+                            await handleUpdateActiveTpTl(t, tp, tl)
+                          }}
+                          onSquareOff={(t: OptionTrade) => setExitTarget(t)}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Closed Today */}
+                  {closedTrades.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        <span>Closed Today ({closedTrades.length})</span>
+                        <span className={`font-mono ${pnlClass(summaryMetrics.realizedPnl)}`}>
+                          {summaryMetrics.realizedPnl >= 0 ? "+" : ""}{fmtRs(summaryMetrics.realizedPnl)}
+                        </span>
+                      </div>
+                      {closedTrades.map((trade, idx) => {
+                        const pnl = Number(trade.net_rs ?? trade.pnl_rs ?? 0) || 0
+                        const pts = Number(trade.nifty_points ?? trade.pnl_points ?? 0) || 0
+                        const isProfitable = pnl >= 0
+                        const buyPx = Number(trade.buy_price || 0)
+                        const sellPx = Number(trade.sell_price || 0)
+                        const isCall = trade.side === "CALL" || trade.side === "BUY" || trade.side === "CE"
+                        const stageRaw = String((trade as any).stage || (trade as any).setup || trade.trigger_label || trade.mode || "").toUpperCase()
+                        const stratRaw = String(trade.strategy || "").toUpperCase()
+                        const isVixTrap = stageRaw.includes("TRAP") || stratRaw.includes("TRAP")
+                        const isReentry = stageRaw.includes("REENTRY") || stratRaw.includes("REENTRY")
+                        const setupLabel = isVixTrap ? "VIX Trap" : isReentry ? "Re-Entry Runner" : "Trend Runner"
+
+                        return (
+                          <ClosedTradeCard key={idx} trade={trade} onSelect={() => handleSelectTrade(trade)}
+                            setupLabel={setupLabel} isCall={isCall} isVixTrap={isVixTrap}
+                            amount={(isProfitable ? "+" : "") + fmtRs(pnl)} isProfitable={isProfitable}
+                            pts={pts} buyPx={buyPx} sellPx={sellPx}
+                          />
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {/* Empty state when nothing open or closed */}
+                  {!activeSensexStrategy && !activeNiftyStrategy && visibleOpenTrades.length === 0 && closedTrades.length === 0 && (
+                    <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground px-4">
+                      <ShieldCheck className="w-9 h-9 mb-2 text-muted-foreground/50" />
+                      <div className="text-xs font-semibold text-foreground">No {tradeModeFilter === "ALL" ? "" : tradeModeFilter + " "}Trades Today</div>
+                      <div className="text-[11px] mt-1 text-muted-foreground">Open and closed trades will appear here live</div>
+                    </div>
+                  )}
               </div>
             </div>
 
-            {/* TAB CONTENTS */}
-            <div className="flex-1 overflow-y-auto">
-              {/* TAB 1: ACTIVE */}
-              {sideTab === "ACTIVE" && (
-                <div className="p-3 space-y-2.5">
-                  {/* Automated Strategy Active Positions (Apex Duo Trend Runner) */}
-                  {activeSensexStrategy && (
-                    <ActiveStrategyPositionCard
-                      symbol="SENSEX"
-                      state={activeSensexStrategy}
-                      currentLtp={sensexLtp}
-                      onSelectSymbol={() => {
-                        setActiveChart("SENSEX")
-                        setScalpSpot("SENSEX")
-                      }}
-                      isLiveMode={Boolean(activeSensexStrategy.active_position?.execution_live)}
-                    />
-                  )}
-                  {activeNiftyStrategy && (
-                    <ActiveStrategyPositionCard
-                      symbol="NIFTY"
-                      state={activeNiftyStrategy}
-                      currentLtp={niftyLtp}
-                      onSelectSymbol={() => {
-                        setActiveChart("NIFTY")
-                        setScalpSpot("NIFTY")
-                      }}
-                      isLiveMode={Boolean(activeNiftyStrategy.active_position?.execution_live)}
-                    />
-                  )}
-
-                  {/* Manual / Scalp Open Positions (deduplicated against active strategy cards) */}
-                  {visibleOpenTrades.map((trade, idx) => (
-                    <ActiveTradeCard
-                      key={`active-trade-${idx}-${trade.option || trade.symbol}`}
-                      trade={trade}
-                      onUpdateTpTl={async (t: OptionTrade, tp: number, tl: number) => {
-                        await handleUpdateActiveTpTl(t, tp, tl)
-                      }}
-                      onSquareOff={(t: OptionTrade) => setExitTarget(t)}
-                    />
-                  ))}
-
-                  {/* Empty state when neither strategy nor manual trades are open */}
-                  {!activeSensexStrategy && !activeNiftyStrategy && visibleOpenTrades.length === 0 && (
-                    <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground px-4">
-                      <ShieldCheck className="w-9 h-9 mb-2 text-muted-foreground/50" />
-                      <div className="text-xs font-semibold text-foreground">No Active Positions</div>
-                      <div className="text-[11px] mt-1 text-muted-foreground">Automated strategy and manual positions will appear here live</div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 2: CLOSED TRADES */}
-              {sideTab === "CLOSED" && (
-                <div className="p-3 space-y-2">
-                  {closedTrades.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground px-4">
-                      <Clock className="w-9 h-9 mb-2 text-muted-foreground/50" />
-                      <div className="text-xs font-semibold text-foreground">No Closed Trades Yet</div>
-                      <div className="text-[11px] mt-1 text-muted-foreground">Trades will appear here as they are squared off or hit targets</div>
-                    </div>
-                  ) : (
-                    closedTrades.map((trade, idx) => {
-                      const pnl = Number(trade.net_rs ?? trade.pnl_rs ?? 0) || 0
-                      const pts = Number(trade.nifty_points ?? trade.pnl_points ?? 0) || 0
-                      const isProfitable = pnl >= 0
-                      const buyPx = Number(trade.buy_price || 0)
-                      const sellPx = Number(trade.sell_price || 0)
-                      const isCall = trade.side === "CALL" || trade.side === "BUY" || trade.side === "CE"
-                      const stageRaw = String((trade as any).stage || (trade as any).setup || trade.trigger_label || trade.mode || "").toUpperCase()
-                      const stratRaw = String(trade.strategy || "").toUpperCase()
-                      const isVixTrap = stageRaw.includes("TRAP") || stratRaw.includes("TRAP")
-                      const isReentry = stageRaw.includes("REENTRY") || stratRaw.includes("REENTRY")
-                      const setupLabel = isVixTrap ? "VIX Trap" : isReentry ? "Re-Entry Runner" : "Trend Runner"
-
-                      return (
-                        <ClosedTradeCard key={idx} trade={trade} onSelect={() => handleSelectTrade(trade)}
-                          setupLabel={setupLabel} isCall={isCall} isVixTrap={isVixTrap}
-                          amount={(isProfitable ? "+" : "") + fmtRs(pnl)} isProfitable={isProfitable}
-                          pts={pts} buyPx={buyPx} sellPx={sellPx}
-                        />
-                      )
-                    })
-                  )}
-                </div>
-              )}
-
-              {/* TAB: ENGINES TELEMETRY & BAR AUDIT */}
-              {sideTab === "ENGINES" && (
-                <div className="p-3 space-y-3">
-                  {/* Status Banner */}
-                  <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="relative flex h-2 w-2">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                      </span>
-                      <span className="font-bold text-xs text-foreground">Apex Engines Active</span>
-                    </div>
-                    <span className="text-[10px] font-mono text-muted-foreground">{strategyTelemetry.data?.now}</span>
-                  </div>
-
-                  {/* NIFTY Mini Card */}
-                  <div className="p-2.5 rounded-lg border bg-muted/30 space-y-1.5 text-xs font-mono">
-                    <div className="flex items-center justify-between font-sans">
-                      <span className="font-bold text-sky-400">NSE NIFTY</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-400 border border-sky-500/30">
-                        {strategyTelemetry.data?.state?.nifty?.status || "MONITORING"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Spot LTP:</span>
-                      <span className="text-foreground font-bold">{strategyTelemetry.data?.state?.nifty?.spot ? strategyTelemetry.data.state.nifty.spot.toLocaleString("en-IN") : "--"}</span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>15m OR:</span>
-                      <span className="text-foreground">{strategyTelemetry.data?.state?.nifty?.or_low || "--"} – {strategyTelemetry.data?.state?.nifty?.or_high || "--"}</span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>OR Width:</span>
-                      <span className="text-sky-400">{strategyTelemetry.data?.state?.nifty?.or_range ? `${strategyTelemetry.data.state.nifty.or_range} pt` : "--"}</span>
-                    </div>
-                  </div>
-
-                  {/* SENSEX Mini Card */}
-                  <div className="p-2.5 rounded-lg border bg-muted/30 space-y-1.5 text-xs font-mono">
-                    <div className="flex items-center justify-between font-sans">
-                      <span className="font-bold text-purple-400">BSE SENSEX</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/30">
-                        {strategyTelemetry.data?.state?.sensex?.status || "MONITORING"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Spot LTP:</span>
-                      <span className="text-foreground font-bold">{strategyTelemetry.data?.state?.sensex?.spot ? strategyTelemetry.data.state.sensex.spot.toLocaleString("en-IN") : "--"}</span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>15m OR:</span>
-                      <span className="text-foreground">{strategyTelemetry.data?.state?.sensex?.or_low || "--"} – {strategyTelemetry.data?.state?.sensex?.or_high || "--"}</span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>OR Width:</span>
-                      <span className="text-sky-400">{strategyTelemetry.data?.state?.sensex?.or_range ? `${strategyTelemetry.data.state.sensex.or_range} pt` : "--"}</span>
-                    </div>
-                  </div>
-
-                  {/* VIX Bias */}
-                  <div className="p-2 rounded-lg border bg-muted/20 flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">India VIX Bias:</span>
-                    <span className={`font-mono font-bold ${Number(strategyTelemetry.data?.state?.nifty?.vix_chg ?? 0) <= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                      {strategyTelemetry.data?.state?.nifty?.vix_chg ? `${strategyTelemetry.data.state.nifty.vix_chg > 0 ? "+" : ""}${strategyTelemetry.data.state.nifty.vix_chg}%` : "0.0%"}
-                    </span>
-                  </div>
-
-                  {/* 50% Midpoint Mini Card */}
-                  <div className="p-2.5 rounded-lg border bg-muted/30 space-y-1.5 text-xs font-mono">
-                    <div className="flex items-center justify-between font-sans">
-                      <span className="font-bold text-amber-400">50% MIDPOINT (NIFTY)</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                        {(strategyTelemetry.data?.state as any)?.midpoint?.status || "WAITING"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Bar / Trades:</span>
-                      <span className="text-foreground">
-                        {(strategyTelemetry.data?.state as any)?.midpoint?.bar_time || "--:--"} · {(strategyTelemetry.data?.state as any)?.midpoint?.trades_today ?? 0}T
-                      </span>
-                    </div>
-                    {(strategyTelemetry.data?.state as any)?.midpoint?.active_position && (
-                      <div className="flex justify-between text-emerald-400">
-                        <span>Active:</span>
-                        <span className="font-bold">
-                          {(strategyTelemetry.data?.state as any).midpoint.active_position.option_symbol}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {(strategyTelemetry.data?.state as any)?.midpoint_sensex && (
-                    <div className="p-2.5 rounded-lg border bg-muted/30 space-y-1.5 text-xs font-mono">
-                      <div className="flex items-center justify-between font-sans">
-                        <span className="font-bold text-amber-400">50% MIDPOINT (SENSEX)</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                          {(strategyTelemetry.data?.state as any)?.midpoint_sensex?.status || "WAITING"}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>Bar / Trades:</span>
-                        <span className="text-foreground">
-                          {(strategyTelemetry.data?.state as any)?.midpoint_sensex?.bar_time || "--:--"} · {(strategyTelemetry.data?.state as any)?.midpoint_sensex?.trades_today ?? 0}T
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                </div>
-              )}
-
-              {/* TAB 3: POSITION & SESSION SUMMARY */}
-              {sideTab === "SUMMARY" && (
-                <div className="p-3.5 space-y-3 animate-fadeIn">
-                  {/* Session Net P&L Card */}
-                  <div className={`p-4 rounded-xl border text-center shadow-xs transition-all ${
-                    summaryMetrics.totalPnl >= 0
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
-                      : "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400"
-                  }`}>
-                    <div className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground flex items-center justify-center gap-1.5">
-                      <span className={`size-2 rounded-full ${tradeModeFilter === "LIVE" ? "bg-rose-500" : "bg-sky-400"}`} />
-                      <span>{tradeModeFilter === "LIVE" ? "Kotak Neo Real Live P&L (Net)" : "Apex Duo Paper P&L (Net)"}</span>
-                    </div>
-                    <div className="text-2xl font-black font-mono tracking-tight mt-1">
-                      {summaryMetrics.totalPnl >= 0 ? "+" : ""}{fmtRs(summaryMetrics.totalPnl)}
-                    </div>
-                    {tradeModeFilter === "PAPER" && summaryMetrics.points !== 0 && (
-                      <div className="text-xs font-mono font-bold text-sky-400 mt-0.5">
-                        {summaryMetrics.points > 0 ? "+" : ""}{summaryMetrics.points.toFixed(1)} Index Points Captured
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Realized & Unrealized Breakdown */}
-                  <div className="grid grid-cols-2 gap-2 text-center text-xs">
-                    <div className="bg-muted/30 p-2.5 rounded-lg border border-border shadow-2xs">
-                      <div className="text-[10px] uppercase text-muted-foreground font-semibold">Unrealized MTM</div>
-                      <div className={`font-mono font-bold text-sm mt-0.5 ${pnlClass(summaryMetrics.runningPnl)}`}>
-                        {summaryMetrics.runningPnl >= 0 ? "+" : ""}{fmtRs(summaryMetrics.runningPnl)}
-                      </div>
-                      <div className="text-[9px] text-muted-foreground font-mono mt-0.5">{openTrades.length} open pos</div>
-                    </div>
-                    <div className="bg-muted/30 p-2.5 rounded-lg border border-border shadow-2xs">
-                      <div className="text-[10px] uppercase text-muted-foreground font-semibold">Realized P&L</div>
-                      <div className={`font-mono font-bold text-sm mt-0.5 ${pnlClass(summaryMetrics.realizedPnl)}`}>
-                        {summaryMetrics.realizedPnl >= 0 ? "+" : ""}{fmtRs(summaryMetrics.realizedPnl)}
-                      </div>
-                      <div className="text-[9px] text-muted-foreground font-mono mt-0.5">{closedTrades.length} closed</div>
-                    </div>
-                  </div>
-
-                  {/* Capital & Win Rate Stats */}
-                  <div className="space-y-1.5 bg-muted/20 p-3 rounded-lg border border-border text-xs">
-                    <div className="flex items-center justify-between py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Win Rate</span>
-                      <span className="font-mono font-bold text-foreground">
-                        {summaryMetrics.winRate.toFixed(0)}%
-                        <span className="text-[10px] font-normal text-muted-foreground ml-1">
-                          ({summaryMetrics.winners}W / {summaryMetrics.losers}L)
-                        </span>
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Invested Capital</span>
-                      <span className="font-mono font-bold text-foreground">{fmtRs(summaryMetrics.investedCapital)}</span>
-                    </div>
-                    <div className="flex items-center justify-between py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Total Executed Trades</span>
-                      <span className="font-mono font-bold text-foreground">{summaryMetrics.openCount + summaryMetrics.closedCount}</span>
-                    </div>
-                    <div className="flex items-center justify-between py-1">
-                      <span className="text-muted-foreground">Guardian Loss Buffer</span>
-                      <span className="font-mono font-bold text-emerald-500">
-                        ₹{Math.max(0, status?.risk_guardian?.remaining_buffer || 0).toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Side Panel Footer (Only when active trades exist) */}
-            {sideTab === "ACTIVE" && openTrades.length > 0 && (
+            {visibleOpenTrades.length > 0 && (
               <div className="p-2.5 border-t border-border bg-muted/20 flex-none">
                 <Button
                   variant="destructive"
@@ -2349,7 +2111,7 @@ export function LivePage() {
                   onClick={() => setExitAllConfirmOpen(true)}
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Square Off All ({openTrades.length})</span>
+                  <span>Square Off All ({visibleOpenTrades.length})</span>
                 </Button>
               </div>
             )}

@@ -323,7 +323,6 @@ class TrendRunnerPaperEngine:
         self.record_ledger = False
         self.last_completed_5m_time: Optional[str] = None
         self.last_completed_5m_close: Optional[float] = None
-        self.last_completed_5m_ema20: Optional[float] = None
         self.last_1m_close: Optional[float] = None
         self.last_1m_ema200: Optional[float] = None
         self.bar_1m_ema_map: Dict[str, Tuple[float, float]] = {}
@@ -405,10 +404,9 @@ class TrendRunnerPaperEngine:
         if "williams_fallback" not in kwargs and "williams_fractal" in cfg_setups:
             self.williams_fallback = bool(cfg_setups["williams_fractal"])
 
-        # Trailing mode: "ema20_5m" (Model D locked) or "spot_ratchet"
-        default_trailing = cfg_setups.get("sensex_trailing_mode" if self.symbol == "SENSEX" else "nifty_trailing_mode",
-                                          cfg_setups.get("trailing_mode", "ema20_5m"))
-        self.trailing_mode: str = str(kwargs.get("trailing_mode", default_trailing)).lower()
+        # Trailing mode: always 1m 200-EMA + buffer (ratchet and 5m EMA20 removed)
+        default_trailing = "ema200_1m"
+        self.trailing_mode: str = "ema200_1m"
         self.current_5m_bar: Optional[Dict[str, Any]] = None
         self.ema20_5m: Optional[float] = None
         self.ema200_1m: Optional[float] = None
@@ -588,45 +586,55 @@ class TrendRunnerPaperEngine:
             exit_px = c
             exit_reason = "EOD"
 
-            if self.trailing_mode in ("ema20_5m", "ema200_1m"):
-                # MODEL D: Single Source of Truth (apex_duo_rules) — 1m 200-EMA + 10p/30p buffer
-                init_sl = pos.get("initial_sl")
-                if init_sl is not None and check_initial_sl(sig, h, l, float(init_sl)):
-                    exit_px = float(init_sl)
-                    exit_reason = "STOP_LOSS"
-                    closed = True
+            # Always use 1m 200-EMA + static noise buffer (10p NIFTY / 30p SENSEX). Ratchet logic removed.
+            init_sl = pos.get("initial_sl")
+            if init_sl is not None and check_initial_sl(sig, h, l, float(init_sl)):
+                exit_px = float(init_sl)
+                exit_reason = "STOP_LOSS"
+                closed = True
 
-                ema_armed = is_ema20_armed(self.symbol, pos["max_fav"])
+            ema_armed = is_ema20_armed(self.symbol, pos["max_fav"])
 
-                if not closed:
-                    if self.ema200_1m is not None:
-                        pos["current_sl"] = round(self.ema200_1m, 2)
-                        curr_sl = pos["current_sl"]
-                        crossed = check_ema20_cross(self.symbol, sig, float(c), float(self.ema200_1m))
-                        if ema_armed and crossed:
-                            can_exit = True
-                            if self.exit_gate_fn is not None:
-                                try:
-                                    can_exit = bool(self.exit_gate_fn(self.symbol, sig, t_str, float(c), float(self.ema200_1m)))
-                                except Exception as exc:
-                                    logger.warning(f"Error in exit_gate_fn: {exc}")
-                                    can_exit = True
-                            if can_exit:
-                                pos.pop("pending_5m_cross", None)
-                                exit_px = c
-                                exit_reason = "EMA20_CROSS"
-                                closed = True
-                            else:
-                                pos["pending_5m_cross"] = (t_str, float(c), float(self.ema200_1m))
-                                logger.info(f"[{self.symbol}] 1m 200-EMA cross detected @ {c:.2f} but partner index has NOT crossed yet. Holding trade under Dual-Cross Confluence.")
-                        else:
+            if not closed:
+                if self.ema200_1m is not None:
+                    pos["current_sl"] = round(self.ema200_1m, 2)
+                    curr_sl = pos["current_sl"]
+                    crossed = check_ema20_cross(self.symbol, sig, float(c), float(self.ema200_1m))
+                    if ema_armed and crossed:
+                        can_exit = True
+                        if self.exit_gate_fn is not None:
+                            try:
+                                can_exit = bool(self.exit_gate_fn(self.symbol, sig, t_str, float(c), float(self.ema200_1m)))
+                            except Exception as exc:
+                                logger.warning(f"Error in exit_gate_fn: {exc}")
+                                can_exit = True
+                        if can_exit:
                             pos.pop("pending_5m_cross", None)
+                            exit_px = c
+                            exit_reason = "EMA20_CROSS"
+                            closed = True
+                        else:
+                            pos["pending_5m_cross"] = (t_str, float(c), float(self.ema200_1m))
+                            logger.info(f"[{self.symbol}] 1m 200-EMA cross detected @ {c:.2f} but partner index has NOT crossed yet. Holding trade under Dual-Cross Confluence.")
+                    else:
+                        pos.pop("pending_5m_cross", None)
 
-                # Market Close / Time Exit at 15:15 IST
-                if not closed and t_str >= "15:15":
-                    exit_px = c
-                    exit_reason = "EOD_RUNNER_1515"
+            # Hit Max Target (if configured, e.g. Expiry sidecar)
+            if not closed and self.target_pts is not None:
+                if sig == "LONG" and h >= entry_px + self.target_pts:
+                    exit_px = entry_px + self.target_pts
+                    exit_reason = "TARGET_REACHED"
                     closed = True
+                elif sig == "SHORT" and l <= entry_px - self.target_pts:
+                    exit_px = entry_px - self.target_pts
+                    exit_reason = "TARGET_REACHED"
+                    closed = True
+
+            # Market Close / Time Exit at 15:15 IST
+            if not closed and t_str >= "15:15":
+                exit_px = c
+                exit_reason = "EOD_RUNNER_1515"
+                closed = True
 
             # Optional Winning-Retrace + Day H/L Break Add-On (Lot #2, disabled by default)
             if self.retrace_addon and (not closed):
@@ -699,34 +707,6 @@ class TrendRunnerPaperEngine:
                                 pos["addon_retraced"] = True
                                 prev_ext = pos.get("addon_swing_ext")
                                 pos["addon_swing_ext"] = h if prev_ext is None else max(float(prev_ext), h)
-
-            else:
-                # 1. Hit Stop Loss / Ratchet Lock
-                if sig == "LONG" and l <= curr_sl:
-                    exit_px = curr_sl
-                    exit_reason = "RATCHET_LOCK" if curr_sl > entry_px else "STOP_LOSS"
-                    closed = True
-                elif sig == "SHORT" and h >= curr_sl:
-                    exit_px = curr_sl
-                    exit_reason = "RATCHET_LOCK" if curr_sl < entry_px else "STOP_LOSS"
-                    closed = True
-
-                # 2. Hit Max Target (if configured)
-                if not closed and self.target_pts is not None:
-                    if sig == "LONG" and h >= entry_px + self.target_pts:
-                        exit_px = entry_px + self.target_pts
-                        exit_reason = "TARGET_REACHED"
-                        closed = True
-                    elif sig == "SHORT" and l <= entry_px - self.target_pts:
-                        exit_px = entry_px - self.target_pts
-                        exit_reason = "TARGET_REACHED"
-                        closed = True
-
-                # 3. Market Close / Time Exit at 15:15 IST
-                if not closed and t_str >= "15:15":
-                    exit_px = c
-                    exit_reason = "EOD_RUNNER_1515"
-                    closed = True
 
             if (not closed) and self.dual_exit_fn is not None:
                 try:

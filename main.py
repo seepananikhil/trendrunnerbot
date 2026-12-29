@@ -142,7 +142,7 @@ def load_portfolio_config() -> dict:
         "require_dual_activation": True,
         "require_dual_ema20_cross": True,
         "dual_activation_window_mins": 60,
-        "trailing_mode": "ema20_5m",
+        "trailing_mode": "ema200_1m",
         "setups": {"trend_runner": True, "midpoint": True, "midpoint_sensex": True},
     }
 
@@ -282,7 +282,7 @@ def get_pending_dual_entry(sym: str, t_str: str) -> Optional[str]:
         return None
 
 
-def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_5m: float, ema20_5m: float) -> bool:
+def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_1m: float, ema200_1m: float) -> bool:
     """Require sister index to also arm and cross 1m 200-EMA before confirming exit when Dual Activation is enabled."""
     try:
         port_cfg = load_portfolio_config()
@@ -308,9 +308,6 @@ def check_dual_ema_cross_exit(sym: str, sig: str, t_str: str, c_5m: float, ema20
         if other_c is None or other_ema is None:
             other_c = getattr(other_engine, "last_1m_close", None)
             other_ema = getattr(other_engine, "last_1m_ema200", None)
-        if other_c is None or other_ema is None:
-            other_c = getattr(other_engine, "last_completed_5m_close", None)
-            other_ema = getattr(other_engine, "last_completed_5m_ema20", None)
         if other_c is None or other_ema is None:
             return True
 
@@ -731,7 +728,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
 
                 engine = TrendRunnerPaperEngine(
                     symbol=sym_upper,
-                    trailing_mode=str(port_cfg.get(trailing_key, port_cfg.get("trailing_mode", "ema20_5m"))).lower(),
+                    trailing_mode="ema200_1m",
                     sl_points=float(inst_cfg.get("initial_sl_pts", 220.0 if sym_upper == "SENSEX" else 55.0)),
                     sl_mode="fixed",
                     lots=lots_cfg,
@@ -777,6 +774,10 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                 LIVE_ENGINES[eng_key] = engine
             else:
                 engine.enable_trend_runner = enable_trend
+                new_tmode = "ema200_1m"
+                if new_tmode and getattr(engine, "trailing_mode", None) != new_tmode:
+                    logger.info(f"[{log_tag}] Hot-reloaded trailing_mode: {getattr(engine, 'trailing_mode', None)} -> {new_tmode}")
+                    engine.trailing_mode = new_tmode
 
             live_now = (engine.active_position.get("execution_live", engine.live_trading)
                         if engine.active_position is not None else strategy_is_live(sid))
@@ -840,7 +841,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
             latest_bar = df1.iloc[-1]
             t1m = str(latest_bar.get("time_str", "--:--"))
             spot_px = float(latest_bar.get("close") or 0.0)
-            ema20_val = float(getattr(engine, "ema20_5m", None) or 0.0)
+            ema200_val = float(getattr(engine, "last_1m_ema200", None) or 0.0)
             pos_snap = copy.deepcopy(engine.active_position) if engine.active_position else None
             if pos_snap:
                 strike = int(pos_snap.get("strike") or 0)
@@ -869,7 +870,8 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                 "or_high": round(float(or_high or 0.0), 2),
                 "or_low": round(float(or_low or 0.0), 2),
                 "or_range": round(float(or_high or 0.0) - float(or_low or 0.0), 2),
-                "ema20": round(ema20_val, 2),
+                "ema200": round(ema200_val, 2),
+                "ema20": round(ema200_val, 2),
                 "vix_chg": round(float(vix_curr or 0.0), 2),
                 "bar_time": t1m,
                 "trades_today": engine.trades_today,
@@ -880,7 +882,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                 last_logged_bar = t1m
                 state_txt = "IN_POSITION" if engine.active_position else ("SCANNING" if t1m >= "09:30" else "BUILDING_OR")
                 logger.info(
-                    f"[{sym_upper}] [{t1m}] Spot {spot_px:.2f} | OR [{or_low:.2f}-{or_high:.2f}] | 5m EMA20 {ema20_val:.2f} | VIX {vix_curr:+.2f}% | {state_txt}"
+                    f"[{sym_upper}] [{t1m}] Spot {spot_px:.2f} | OR [{or_low:.2f}-{or_high:.2f}] | 1m EMA200 {ema200_val:.2f} | VIX {vix_curr:+.2f}% | {state_txt}"
                 )
         except Exception as exc:
             logger.exception(f"Error in {sym_upper} strategy loop: {exc}")

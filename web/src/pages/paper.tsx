@@ -1,4 +1,5 @@
 import { ClosedTradeCard } from "@/components/closed-trade-card"
+import { formatOptionParts } from "@/lib/format-option"
 import { useEffect, useState } from "react"
 import { Maximize2, Minimize2, CalendarDays, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react"
 import { useStatus } from "@/lib/status"
@@ -54,7 +55,7 @@ export function PaperPage() {
   const [symbol,setSymbol] = useState("ALL")
   const [month,setMonth] = useState(() => tradingDay.slice(0,7))
   const [monthly,setMonthly] = useState(false)
-  const [mode,setMode] = useState("COMBINED")
+  const [mode,setMode] = useState("LIVE")
   const [picked,setDate] = useState<string | undefined>()
   const [expanded,setExpanded] = useState(false)
   const [trades,setTrades] = useState<Trade[]>([])
@@ -207,8 +208,8 @@ export function PaperPage() {
           <option value="ALL">All history</option>
           {[...new Set([month,...days.map(d=>d.date.slice(0,7))])].sort().reverse().map(key=><option key={key}>{key}</option>)}
         </select>
-        {(strategy!=="ALL" || symbol!=="ALL" || monthly || mode!=="COMBINED") &&
-          <button className={control} onClick={()=>{setStrategy("ALL");setSymbol("ALL");setMonthly(false);setMode("COMBINED");jump(today)}}>Reset</button>}
+        {(strategy!=="ALL" || symbol!=="ALL" || monthly || mode!=="LIVE") &&
+          <button className={control} onClick={()=>{setStrategy("ALL");setSymbol("ALL");setMonthly(false);setMode("LIVE");jump(today)}}>Reset</button>}
         <button className={control} aria-label="Refresh" onClick={()=>setRefresh(r=>r+1)}><RefreshCw size={15}/></button>
       </div>
     </header>
@@ -278,42 +279,53 @@ export function PaperPage() {
             const isLong = p.side === "LONG" || p.side === "CALL"
             const isProfitLocked = p.current_sl > 0 && p.entry_price > 0 && (isLong ? p.current_sl > p.entry_price : p.current_sl < p.entry_price)
             const lockedPts = isProfitLocked ? Math.abs(p.current_sl - p.entry_price) : 0
+            const opt = formatOptionParts(p.option_symbol)
             return (
-              <div key={p.key} className="rounded-lg border border-border/70 bg-muted/20 p-2.5 text-xs space-y-1.5">
+              <div key={p.key} className="p-3 rounded-xl border border-border/70 bg-card space-y-2 shadow-2xs">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={"inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase "+(p.mode==="LIVE" ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" : "bg-sky-500/15 text-sky-400 border border-sky-500/30")}>
-                        <span className={"size-1.5 rounded-full "+(p.mode==="LIVE" ? "bg-emerald-500" : "bg-sky-400")} />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-sm text-foreground tracking-tight leading-tight" title={p.option_symbol}>
+                        {opt.name}
+                      </span>
+                      {opt.expiry && (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-muted text-muted-foreground border border-border/60 shrink-0">
+                          {opt.expiry}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+                      <span className={"inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0 "+(p.mode==="LIVE" ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" : "bg-sky-500/15 text-sky-400 border border-sky-500/30")}>
+                        <span className={"size-1 rounded-full "+(p.mode==="LIVE" ? "bg-emerald-500" : "bg-sky-400")} />
                         {p.mode}
                       </span>
-                      <span className={"rounded px-1.5 py-0.5 text-[9px] font-bold uppercase "+(isLong ? "bg-emerald-500/15 text-emerald-500" : "bg-rose-500/15 text-rose-500")}>
+                      <span className={"rounded px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0 "+(isLong ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/25" : "bg-rose-500/15 text-rose-500 border border-rose-500/25")}>
                         {p.side}
                       </span>
-                      <span className="truncate font-semibold text-foreground">{p.option_symbol}</span>
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      {p.symbol} {p.strategy_label} · Entry {p.entry_time}
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-muted text-foreground/80 border border-border/60 shrink-0">
+                        {p.strategy_label}
+                      </span>
+                      <span className="text-muted-foreground font-mono">{p.entry_time}</span>
                     </div>
                   </div>
                   <div className="shrink-0 text-right font-mono">
-                    <div className={"text-sm font-bold "+tone(p.option_pnl_rs ?? 0)}>
+                    <div className={"text-base font-black tracking-tight leading-tight "+tone(p.option_pnl_rs ?? 0)}>
                       {p.option_pnl_rs != null ? money(p.option_pnl_rs) : "—"}
                     </div>
-                    <div className={"text-[10px] "+tone(p.option_pnl_pts ?? 0)}>
-                      {p.option_pnl_pts != null ? (p.option_pnl_pts >= 0 ? "+" : "")+p.option_pnl_pts.toFixed(1)+" opt pt" : "—"}
+                    <div className={"text-[11px] font-bold "+tone(p.option_pnl_pts ?? 0)}>
+                      {p.option_pnl_pts != null ? (p.option_pnl_pts >= 0 ? "+" : "")+p.option_pnl_pts.toFixed(1)+" pts" : "—"}
                     </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border/40 pt-1.5 font-mono text-[10px] text-muted-foreground">
-                  <span>
-                    Opt: <b className="text-foreground">{p.option_entry_price > 0 ? p.option_entry_price.toFixed(1) : "—"}</b>
-                    {" → "}
-                    <b className="text-foreground">{p.option_ltp != null ? p.option_ltp.toFixed(1) : "—"}</b>
+                <div className="flex flex-wrap items-center justify-between gap-1 px-2 py-1.5 rounded-lg bg-muted/40 border border-border/50 font-mono text-[11px]">
+                  <span className="font-bold text-foreground">
+                    {p.option_entry_price > 0 ? "₹"+p.option_entry_price.toFixed(1) : "—"}
+                    <span className="mx-1 text-muted-foreground/60 text-[10px]">→</span>
+                    {p.option_ltp != null ? "₹"+p.option_ltp.toFixed(1) : "—"}
                   </span>
-                  <span>
-                    Spot SL: <b className={isProfitLocked ? "text-emerald-500" : "text-foreground"}>{p.current_sl > 0 ? p.current_sl.toFixed(1) : "—"}</b>
-                    {isProfitLocked && <span className="ml-1 text-emerald-500">(+{lockedPts.toFixed(0)} locked)</span>}
+                  <span className="text-[10px] text-muted-foreground">
+                    SL <b className={isProfitLocked ? "text-emerald-500" : "text-foreground"}>{p.current_sl > 0 ? p.current_sl.toFixed(1) : "—"}</b>
+                    {isProfitLocked && <span className="ml-1 text-emerald-500 font-semibold">(+{lockedPts.toFixed(0)} locked)</span>}
                   </span>
                 </div>
               </div>
@@ -350,7 +362,7 @@ export function PaperPage() {
       </div>
       {/* MODE TABS INSIDE CALENDAR */}
       <div className="grid grid-cols-3 gap-1 rounded-md border bg-muted/80 p-0.5 text-xs font-semibold mx-2">
-        {["Combined","Paper","Live"].map(k=><button key={k} aria-pressed={mode===k.toUpperCase()}
+        {["Paper","Live","Combined"].map(k=><button key={k} aria-pressed={mode===k.toUpperCase()}
           className="flex items-center justify-center gap-1 rounded px-2 py-2 aria-pressed:bg-background aria-pressed:shadow-sm"
           onClick={()=>{setMode(k.toUpperCase()); setDate(undefined)}}>
           <span className={"size-2 rounded-full "+(k==="Combined"?"bg-violet-500":k==="Paper"?"bg-sky-400":"bg-rose-500")}/>
