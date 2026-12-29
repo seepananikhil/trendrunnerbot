@@ -46,7 +46,7 @@ export function ClosedTradeCard({
       onClick={onSelect}
       className={cn(
         onSelect && "cursor-pointer",
-        "p-3.5 rounded-xl bg-card hover:bg-muted/35 transition-colors shadow-2xs space-y-2.5"
+        "p-3.5 rounded-xl border border-border/70 bg-card hover:bg-muted/25 hover:border-border transition-all shadow-2xs space-y-2.5"
       )}
     >
       {/* Row 1: Instrument + Expiry | P&L + Points */}
