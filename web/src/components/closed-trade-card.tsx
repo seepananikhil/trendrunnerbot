@@ -15,6 +15,9 @@ type Props = {
     option_entry_price?: number | null
     option_exit_price?: number | null
     option_pnl_points?: number | null
+    spot_at_entry?: number | null
+    nifty_in?: number | null
+    nifty_out?: number | null
     max_fav?: number | null
     mfe_rs?: number | null
   }
@@ -131,41 +134,48 @@ export function ClosedTradeCard({
         </div>
       </div>
 
-      {/* Divider + Row 3: Time | Option Price | Spot Price (only when distinct from option price) */}
+      {/* Divider + Row 3: Time | Option Price, then Spot right below Time */}
       {(() => {
-        const hasDistinctSpot = buyPx > 0 && ledger && Math.abs(buyPx - optIn) > 1
+        const spotIn = ledger ? buyPx : Number(trade.spot_at_entry || trade.nifty_in || 0)
+        const spotOut = ledger ? sellPx : Number(trade.nifty_out || 0)
+        const hasSpot = spotIn > 1000
         return (
-          <div className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap pt-2 border-t border-border/50 font-mono text-[10.5px]">
-            <span
-              className="inline-flex items-center gap-1 text-muted-foreground whitespace-nowrap"
-              title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
-            >
-              <Clock className="size-3 opacity-60 shrink-0" />
-              <span className="text-foreground/90 font-medium">{trade.entry ? String(trade.entry).slice(0, 5) : "—"}</span>
-              <span className="opacity-45">→</span>
-              <span className="text-foreground/90 font-medium">{trade.exit ? String(trade.exit).slice(0, 5) : "Open"}</span>
-            </span>
+          <div className="pt-2 border-t border-border/50 font-mono text-[10.5px] space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className="inline-flex items-center gap-1 text-muted-foreground whitespace-nowrap"
+                title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
+              >
+                <Clock className="size-3 opacity-60 shrink-0" />
+                <span className="text-foreground/90 font-medium">{trade.entry ? String(trade.entry).slice(0, 5) : "—"}</span>
+                <span className="opacity-45">→</span>
+                <span className="text-foreground/90 font-medium">{trade.exit ? String(trade.exit).slice(0, 5) : "Open"}</span>
+              </span>
 
-            {optIn > 0 ? (
-              <span className="text-foreground font-semibold whitespace-nowrap">
-                ₹{optIn.toFixed(1)}
-                <span className="mx-1 opacity-40 font-normal">→</span>
-                {optOut > 0 ? `₹${optOut.toFixed(1)}` : "Open"}
-              </span>
-            ) : buyPx > 0 && !ledger ? (
-              <span className="text-foreground font-semibold whitespace-nowrap">
-                ₹{buyPx.toFixed(1)}
-                <span className="mx-1 opacity-40 font-normal">→</span>
-                {sellPx > 0 ? `₹${sellPx.toFixed(1)}` : "Open"}
-              </span>
-            ) : null}
+              {optIn > 0 ? (
+                <span className="text-foreground font-semibold whitespace-nowrap">
+                  ₹{optIn.toFixed(1)}
+                  <span className="mx-1 opacity-40 font-normal">→</span>
+                  {optOut > 0 ? `₹${optOut.toFixed(1)}` : "Open"}
+                </span>
+              ) : buyPx > 0 && !ledger ? (
+                <span className="text-foreground font-semibold whitespace-nowrap">
+                  ₹{buyPx.toFixed(1)}
+                  <span className="mx-1 opacity-40 font-normal">→</span>
+                  {sellPx > 0 ? `₹${sellPx.toFixed(1)}` : "Open"}
+                </span>
+              ) : null}
+            </div>
 
-            {hasDistinctSpot && (
-              <span className="text-muted-foreground whitespace-nowrap">
-                {buyPx.toFixed(1)}
-                <span className="mx-1 opacity-40">→</span>
-                {sellPx > 0 ? sellPx.toFixed(1) : "Open"}
-              </span>
+            {hasSpot && (
+              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                <span className="font-sans uppercase tracking-wider text-[9px] opacity-75">Spot</span>
+                <span className="whitespace-nowrap">
+                  {spotIn.toFixed(1)}
+                  <span className="mx-1 opacity-45">→</span>
+                  {spotOut > 0 ? spotOut.toFixed(1) : "Open"}
+                </span>
+              </div>
             )}
           </div>
         )
