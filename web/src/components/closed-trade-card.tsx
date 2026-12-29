@@ -1,3 +1,4 @@
+import { Clock } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { formatOptionParts, formatStrategyLabel } from "@/lib/format-option"
 
@@ -13,6 +14,7 @@ type Props = {
     exit_reason?: string
     option_entry_price?: number | null
     option_exit_price?: number | null
+    option_pnl_points?: number | null
     max_fav?: number | null
     mfe_rs?: number | null
   }
@@ -42,18 +44,27 @@ export function ClosedTradeCard({
   const qtyLabel = qtyNum != null
     ? (lotsNum && lotsNum >= 1 ? `${lotsNum}L (${qtyNum} qty)` : `${qtyNum} qty`)
     : null
+  const optIn = Number(trade.option_entry_price || 0)
+  const optOut = Number(trade.option_exit_price || 0)
+  const optPtsVal =
+    trade.option_pnl_points != null && Number.isFinite(Number(trade.option_pnl_points))
+      ? Number(trade.option_pnl_points)
+      : optIn > 0 && optOut > 0
+      ? optOut - optIn
+      : null
+  const fmtSigned = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`
   return (
     <div
       onClick={onSelect}
       className={cn(
         onSelect && "cursor-pointer",
-        "p-3.5 rounded-xl border border-border/70 bg-card hover:bg-muted/25 hover:border-border transition-all shadow-2xs space-y-2"
+        "px-3.5 py-3 rounded-xl border border-border/70 bg-card hover:bg-muted/20 hover:border-border transition-all shadow-2xs space-y-2.5"
       )}
     >
-      {/* Row 1: Instrument + Expiry + LIVE/PAPER | P&L + Points */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-1.5 flex-wrap">
+      {/* Row 1 & Row 2: Instrument + Expiry + LIVE/PAPER | P&L, Strategy · Lots | Opt Pts (+Spot Pts) */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             <span className="font-bold text-sm text-foreground tracking-tight leading-none" title={rawSym}>
               {opt.name}
             </span>
@@ -66,14 +77,23 @@ export function ClosedTradeCard({
               "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold shrink-0 leading-none",
               isLive ? "bg-emerald-500/12 text-emerald-500" : "bg-sky-500/12 text-sky-400"
             )}>
-              <span className={cn("size-1 rounded-full", isLive ? "bg-emerald-500" : "bg-sky-400")} />
+              <span className={cn("size-1.5 rounded-full", isLive ? "bg-emerald-500" : "bg-sky-400")} />
               {isLive ? "LIVE" : "PAPER"}
             </span>
           </div>
-          {/* Row 2: Strategy + Lots (qty) */}
-          <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-muted-foreground">
+
+          <div className={cn(
+            "text-base font-black font-mono tracking-tight leading-none shrink-0",
+            isProfitable ? "text-emerald-500 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"
+          )}>
+            {amount}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 text-[11px]">
+          <div className="flex items-center gap-1.5 text-muted-foreground min-w-0">
             <span className={cn(
-              "font-medium leading-none",
+              "font-medium truncate",
               isVixTrap ? "text-purple-500 dark:text-purple-400" : "text-foreground/75"
             )}>
               {strat}
@@ -81,69 +101,67 @@ export function ClosedTradeCard({
             {qtyLabel && (
               <>
                 <span className="opacity-40">·</span>
-                <span className="font-mono text-[10px] leading-none">{qtyLabel}</span>
+                <span className="font-mono text-[10.5px] whitespace-nowrap">{qtyLabel}</span>
               </>
             )}
           </div>
-        </div>
 
-        <div className="text-right shrink-0">
-          <div className={cn(
-            "text-base font-black font-mono tracking-tight leading-tight",
-            isProfitable ? "text-emerald-500 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"
-          )}>
-            {amount}
-          </div>
-          <div className={cn(
-            "text-[11px] font-bold font-mono",
-            isProfitable ? "text-emerald-600/80 dark:text-emerald-400/80" : "text-rose-600/80 dark:text-rose-400/80"
-          )}>
-            {pts >= 0 ? `+${pts.toFixed(1)}` : pts.toFixed(1)} pts
+          <div className="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+            {optPtsVal != null ? (
+              <>
+                <span className={cn(
+                  "font-semibold",
+                  optPtsVal >= 0 ? "text-emerald-500/90 dark:text-emerald-400/90" : "text-rose-500/90 dark:text-rose-400/90"
+                )}>
+                  {fmtSigned(optPtsVal)} pts
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  ({fmtSigned(pts)})
+                </span>
+              </>
+            ) : (
+              <span className={cn(
+                "font-semibold",
+                isProfitable ? "text-emerald-500/90 dark:text-emerald-400/90" : "text-rose-500/90 dark:text-rose-400/90"
+              )}>
+                {fmtSigned(pts)} pts
+              </span>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Row 3: Clean 2-Line Footer (Time + Option Price | Spot) */}
-      <div className="px-2.5 py-2 rounded-lg bg-muted/40 font-mono text-[11px] space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <span
-            className="text-muted-foreground whitespace-nowrap"
-            title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
-          >
-            {trade.entry ? String(trade.entry).slice(0, 5) : "—"}
-            <span className="mx-1 opacity-50">→</span>
-            {trade.exit ? String(trade.exit).slice(0, 5) : "Open"}
-          </span>
+      {/* Divider + Row 3: Time | Option Price | Spot Price */}
+      <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/50 font-mono text-[11px]">
+        <span
+          className="inline-flex items-center gap-1 text-muted-foreground whitespace-nowrap"
+          title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
+        >
+          <Clock className="size-3 opacity-60 shrink-0" />
+          <span className="text-foreground/90 font-medium">{trade.entry ? String(trade.entry).slice(0, 5) : "—"}</span>
+          <span className="opacity-45">→</span>
+          <span className="text-foreground/90 font-medium">{trade.exit ? String(trade.exit).slice(0, 5) : "Open"}</span>
+        </span>
 
+        {optIn > 0 && (
           <span className="text-foreground font-semibold whitespace-nowrap">
-            {Number(trade.option_entry_price || 0) > 0 ? (
-              <>
-                ₹{Number(trade.option_entry_price).toFixed(1)}
-                <span className="mx-1 opacity-40 font-normal">→</span>
-                {Number(trade.option_exit_price || 0) > 0 ? `₹${Number(trade.option_exit_price).toFixed(1)}` : "Open"}
-              </>
-            ) : buyPx > 0 ? (
-              <>
-                {ledger ? buyPx.toFixed(1) : "₹" + buyPx.toFixed(1)}
-                <span className="mx-1 opacity-40 font-normal">→</span>
-                {ledger ? sellPx.toFixed(1) : sellPx > 0 ? "₹" + sellPx.toFixed(1) : "Open"}
-              </>
-            ) : (
-              "Market"
-            )}
+            ₹{optIn.toFixed(1)}
+            <span className="mx-1 opacity-40 font-normal">→</span>
+            {optOut > 0 ? `₹${optOut.toFixed(1)}` : "Open"}
           </span>
-        </div>
-
-        {Number(trade.option_entry_price || 0) > 0 && buyPx > 0 && (
-          <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground pt-1 border-t border-border/30">
-            <span className="font-sans uppercase tracking-wider text-[9px] opacity-80">Spot</span>
-            <span className="whitespace-nowrap">
-              {buyPx.toFixed(1)}
-              <span className="mx-1 opacity-40">→</span>
-              {sellPx > 0 ? sellPx.toFixed(1) : "Open"}
-            </span>
-          </div>
         )}
+
+        <span className="text-muted-foreground whitespace-nowrap">
+          {buyPx > 0 ? (
+            <>
+              {ledger ? buyPx.toFixed(1) : "₹" + buyPx.toFixed(1)}
+              <span className="mx-1 opacity-40">→</span>
+              {ledger ? sellPx.toFixed(1) : sellPx > 0 ? "₹" + sellPx.toFixed(1) : "Open"}
+            </>
+          ) : (
+            "—"
+          )}
+        </span>
       </div>
     </div>
   )
