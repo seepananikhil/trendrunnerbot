@@ -63,6 +63,14 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
         "default_enabled": True,
         "default_mode": "paper",
     },
+    {
+        "id": "vwap_cvd_b1m",
+        "name": "VWAP+CVD B_1m E1 (NIFTY)",
+        "description": "Frozen ±1 SD Breakout + POLARITY CVD (paper-only, shadows E3/E4 exits)",
+        "instruments": ["NIFTY"],
+        "default_enabled": True,
+        "default_mode": "paper",
+    },
 ]
 
 

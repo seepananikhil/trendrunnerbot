@@ -720,8 +720,20 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     default_tgt = "500" if sym_upper == "SENSEX" else "150"
                     raw_tgt = float(os.getenv(f"EXPIRY_{sym_upper}_TARGET_PTS", default_tgt) or default_tgt)
                     target_cfg = raw_tgt if raw_tgt > 0 else None
-                    def _expiry_inst_ok(sym: str, *_args, _sid=sid) -> bool:
-                        return is_strategy_enabled(_sid, load_portfolio_config())
+                    default_max_prem = "0" if sym_upper == "SENSEX" else "70"
+                    max_prem_cfg = float(os.getenv("EXPIRY_MAX_ENTRY_PREMIUM", default_max_prem) or default_max_prem)
+                    def _expiry_inst_ok(sym: str, sig: str = "", *_args, _sid=sid, _sym_u=sym_upper) -> bool:
+                        if not is_strategy_enabled(_sid, load_portfolio_config()):
+                            return False
+                        if _sym_u == "NIFTY" and sig:
+                            sf = os.getenv("EXPIRY_SIDE_FILTER", "PUT").strip().upper() or "PUT"
+                            if sf == "PUT" and sig != "SHORT":
+                                logger.info(f"[{_sym_u}_EXPIRY] Skipped {sig} entry: EXPIRY_SIDE_FILTER=PUT")
+                                return False
+                            if sf == "CALL" and sig != "LONG":
+                                logger.info(f"[{_sym_u}_EXPIRY] Skipped {sig} entry: EXPIRY_SIDE_FILTER=CALL")
+                                return False
+                        return True
                     entry_gate = _expiry_inst_ok
                     exit_gate = None
                     dual_follow = None
@@ -733,6 +745,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                         inst_cfg.get("strike_mode", os.getenv("STRIKE_MODE", "itm300" if sym_upper == "SENSEX" else "itm150")),
                     ).strip().lower()
                     target_cfg = None
+                    max_prem_cfg = 0.0
                     entry_gate = lambda sym, sig, t, _sid=sid: (
                         is_strategy_enabled(_sid, load_portfolio_config())
                         and check_dual_activation_gate(sym, sig, t)
@@ -750,6 +763,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     sizing_mode=sizing_cfg,
                     strike_mode=strike_cfg,
                     target_pts=target_cfg,
+                    max_entry_premium=(max_prem_cfg if expiry_sidecar and sym_upper == "NIFTY" else 0.0),
                     max_trades_per_day=int(port_cfg.get("max_trades_per_day", 1)),
                     call_cutoff_time=str(inst_cfg.get("call_cutoff_time", "10:45")),
                     reentry_cooloff_bars=int(inst_cfg.get("reentry_cooloff_bars", 20)),
@@ -1105,6 +1119,25 @@ def main() -> None:
 
     from swing.swing_runner import run_swing_paper_loop
     threading.Thread(target=run_swing_paper_loop, args=(STOP_EVENT,), daemon=True, name="swing-paper").start()
+
+    from vwap_cvd_b1m_runner import run_vwap_cvd_b1m_paper_loop
+    threading.Thread(
+        target=run_vwap_cvd_b1m_paper_loop,
+        kwargs={
+            "stop_event": STOP_EVENT,
+            "is_enabled_fn": lambda: __import__("strategy_registry").is_strategy_enabled("vwap_cvd_b1m", load_portfolio_config()),
+            "is_live_fn": lambda: strategy_is_live("vwap_cvd_b1m"),
+            "is_risk_locked_fn": lambda: bool(is_risk_locked()[0]),
+            "get_option_ltp_fn": get_live_option_ltp,
+            "place_order_fn": place_kotak_order,
+            "log_order_fn": log_live_order_event,
+            "notify_fn": notify_system,
+            "get_settings_fn": lambda: (load_portfolio_config().get("vwap_cvd_b1m_settings") or {}),
+            "engines_dict": LIVE_ENGINES,
+        },
+        daemon=True,
+        name="vwap-cvd-b1m-paper",
+    ).start()
 
     while not STOP_EVENT.is_set():
         time.sleep(1)

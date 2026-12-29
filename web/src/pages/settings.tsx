@@ -15,7 +15,7 @@ interface HealthCheck {
 }
 
 type SettingsTab = "strategies" | "risk" | "broker" | "system"
-type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint" | "ss3_swing"
+type StrategySubTab = "trend_runner" | "trend_runner_expiry" | "midpoint" | "vwap_cvd_b1m" | "ss3_swing"
 
 export function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("strategies")
@@ -47,6 +47,8 @@ export function SettingsPage() {
     EXPIRY_INSTRUMENTS: "BOTH",
     EXPIRY_STRIKE_MODE: "atm",
     EXPIRY_NIFTY_TARGET_PTS: "150",
+    EXPIRY_SIDE_FILTER: "PUT",
+    EXPIRY_MAX_ENTRY_PREMIUM: "70",
     EXPIRY_SENSEX_TARGET_PTS: "500",
   })
   const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(2)
@@ -60,6 +62,7 @@ export function SettingsPage() {
     trend_runner_expiry_sensex: true,
     midpoint: true,
     midpoint_sensex: true,
+    vwap_cvd_b1m: true,
   })
   const [modes, setModes] = useState<Record<string, string>>({
     trend_runner: "paper",
@@ -68,6 +71,7 @@ export function SettingsPage() {
     trend_runner_expiry_sensex: "paper",
     midpoint: "paper",
     midpoint_sensex: "paper",
+    vwap_cvd_b1m: "paper",
   })
   const [strategyCatalog, setStrategyCatalog] = useState<Array<{ id: string; name: string; description: string; instruments: string[]; enabled: boolean; mode?: string; effective_mode?: string; live?: boolean }>>([
     { id: "trend_runner", name: "Trend Runner (NIFTY)", description: "NIFTY 15m ORB + VIX Dual Confluence", instruments: ["NIFTY"], enabled: true, mode: "paper" },
@@ -76,6 +80,7 @@ export function SettingsPage() {
     { id: "trend_runner_expiry_sensex", name: "Trend Runner Expiry (SENSEX)", description: "SENSEX expiry-day W1 ATM sidecar (Thu)", instruments: ["SENSEX"], enabled: true, mode: "paper" },
     { id: "midpoint", name: "50% Midpoint (NIFTY)", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "paper" },
     { id: "midpoint_sensex", name: "50% Midpoint (SENSEX)", description: "SENSEX ATM 1m midpoint scalper", instruments: ["SENSEX"], enabled: true, mode: "paper" },
+    { id: "vwap_cvd_b1m", name: "VWAP+CVD B_1m E1 (NIFTY)", description: "Frozen ±1 SD Breakout + POLARITY CVD (shadows E3/E4 exits)", instruments: ["NIFTY"], enabled: true, mode: "paper" },
   ])
   const [swingMode, setSwingMode] = useState<"paper" | "live">("paper")
   const [swingSaving, setSwingSaving] = useState(false)
@@ -286,6 +291,8 @@ export function SettingsPage() {
       EXPIRY_INSTRUMENTS: "BOTH",
       EXPIRY_STRIKE_MODE: "atm",
       EXPIRY_NIFTY_TARGET_PTS: "150",
+      EXPIRY_SIDE_FILTER: "PUT",
+      EXPIRY_MAX_ENTRY_PREMIUM: "70",
       EXPIRY_SENSEX_TARGET_PTS: "500",
     }
     const defaultSetups: Record<string, boolean> = {
@@ -556,6 +563,7 @@ export function SettingsPage() {
               ["trend_runner", "Trend Runner"],
               ["trend_runner_expiry", "Trend Runner Expiry"],
               ["midpoint", "50% Midpoint"],
+              ["vwap_cvd_b1m", "VWAP+CVD B_1m"],
               ["ss3_swing", "SS3 Swing"],
             ] as const).map(([sid, label]) => (
               <button
@@ -805,6 +813,29 @@ export function SettingsPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
+                  <Label>NIFTY Expiry Side Filter</Label>
+                  <select
+                    value={env.EXPIRY_SIDE_FILTER || "PUT"}
+                    onChange={(e) => setEnv({ ...env, EXPIRY_SIDE_FILTER: e.target.value })}
+                    className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                  >
+                    <option value="PUT">PUT Only</option>
+                    <option value="BOTH">Both (CALL &amp; PUT)</option>
+                    <option value="CALL">CALL Only</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>NIFTY Max ATM Premium (₹, 0 = Any)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={5}
+                    value={env.EXPIRY_MAX_ENTRY_PREMIUM || "70"}
+                    onChange={(e) => setEnv({ ...env, EXPIRY_MAX_ENTRY_PREMIUM: e.target.value })}
+                    className="h-8 text-[11px]"
+                  />
+                </div>
+                <div className="space-y-1.5">
                   <Label>SENSEX Strict Spot Target (pts, 0 = Hold)</Label>
                   <Input
                     type="number"
@@ -850,6 +881,43 @@ export function SettingsPage() {
                     )}
                   </Card>
                 ))}
+            </div>
+          )}
+
+          {strategySubTab === "vwap_cvd_b1m" && (
+            <div className="space-y-4">
+              <Card>
+                <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="text-sm font-bold">VWAP+CVD B_1m E1 (NIFTY)</CardTitle>
+                    <p className="text-[11px] text-muted-foreground">
+                      Frozen 1m ±1 SD Breakout + POLARITY Session CVD on NIFTY27JANFUT (54749) · Shadows E3_DUAL_BO &amp; E4_CONFIRMED_BO
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
+                    {renderStrategyPill("vwap_cvd_b1m", "NIFTY")}
+                  </div>
+                </CardHeader>
+                <CardContent className="p-3 text-[11px] space-y-2 text-muted-foreground">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="rounded-md border border-border/60 bg-muted/20 p-2">
+                      <div className="font-bold text-foreground">Default Option Mode</div>
+                      <div><code>buy_atm</code> (CE → Buy CE, PE → Buy PE)</div>
+                    </div>
+                    <div className="rounded-md border border-border/60 bg-muted/20 p-2">
+                      <div className="font-bold text-foreground">Signal / Strike</div>
+                      <div><code>NIFTY27JANFUT</code> (54749) · Strike off Spot</div>
+                    </div>
+                    <div className="rounded-md border border-border/60 bg-muted/20 p-2">
+                      <div className="font-bold text-foreground">Window &amp; Risk</div>
+                      <div>09:35–14:30 · Exit 15:15 · Max 2/day · P2 ≥ 30p</div>
+                    </div>
+                  </div>
+                  <p className="text-[10px]">
+                    To switch between Option Selling (<code>sell_opp_atm</code>) and Option Buying (<code>buy_atm</code>), update <code>vwap_cvd_b1m_settings.option_side_mode</code> in <code>portfolio_config.json</code>.
+                  </p>
+                </CardContent>
+              </Card>
             </div>
           )}
 

@@ -19,7 +19,8 @@
     "trend_runner_expiry": true,
     "trend_runner_expiry_sensex": true,
     "midpoint": true,
-    "midpoint_sensex": true
+    "midpoint_sensex": true,
+    "vwap_cvd_b1m": true
   },
   "nifty_settings": {
     "initial_sl_pts": 60.0,
@@ -41,6 +42,13 @@
     "trend_runner_expiry": "paper",
     "trend_runner_expiry_sensex": "paper",
     "midpoint": "paper",
-    "midpoint_sensex": "paper"
+    "midpoint_sensex": "paper",
+    "vwap_cvd_b1m": "paper"
+  },
+  "vwap_cvd_b1m_settings": {
+    "option_side_mode": "buy_atm",
+    "lots": 1,
+    "fut_token": "54749",
+    "fut_symbol": "NIFTY27JANFUT"
   }
 }
