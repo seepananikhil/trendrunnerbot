@@ -668,9 +668,9 @@ export function SettingsPage() {
                       onChange={(e) => setEnv({ ...env, MFE_TRAILING_LOCK: e.target.value })}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >
-                      <option value="off">Off (1m 200-EMA only · +₹2.26L, PF 1.59)</option>
-                      <option value="3k_keep70">₹3k/lot → Keep 70% Peak (+₹2.50L, PF 1.67, Low DD)</option>
-                      <option value="4k_gap2k">₹4k/lot → Peak − ₹2k/lot (+₹2.53L, PF 1.67, 6/6 yrs)</option>
+                      <option value="off">Off (1m 200-EMA only)</option>
+                      <option value="3k_keep70">₹3,000/lot → Keep 70% Peak</option>
+                      <option value="4k_gap2k">₹4,000/lot → Peak − ₹2,000/lot</option>
                     </select>
                   </div>
                 </div>
@@ -687,8 +687,8 @@ export function SettingsPage() {
                         onChange={(e) => setEnv({ ...env, EMA200_RETEST_WICK_SL: e.target.value })}
                         className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                       >
-                        <option value="false">Ride with Lot #1 (Same 1m 200-EMA Exit · +₹24.7k, PF 1.41)</option>
-                        <option value="true">Tight Wick SL (+2p NIFTY / +6p SENSEX · +₹13.2k, PF 1.28)</option>
+                        <option value="false">Ride with Lot #1 (Same 1m 200-EMA Exit)</option>
+                        <option value="true">Tight Wick SL (+2p NIFTY / +6p SENSEX)</option>
                       </select>
                     </div>
                   </div>
