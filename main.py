@@ -551,12 +551,27 @@ def make_exit_handler(
             post_q = get_live_option_ltp(symbol, pos["strike"], pos.get("opt_type", "CE"), bypass_cache=True) if pos.get("strike") else None
             post_px = float((post_q or {}).get("ltp") or 0.0)
             slip = (signal_px - post_px) if (post_px > 0 and signal_px > 0) else 0.0
+            err_txt = str(exc)
+            cleared_note = ""
+            if "net open qty is 0" in err_txt.lower():
+                sym_l = symbol.lower()
+                for ek in (sym_l, f"{sym_l}_expiry"):
+                    eng = LIVE_ENGINES.get(ek)
+                    apos = getattr(eng, "active_position", None) if eng is not None else None
+                    if isinstance(apos, dict) and str(apos.get("option_symbol") or "").upper() == opt_symbol.upper():
+                        eng.active_position = None
+                        if ek in BOT_TELEMETRY and isinstance(BOT_TELEMETRY[ek], dict):
+                            BOT_TELEMETRY[ek]["in_position"] = False
+                            BOT_TELEMETRY[ek]["active_position"] = None
+                            BOT_TELEMETRY[ek]["status"] = "SCANNING"
+                        logger.warning(f"[{symbol}] Cleared dead server position for {opt_symbol} ({ek}) — Kotak net open qty is 0.")
+                        cleared_note = f"\nAction: Cleared dead server position ({ek})"
             log_live_order_event(
                 "SELL", opt_symbol, qty, "", post_px, trade_result.get("exit_reason", "EXIT"), "LIVE",
                 pnl_rs=pnl_rs, signal_price=signal_px, slippage=slip, latency_ms=latency_ms, status=f"REJECTED_SIM: {exc}",
             )
             logger.error(f"[{symbol}] Live exit API hit ({latency_ms:.0f}ms, post_ltp={post_px}, slip={slip:+.2f}): {exc}")
-            notify_system(f"Live Exit API Hit ({symbol})", f"Contract: {opt_symbol}\nQty: {qty}\nSignal Px: ₹{signal_px:.2f} | Post-API LTP: ₹{post_px:.2f} ({slip:+.2f})\nLatency: {latency_ms:.0f}ms\nBroker: {exc}", level="WARN")
+            notify_system(f"Live Exit API Hit ({symbol})", f"Contract: {opt_symbol}\nQty: {qty}\nSignal Px: ₹{signal_px:.2f} | Post-API LTP: ₹{post_px:.2f} ({slip:+.2f})\nLatency: {latency_ms:.0f}ms\nBroker: {exc}{cleared_note}", level="WARN")
 
     return _on_exit
 
