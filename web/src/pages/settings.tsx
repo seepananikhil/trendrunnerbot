@@ -40,7 +40,7 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
     ENABLE_EMA200_RETEST_ADDON: "false",
     EMA200_RETEST_WICK_SL: "false",
-    MFE_TRAILING_LOCK: "off",
+    MFE_TRAILING_LOCK: "3k_keep70",
     EXPIRY_LOTS: "1",
     EXPIRY_INSTRUMENTS: "BOTH",
     EXPIRY_STRIKE_MODE: "atm",
@@ -277,7 +277,7 @@ export function SettingsPage() {
       ACCOUNT_CAPITAL: "25000",
       ENABLE_EMA200_RETEST_ADDON: "false",
       EMA200_RETEST_WICK_SL: "false",
-      MFE_TRAILING_LOCK: "off",
+      MFE_TRAILING_LOCK: "3k_keep70",
       EXPIRY_LOTS: "1",
       EXPIRY_INSTRUMENTS: "BOTH",
       EXPIRY_STRIKE_MODE: "atm",
@@ -664,7 +664,7 @@ export function SettingsPage() {
                   <div className="space-y-1.5">
                     <Label>MFE Trailing Lock</Label>
                     <select
-                      value={String(env.MFE_TRAILING_LOCK || "off")}
+                      value={String(env.MFE_TRAILING_LOCK || "3k_keep70")}
                       onChange={(e) => setEnv({ ...env, MFE_TRAILING_LOCK: e.target.value })}
                       className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                     >

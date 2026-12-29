@@ -900,8 +900,8 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                                             curve[-1][1] = opt_rs
                                     pos_snap["mfe_rs"] = live_pos["mfe_rs"]
                                     pos_snap["pnl_curve"] = list(curve) if isinstance(curve, list) else []
-                                    # Check opt-in MFE Trailing Lock (per-lot Rupee scaling)
-                                    mfe_mode = str(getattr(engine, "mfe_trailing_lock", "off") or "off").lower()
+                                    # Check MFE Trailing Lock (default: 3k_keep70, per-lot Rupee scaling)
+                                    mfe_mode = str(getattr(engine, "mfe_trailing_lock", "3k_keep70") or "3k_keep70").lower()
                                     if mfe_mode in ("3k_keep70", "4k_gap2k"):
                                         mfe_v = float(live_pos.get("mfe_rs") or 0.0)
                                         arm_v = (3000.0 if mfe_mode == "3k_keep70" else 4000.0) * lots
