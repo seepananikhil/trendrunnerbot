@@ -637,7 +637,22 @@ export function LivePage() {
   }, [])
 
   const liveTrades = useMemo(() => tradesList.filter(isLiveTrade), [tradesList, isLiveTrade])
-  const paperTrades = useMemo(() => tradesList.filter((t) => !isLiveTrade(t)), [tradesList, isLiveTrade])
+  const liveOwnedSyms = useMemo(() => {
+    const s = new Set<string>()
+    for (const t of liveTrades) {
+      const raw = String(t.option || t.symbol || "").toUpperCase().trim()
+      if (raw) s.add(raw)
+    }
+    return s
+  }, [liveTrades])
+  const paperTrades = useMemo(() => {
+    return tradesList.filter((t) => {
+      if (isLiveTrade(t)) return false
+      const raw = String(t.option || t.symbol || "").toUpperCase().trim()
+      if (raw && liveOwnedSyms.has(raw)) return false
+      return true
+    })
+  }, [tradesList, isLiveTrade, liveOwnedSyms])
 
   const computeMetrics = useCallback((trades: OptionTrade[]) => {
     const open = trades.filter((t) => t.is_open !== false && (!t.exit || t.exit === "" || t.exit_reason === "open") && (!t.date || t.date === today))
@@ -793,7 +808,20 @@ export function LivePage() {
 
 
 
-  // Map trades to chart markers & active levels
+  // Map trades to chart markers & active levels (deduplicated by side + entry minute)
+  const dedupChartTrades = (items: RuleTrade[]): RuleTrade[] => {
+    const seen = new Set<string>()
+    const out: RuleTrade[] = []
+    for (const tr of items) {
+      const sideNorm = (tr.side === "CALL" || tr.side === "BUY" || tr.side === "LONG") ? "CE" : "PE"
+      const key = `${sideNorm}:${String(tr.entry || "").slice(0, 5)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(tr)
+    }
+    return out
+  }
+
   const sensexChartTrades = useMemo(() => {
     const list = tradesList
       .filter((t) => (!t.date || t.date === today) && (t.symbol?.toUpperCase().includes("SENSEX") || t.symbol?.includes("BSESN")) && Number(t.spot_at_entry || t.nifty_in || 0) > 5000)
@@ -814,7 +842,7 @@ export function LivePage() {
         setup: sensexPos.stage || "Trend Runner",
       })
     }
-    return list
+    return dedupChartTrades(list)
   }, [tradesList, today, strategyTelemetry.data?.state?.sensex])
 
   const niftyChartTrades = useMemo(() => {
@@ -837,7 +865,7 @@ export function LivePage() {
         setup: niftyPos.stage || "Trend Runner",
       })
     }
-    return list
+    return dedupChartTrades(list)
   }, [tradesList, today, strategyTelemetry.data?.state?.nifty])
 
   // Handle clicking a trade card / row -> immediately load respective chart & highlight

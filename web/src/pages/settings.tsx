@@ -649,7 +649,7 @@ export function SettingsPage() {
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>200-EMA Failed-Break Add-On (Lot #2)</Label>
+                    <Label>Add-On (Lot #2)</Label>
                     <select
                       value={String(env.ENABLE_EMA200_RETEST_ADDON || "false")}
                       onChange={(e) => setEnv({ ...env, ENABLE_EMA200_RETEST_ADDON: e.target.value })}
@@ -667,7 +667,7 @@ export function SettingsPage() {
                       Adds 1 extra lot when price tests the 1m 200-EMA (after +20p NIFTY / +60p SENSEX), respects it, and closes back in trend direction within 5 bars.
                     </p>
                     <div className="max-w-md space-y-1">
-                      <Label>200-EMA Add-On Exit</Label>
+                      <Label>Add-On Exit</Label>
                       <select
                         value={String(env.EMA200_RETEST_WICK_SL || "false")}
                         onChange={(e) => setEnv({ ...env, EMA200_RETEST_WICK_SL: e.target.value })}
