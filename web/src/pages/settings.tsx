@@ -40,6 +40,8 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
     ENABLE_RETRACE_ADDON: "false",
     RETRACE_ADDON_BE: "true",
+    ENABLE_EMA200_RETEST_ADDON: "false",
+    EMA200_RETEST_WICK_SL: "false",
     EXPIRY_LOTS: "1",
     EXPIRY_INSTRUMENTS: "BOTH",
     EXPIRY_STRIKE_MODE: "atm",
@@ -276,6 +278,8 @@ export function SettingsPage() {
       ACCOUNT_CAPITAL: "25000",
       ENABLE_RETRACE_ADDON: "false",
       RETRACE_ADDON_BE: "true",
+      ENABLE_EMA200_RETEST_ADDON: "false",
+      EMA200_RETEST_WICK_SL: "false",
       EXPIRY_LOTS: "1",
       EXPIRY_INSTRUMENTS: "BOTH",
       EXPIRY_STRIKE_MODE: "atm",
@@ -659,7 +663,37 @@ export function SettingsPage() {
                       <option value="true">Enabled (Pullback + Day H/L Break)</option>
                     </select>
                   </div>
+                  <div className="space-y-1.5">
+                    <Label>200-EMA Failed-Break Add-On (Lot #2)</Label>
+                    <select
+                      value={String(env.ENABLE_EMA200_RETEST_ADDON || "false")}
+                      onChange={(e) => setEnv({ ...env, ENABLE_EMA200_RETEST_ADDON: e.target.value })}
+                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                    >
+                      <option value="false">Disabled</option>
+                      <option value="true">Enabled (200-EMA Touch + Reversal)</option>
+                    </select>
+                  </div>
                 </div>
+
+                {String(env.ENABLE_EMA200_RETEST_ADDON || "false") === "true" && (
+                  <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      Adds 1 extra lot when price tests the 1m 200-EMA (after +20p NIFTY / +60p SENSEX), respects it, and closes back in trend direction within 5 bars.
+                    </p>
+                    <div className="max-w-md space-y-1">
+                      <Label>200-EMA Add-On Exit</Label>
+                      <select
+                        value={String(env.EMA200_RETEST_WICK_SL || "false")}
+                        onChange={(e) => setEnv({ ...env, EMA200_RETEST_WICK_SL: e.target.value })}
+                        className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                      >
+                        <option value="false">Ride with Lot #1 (Same 1m 200-EMA Exit · +906p)</option>
+                        <option value="true">Tight Wick SL (+2p NIFTY / +6p SENSEX buffer · PF 1.51)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
 
                 {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
                   <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-2">

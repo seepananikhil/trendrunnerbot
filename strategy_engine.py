@@ -360,6 +360,14 @@ class TrendRunnerPaperEngine:
             "addon_be_enabled",
             os.getenv("RETRACE_ADDON_BE", "true").strip().lower() in ("1", "true", "yes"),
         )
+        self.ema200_retest_addon = kwargs.get(
+            "ema200_retest_addon",
+            os.getenv("ENABLE_EMA200_RETEST_ADDON", "false").strip().lower() in ("1", "true", "yes"),
+        )
+        self.ema200_retest_wick_sl = kwargs.get(
+            "ema200_retest_wick_sl",
+            os.getenv("EMA200_RETEST_WICK_SL", "false").strip().lower() in ("1", "true", "yes"),
+        )
         self.reentry = reentry
         self.max_trades_per_day = max_trades_per_day if reentry else 1
         self.vix_th = vix_th
@@ -707,6 +715,62 @@ class TrendRunnerPaperEngine:
                                 pos["addon_retraced"] = True
                                 prev_ext = pos.get("addon_swing_ext")
                                 pos["addon_swing_ext"] = h if prev_ext is None else max(float(prev_ext), h)
+
+            # Optional 1m 200-EMA Failed-Break Add-On (Lot #2, disabled by default)
+            if self.ema200_retest_addon and (not closed) and self.ema200_1m is not None:
+                ema_val = float(self.ema200_1m)
+                is_sx = self.symbol.upper() == "SENSEX"
+                min_fav_req = 60.0 if is_sx else 20.0
+                touch_buf = 10.0 if is_sx else 3.0
+                rev_buf = 6.0 if is_sx else 2.0
+                wick_buf = 6.0 if is_sx else 2.0
+
+                if pos.get("addon_active") and pos.get("addon_source") == "EMA200_RETEST":
+                    if self.ema200_retest_wick_sl and pos.get("addon_sl") is not None:
+                        if check_initial_sl("CALL" if sig == "LONG" else "PUT", h, l, float(pos["addon_sl"])):
+                            asl = float(pos["addon_sl"])
+                            apnl = (asl - pos["addon_entry_px"]) if sig == "LONG" else (pos["addon_entry_px"] - asl)
+                            pos["addon_active"] = False
+                            pos["addon_closed"] = True
+                            pos["addon_pnl_pts"] = round(apnl, 2)
+                            logger.info(f"[{self.symbol}] [EMA200_RETEST] Lot #2 Wick SL hit @ {asl:.2f} (PnL {apnl:+.1f}p)")
+                            if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
+                                try:
+                                    from broker_kotak import place_kotak_order
+                                    place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=-1, product=os.getenv("ORDER_PRODUCT", "NRML"))
+                                except Exception as exc:
+                                    logger.error(f"[{self.symbol}] [EMA200_RETEST] Lot #2 SELL failed: {exc}")
+                elif (not pos.get("addon_active")) and (not pos.get("addon_closed")) and t_str <= ADDON_CUTOFF_TIME:
+                    if float(pos.get("max_fav") or 0.0) >= min_fav_req:
+                        t_bars = pos.get("ema_retest_bars")
+                        if t_bars is None:
+                            poked = (l <= ema_val + touch_buf) if sig == "LONG" else (h >= ema_val - touch_buf)
+                            if poked:
+                                pos["ema_retest_bars"] = 0
+                                pos["ema_retest_wick"] = l if sig == "LONG" else h
+                        elif t_bars <= 5:
+                            pos["ema_retest_bars"] = int(t_bars) + 1
+                            prev_w = float(pos.get("ema_retest_wick") or (l if sig == "LONG" else h))
+                            pos["ema_retest_wick"] = min(prev_w, l) if sig == "LONG" else max(prev_w, h)
+                            rev_ok = (c > ema_val + rev_buf and c > o) if sig == "LONG" else (c < ema_val - rev_buf and c < o)
+                            if rev_ok:
+                                w_ext = float(pos["ema_retest_wick"])
+                                pos["addon_active"] = True
+                                pos["addon_source"] = "EMA200_RETEST"
+                                pos["addon_entry_px"] = c
+                                pos["addon_sl"] = (w_ext - wick_buf) if sig == "LONG" else (w_ext + wick_buf)
+                                pos["addon_max_fav"] = 0.0
+                                logger.info(
+                                    f"[{self.symbol}] [EMA200_RETEST] Lot #2 {'CALL' if sig == 'LONG' else 'PUT'} @ {c:.2f} "
+                                    f"| 200-EMA {ema_val:.2f} respected | Wick SL {pos['addon_sl']:.2f} "
+                                    f"({'ACTIVE' if self.ema200_retest_wick_sl else 'OFF (Ride w/ L1)'})"
+                                )
+                                if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
+                                    try:
+                                        from broker_kotak import place_kotak_order
+                                        place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=1, product=os.getenv("ORDER_PRODUCT", "NRML"))
+                                    except Exception as exc:
+                                        logger.error(f"[{self.symbol}] [EMA200_RETEST] Lot #2 BUY failed: {exc}")
 
             if (not closed) and self.dual_exit_fn is not None:
                 try:

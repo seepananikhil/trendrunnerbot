@@ -101,6 +101,8 @@ _ENV_SAFE_KEYS = (
     "NO_MANUAL_TRADES",
     "ENABLE_RETRACE_ADDON",
     "RETRACE_ADDON_BE",
+    "ENABLE_EMA200_RETEST_ADDON",
+    "EMA200_RETEST_WICK_SL",
     "EXPIRY_LOTS",
     "EXPIRY_INSTRUMENTS",
     "EXPIRY_STRIKE_MODE",
@@ -2274,6 +2276,16 @@ class PanelHandler(BaseHTTPRequestHandler):
                         for eng in _ENGINES_REF.values():
                             if hasattr(eng, "addon_be_enabled"):
                                 eng.addon_be_enabled = addon_be_on
+                    if "ENABLE_EMA200_RETEST_ADDON" in clean_updates:
+                        er_on = clean_updates["ENABLE_EMA200_RETEST_ADDON"].strip().lower() in ("1", "true", "yes", "on")
+                        for eng in _ENGINES_REF.values():
+                            if hasattr(eng, "ema200_retest_addon"):
+                                eng.ema200_retest_addon = er_on
+                    if "EMA200_RETEST_WICK_SL" in clean_updates:
+                        er_sl_on = clean_updates["EMA200_RETEST_WICK_SL"].strip().lower() in ("1", "true", "yes", "on")
+                        for eng in _ENGINES_REF.values():
+                            if hasattr(eng, "ema200_retest_wick_sl"):
+                                eng.ema200_retest_wick_sl = er_sl_on
 
                     neo_changed = any(k.startswith("NEO_") for k in clean_updates)
                     tg_changed = any(k.startswith("TELEGRAM_") for k in clean_updates)
