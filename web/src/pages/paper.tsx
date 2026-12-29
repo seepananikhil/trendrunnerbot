@@ -10,6 +10,7 @@ type Trade = {
   mode: string; strategy_id: string; symbol: string; side: string; option: string
   entry_time: string; exit_time: string; qty: number; entry_price: number
   exit_price: number; pnl_rupees: number; pnl_points: number; exit_reason: string
+  option_entry_price?: number; option_exit_price?: number
   max_fav?: number; mfe_rs?: number
 }
 const names: Record<string,string> = {
@@ -444,13 +445,16 @@ export function PaperPage() {
             <div key={[date,mode,strategy,symbol].join(":")} role="region" aria-label="Daily trades" tabIndex={0}
               className={"space-y-2 overflow-y-auto overscroll-contain bg-muted/15 p-2 focus-visible:outline-sky-500 "+
                 (expanded ? "max-h-[72dvh]" : "max-h-[clamp(280px,52dvh,460px)]")}>
-              {trades.map((t,i)=>
-              <ClosedTradeCard key={i} ledger trade={{...t, entry:t.entry_time, exit:t.exit_time}}
+              {trades.map((t,i)=> {
+                const hasOptPx = Number(t.option_entry_price || 0) > 0
+                return (
+              <ClosedTradeCard key={i} ledger={!hasOptPx} trade={{...t, entry:t.entry_time, exit:t.exit_time}}
                 setupLabel={names[t.strategy_id] || t.strategy_id}
                 isCall={["LONG","BUY","CALL","CE"].includes(t.side)}
                 amount={money(t.pnl_rupees)} isProfitable={t.pnl_rupees>=0} pts={t.pnl_points}
-                buyPx={t.entry_price} sellPx={t.exit_price}
-              />)}</div>
+                buyPx={hasOptPx ? Number(t.option_entry_price) : t.entry_price}
+                sellPx={hasOptPx ? Number(t.option_exit_price || 0) : t.exit_price}
+              />)})}</div>
           </>}
         </aside>
       </div>
