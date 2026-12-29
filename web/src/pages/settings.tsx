@@ -38,8 +38,6 @@ export function SettingsPage() {
     PER_TRADE_TARGET_LIMIT: "1350",
     PER_TRADE_TARGET_PCT: "16",
     ACCOUNT_CAPITAL: "25000",
-    ENABLE_RETRACE_ADDON: "false",
-    RETRACE_ADDON_BE: "true",
     ENABLE_EMA200_RETEST_ADDON: "false",
     EMA200_RETEST_WICK_SL: "false",
     EXPIRY_LOTS: "1",
@@ -276,8 +274,6 @@ export function SettingsPage() {
       RISK_GUARDIAN_ENABLED: "true",
       RISK_GUARDIAN_AUTO_CLOSE: "true",
       ACCOUNT_CAPITAL: "25000",
-      ENABLE_RETRACE_ADDON: "false",
-      RETRACE_ADDON_BE: "true",
       ENABLE_EMA200_RETEST_ADDON: "false",
       EMA200_RETEST_WICK_SL: "false",
       EXPIRY_LOTS: "1",
@@ -653,17 +649,6 @@ export function SettingsPage() {
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Winning Retrace Add-On (Lot #2)</Label>
-                    <select
-                      value={String(env.ENABLE_RETRACE_ADDON || "false")}
-                      onChange={(e) => setEnv({ ...env, ENABLE_RETRACE_ADDON: e.target.value })}
-                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                    >
-                      <option value="false">Disabled</option>
-                      <option value="true">Enabled (Pullback + Day H/L Break)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
                     <Label>200-EMA Failed-Break Add-On (Lot #2)</Label>
                     <select
                       value={String(env.ENABLE_EMA200_RETEST_ADDON || "false")}
@@ -688,27 +673,8 @@ export function SettingsPage() {
                         onChange={(e) => setEnv({ ...env, EMA200_RETEST_WICK_SL: e.target.value })}
                         className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
                       >
-                        <option value="false">Ride with Lot #1 (Same 1m 200-EMA Exit · +906p)</option>
-                        <option value="true">Tight Wick SL (+2p NIFTY / +6p SENSEX buffer · PF 1.51)</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {String(env.ENABLE_RETRACE_ADDON || "false") === "true" && (
-                  <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-2">
-                    <p className="text-[11px] text-muted-foreground">
-                      Adds 1 extra lot if Lot #1 runs +25p (+75p SENSEX), pulls back 30p (90p SENSEX), and breaks the day high/low.
-                    </p>
-                    <div className="max-w-md space-y-1">
-                      <Label>Lot #2 Breakeven Lock</Label>
-                      <select
-                        value={String(env.RETRACE_ADDON_BE || "true")}
-                        onChange={(e) => setEnv({ ...env, RETRACE_ADDON_BE: e.target.value })}
-                        className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                      >
-                        <option value="true">Enabled (Lock +5p @ +75p NIFTY | +15p @ +225p SENSEX)</option>
-                        <option value="false">Disabled (Keep Pullback SL)</option>
+                        <option value="false">Ride with Lot #1 (Same 1m 200-EMA Exit · +₹24.7k, PF 1.41)</option>
+                        <option value="true">Tight Wick SL (+2p NIFTY / +6p SENSEX · +₹13.2k, PF 1.28)</option>
                       </select>
                     </div>
                   </div>

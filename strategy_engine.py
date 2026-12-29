@@ -352,14 +352,6 @@ class TrendRunnerPaperEngine:
         self.lots = lots
         self.sizing_mode = sizing_mode
         self.pyramid = False  # Pyramiding permanently disabled
-        self.retrace_addon = kwargs.get(
-            "retrace_addon",
-            os.getenv("ENABLE_RETRACE_ADDON", "false").strip().lower() in ("1", "true", "yes"),
-        )
-        self.addon_be_enabled = kwargs.get(
-            "addon_be_enabled",
-            os.getenv("RETRACE_ADDON_BE", "true").strip().lower() in ("1", "true", "yes"),
-        )
         self.ema200_retest_addon = kwargs.get(
             "ema200_retest_addon",
             os.getenv("ENABLE_EMA200_RETEST_ADDON", "false").strip().lower() in ("1", "true", "yes"),
@@ -643,78 +635,6 @@ class TrendRunnerPaperEngine:
                 exit_px = c
                 exit_reason = "EOD_RUNNER_1515"
                 closed = True
-
-            # Optional Winning-Retrace + Day H/L Break Add-On (Lot #2, disabled by default)
-            if self.retrace_addon and (not closed):
-                ap = get_addon_params(self.symbol)
-                if pos.get("addon_active"):
-                    afav = (h - pos["addon_entry_px"]) if sig == "LONG" else (pos["addon_entry_px"] - l)
-                    pos["addon_max_fav"] = max(float(pos.get("addon_max_fav") or 0.0), afav)
-                    if self.addon_be_enabled and pos["addon_max_fav"] >= ap["be_arm"]:
-                        be_px = (pos["addon_entry_px"] + ap["be_lock"]) if sig == "LONG" else (pos["addon_entry_px"] - ap["be_lock"])
-                        pos["addon_sl"] = max(pos["addon_sl"], be_px) if sig == "LONG" else min(pos["addon_sl"], be_px)
-                    if check_initial_sl("CALL" if sig == "LONG" else "PUT", h, l, pos["addon_sl"]):
-                        asl = float(pos["addon_sl"])
-                        apnl = (asl - pos["addon_entry_px"]) if sig == "LONG" else (pos["addon_entry_px"] - asl)
-                        pos["addon_active"] = False
-                        pos["addon_closed"] = True
-                        pos["addon_pnl_pts"] = round(apnl, 2)
-                        logger.info(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 SL/BE hit @ {asl:.2f} (PnL {apnl:+.1f}p)")
-                        if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
-                            try:
-                                from broker_kotak import place_kotak_order
-                                place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=-1, product=os.getenv("ORDER_PRODUCT", "NRML"))
-                            except Exception as exc:
-                                logger.error(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 SELL failed: {exc}")
-                elif (not pos.get("addon_closed")) and t_str <= ADDON_CUTOFF_TIME:
-                    d_hi = float(pos.get("addon_day_hi") or entry_px)
-                    d_lo = float(pos.get("addon_day_lo") or entry_px)
-                    if sig == "LONG":
-                        if pos.get("addon_retraced") and c > d_hi:
-                            pos["addon_active"] = True
-                            pos["addon_entry_px"] = c
-                            pos["addon_sl"] = float(pos.get("addon_swing_ext") or l)
-                            pos["addon_max_fav"] = 0.0
-                            logger.info(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 CALL @ {c:.2f} | Swing SL {pos['addon_sl']:.2f}")
-                            if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
-                                try:
-                                    from broker_kotak import place_kotak_order
-                                    place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=1, product=os.getenv("ORDER_PRODUCT", "NRML"))
-                                except Exception as exc:
-                                    logger.error(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 BUY failed: {exc}")
-                        else:
-                            if h > d_hi:
-                                pos["addon_day_hi"] = h
-                                d_hi = h
-                                if pos.get("addon_retraced"):
-                                    pos["addon_swing_ext"] = l
-                            if (d_hi - entry_px) >= ap["min_fav"] and (d_hi - l) >= ap["retrace_pts"]:
-                                pos["addon_retraced"] = True
-                                prev_ext = pos.get("addon_swing_ext")
-                                pos["addon_swing_ext"] = l if prev_ext is None else min(float(prev_ext), l)
-                    else:
-                        if pos.get("addon_retraced") and c < d_lo:
-                            pos["addon_active"] = True
-                            pos["addon_entry_px"] = c
-                            pos["addon_sl"] = float(pos.get("addon_swing_ext") or h)
-                            pos["addon_max_fav"] = 0.0
-                            logger.info(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 PUT @ {c:.2f} | Swing SL {pos['addon_sl']:.2f}")
-                            if self.live_trading and pos.get("option_symbol") and " " not in pos["option_symbol"]:
-                                try:
-                                    from broker_kotak import place_kotak_order
-                                    place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=1, product=os.getenv("ORDER_PRODUCT", "NRML"))
-                                except Exception as exc:
-                                    logger.error(f"[{self.symbol}] [RETRACE_ADDON] Lot #2 BUY failed: {exc}")
-                        else:
-                            if l < d_lo:
-                                pos["addon_day_lo"] = l
-                                d_lo = l
-                                if pos.get("addon_retraced"):
-                                    pos["addon_swing_ext"] = h
-                            if (entry_px - d_lo) >= ap["min_fav"] and (h - d_lo) >= ap["retrace_pts"]:
-                                pos["addon_retraced"] = True
-                                prev_ext = pos.get("addon_swing_ext")
-                                pos["addon_swing_ext"] = h if prev_ext is None else max(float(prev_ext), h)
 
             # Optional 1m 200-EMA Failed-Break Add-On (Lot #2, disabled by default)
             if self.ema200_retest_addon and (not closed) and self.ema200_1m is not None:
