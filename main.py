@@ -708,7 +708,7 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                     default_tgt = "500" if sym_upper == "SENSEX" else "150"
                     raw_tgt = float(os.getenv(f"EXPIRY_{sym_upper}_TARGET_PTS", default_tgt) or default_tgt)
                     target_cfg = raw_tgt if raw_tgt > 0 else None
-                    def _expiry_inst_ok(sym: str, _sid=sid) -> bool:
+                    def _expiry_inst_ok(sym: str, *_args, _sid=sid) -> bool:
                         return is_strategy_enabled(_sid, load_portfolio_config())
                     entry_gate = _expiry_inst_ok
                     exit_gate = None

@@ -841,6 +841,8 @@ def _format_open_broker_trades() -> list[dict]:
 
 def _read_today_trades() -> list[dict]:
     candidates = [
+        (ROOT / "data" / "performance" / "strategy_trades.csv", ""),
+        (ROOT / "paper" / "performance" / "strategy_trades.csv", ""),
         (ROOT / "data" / "performance" / "trend_runner_paper_trades.csv", "NIFTY"),
         (ROOT / "data" / "performance" / "trend_runner_sensex_paper_trades.csv", "SENSEX"),
         (ROOT / "data" / "performance" / "trend_runner_trades.csv", ""),
@@ -858,10 +860,14 @@ def _read_today_trades() -> list[dict]:
                 for r in csv.DictReader(f):
                     if default_sym and not r.get("symbol"):
                         r["symbol"] = default_sym
-                    if r.get("trade_num") and r.get("stage"):
-                        k = (r.get("date"), r.get("symbol"), str(r.get("trade_num")), str(r.get("stage")))
-                    else:
-                        k = (r.get("date"), r.get("symbol"), r.get("entry_time"), r.get("side"), r.get("option"))
+                    d_str = str(r.get("date") or "").strip()[:10]
+                    if d_str != today_s:
+                        continue
+                    mode_u = str(r.get("mode") or ("PAPER" if "paper" in trades_csv.name.lower() else "LIVE")).strip().upper()
+                    entry_t = str(r.get("entry") or r.get("entry_time") or "").strip()
+                    opt_key = str(r.get("option_symbol") or r.get("option") or r.get("symbol") or "").strip().upper()
+                    side_u = str(r.get("side") or "").strip().upper()
+                    k = (d_str, mode_u, opt_key, entry_t[:5], side_u)
                     if k in seen:
                         continue
                     seen.add(k)
@@ -872,7 +878,6 @@ def _read_today_trades() -> list[dict]:
                             return 0.0
 
                     exit_t = str(r.get("exit") or r.get("exit_time") or "").strip()
-                    entry_t = str(r.get("entry") or r.get("entry_time") or "").strip()
                     r["entry"] = entry_t
                     r["exit"] = exit_t
                     r["is_open"] = False if exit_t else True
@@ -891,13 +896,12 @@ def _read_today_trades() -> list[dict]:
                     ):
                         if num_k in r:
                             r[num_k] = _f(r.get(num_k))
-                    r["mode"] = r.get("mode") or ("PAPER" if "paper" in trades_csv.name.lower() else "LIVE")
+                    r["mode"] = mode_u
                     r["trigger_label"] = r.get("trigger_label") or r.get("stage") or "Trend Runner"
                     rows.append(r)
         except Exception:
             pass
-    today_rows = [r for r in rows if str(r.get("date", "")).strip() == today_s]
-    return today_rows[-30:]
+    return rows[-30:]
 
 
 def _fetch_kotak_live_orders_and_trades(open_positions: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -1718,7 +1722,27 @@ class PanelHandler(BaseHTTPRequestHandler):
             csv_trades = _read_today_trades()
             csv_orders = _read_today_api_orders()
             is_paper_mode = str(os.getenv("TRADING_MODE", "paper")).strip().lower() != "live"
-            merged_trades = csv_trades if is_paper_mode else (b_trades if b_trades else csv_trades)
+            # Canonical single-list dedup: prefer strategy CSV rows over synthetic kotak_live rows
+            if is_paper_mode:
+                merged_trades = csv_trades
+            else:
+                merged_trades = list(csv_trades)
+                owned_keys = {
+                    (str(r.get("option_symbol") or r.get("option") or "").strip().upper(), str(r.get("entry") or r.get("entry_time") or "").strip()[:5])
+                    for r in csv_trades
+                }
+                owned_open_syms = {
+                    str((e.get("active_position") if isinstance(e, dict) else getattr(e, "active_position", None) or {}).get("option_symbol") or "").strip().upper()
+                    for e in _ENGINES_REF.values()
+                }
+                for bt in (b_trades or []):
+                    bsym = str(bt.get("option_symbol") or bt.get("option") or bt.get("symbol") or "").strip().upper()
+                    bet = str(bt.get("entry") or bt.get("entry_time") or "").strip()[:5]
+                    if (bsym, bet) in owned_keys:
+                        continue
+                    if bt.get("is_open") and bsym in owned_open_syms:
+                        continue
+                    merged_trades.append(bt)
             if b_orders:
                 rejected_sim = [o for o in csv_orders if "REJECTED_SIM" in str(o.get("status", ""))]
                 merged_orders = b_orders + rejected_sim
