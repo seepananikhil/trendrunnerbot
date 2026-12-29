@@ -360,6 +360,12 @@ class TrendRunnerPaperEngine:
             "ema200_retest_wick_sl",
             os.getenv("EMA200_RETEST_WICK_SL", "false").strip().lower() in ("1", "true", "yes"),
         )
+        self.ema200_retest_side: str = str(
+            kwargs.get("ema200_retest_side", os.getenv("EMA200_RETEST_SIDE", "PUT"))
+        ).strip().upper() or "PUT"
+        self.ema200_retest_cutoff: str = str(
+            kwargs.get("ema200_retest_cutoff", os.getenv("EMA200_RETEST_CUTOFF", "13:30"))
+        ).strip()[:5] or "13:30"
         self.mfe_trailing_lock: str = str(
             kwargs.get("mfe_trailing_lock", os.getenv("MFE_TRAILING_LOCK", "3k_keep70"))
         ).strip().lower() or "3k_keep70"
@@ -663,7 +669,16 @@ class TrendRunnerPaperEngine:
                                     place_kotak_order(symbol=pos["option_symbol"], qty=self.lot_size, side=-1, product=os.getenv("ORDER_PRODUCT", "NRML"))
                                 except Exception as exc:
                                     logger.error(f"[{self.symbol}] [EMA200_RETEST] Lot #2 SELL failed: {exc}")
-                elif (not pos.get("addon_active")) and (not pos.get("addon_closed")) and t_str <= ADDON_CUTOFF_TIME:
+                elif (
+                    (not pos.get("addon_active"))
+                    and (not pos.get("addon_closed"))
+                    and t_str <= str(getattr(self, "ema200_retest_cutoff", "13:30") or "13:30")
+                    and (
+                        str(getattr(self, "ema200_retest_side", "PUT") or "PUT").upper() == "BOTH"
+                        or (str(getattr(self, "ema200_retest_side", "PUT") or "PUT").upper() == "PUT" and sig == "SHORT")
+                        or (str(getattr(self, "ema200_retest_side", "PUT") or "PUT").upper() == "CALL" and sig == "LONG")
+                    )
+                ):
                     if float(pos.get("max_fav") or 0.0) >= min_fav_req:
                         t_bars = pos.get("ema_retest_bars")
                         if t_bars is None:

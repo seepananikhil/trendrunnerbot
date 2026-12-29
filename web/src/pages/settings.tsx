@@ -40,6 +40,8 @@ export function SettingsPage() {
     ACCOUNT_CAPITAL: "25000",
     ENABLE_EMA200_RETEST_ADDON: "false",
     EMA200_RETEST_WICK_SL: "false",
+    EMA200_RETEST_SIDE: "PUT",
+    EMA200_RETEST_CUTOFF: "13:30",
     MFE_TRAILING_LOCK: "3k_keep70",
     EXPIRY_LOTS: "1",
     EXPIRY_INSTRUMENTS: "BOTH",
@@ -277,6 +279,8 @@ export function SettingsPage() {
       ACCOUNT_CAPITAL: "25000",
       ENABLE_EMA200_RETEST_ADDON: "false",
       EMA200_RETEST_WICK_SL: "false",
+    EMA200_RETEST_SIDE: "PUT",
+    EMA200_RETEST_CUTOFF: "13:30",
       MFE_TRAILING_LOCK: "3k_keep70",
       EXPIRY_LOTS: "1",
       EXPIRY_INSTRUMENTS: "BOTH",
@@ -674,16 +678,42 @@ export function SettingsPage() {
                     <p className="text-[11px] text-muted-foreground">
                       Adds 1 extra lot when price tests the 1m 200-EMA (after +20p NIFTY / +60p SENSEX), respects it, and closes back in trend direction within 5 bars.
                     </p>
-                    <div className="max-w-md space-y-1">
-                      <Label>Add-On Exit</Label>
-                      <select
-                        value={String(env.EMA200_RETEST_WICK_SL || "false")}
-                        onChange={(e) => setEnv({ ...env, EMA200_RETEST_WICK_SL: e.target.value })}
-                        className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                      >
-                        <option value="false">Ride with Lot #1 (Same 1m 200-EMA Exit)</option>
-                        <option value="true">Tight Wick SL (+2p NIFTY / +6p SENSEX)</option>
-                      </select>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <Label>Add-On Side</Label>
+                        <select
+                          value={String(env.EMA200_RETEST_SIDE || "PUT")}
+                          onChange={(e) => setEnv({ ...env, EMA200_RETEST_SIDE: e.target.value })}
+                          className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                        >
+                          <option value="PUT">PUT Only</option>
+                          <option value="BOTH">Both (PUT + CALL)</option>
+                          <option value="CALL">CALL Only</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Add-On Cutoff</Label>
+                        <select
+                          value={String(env.EMA200_RETEST_CUTOFF || "13:30")}
+                          onChange={(e) => setEnv({ ...env, EMA200_RETEST_CUTOFF: e.target.value })}
+                          className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                        >
+                          <option value="12:00">12:00 IST</option>
+                          <option value="13:30">13:30 IST</option>
+                          <option value="14:15">14:15 IST</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Add-On Exit</Label>
+                        <select
+                          value={String(env.EMA200_RETEST_WICK_SL || "false")}
+                          onChange={(e) => setEnv({ ...env, EMA200_RETEST_WICK_SL: e.target.value })}
+                          className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
+                        >
+                          <option value="false">Ride with Lot #1 (200-EMA)</option>
+                          <option value="true">Tight Wick SL (+2p / +6p)</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
                 )}

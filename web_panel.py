@@ -101,6 +101,8 @@ _ENV_SAFE_KEYS = (
     "NO_MANUAL_TRADES",
     "ENABLE_EMA200_RETEST_ADDON",
     "EMA200_RETEST_WICK_SL",
+    "EMA200_RETEST_SIDE",
+    "EMA200_RETEST_CUTOFF",
     "MFE_TRAILING_LOCK",
     "EXPIRY_LOTS",
     "EXPIRY_INSTRUMENTS",
@@ -2279,6 +2281,16 @@ class PanelHandler(BaseHTTPRequestHandler):
                         for eng in _ENGINES_REF.values():
                             if hasattr(eng, "ema200_retest_wick_sl"):
                                 eng.ema200_retest_wick_sl = er_sl_on
+                    if "EMA200_RETEST_SIDE" in clean_updates:
+                        er_side = clean_updates["EMA200_RETEST_SIDE"].strip().upper() or "PUT"
+                        for eng in _ENGINES_REF.values():
+                            if hasattr(eng, "ema200_retest_side"):
+                                eng.ema200_retest_side = er_side
+                    if "EMA200_RETEST_CUTOFF" in clean_updates:
+                        er_cut = clean_updates["EMA200_RETEST_CUTOFF"].strip()[:5] or "13:30"
+                        for eng in _ENGINES_REF.values():
+                            if hasattr(eng, "ema200_retest_cutoff"):
+                                eng.ema200_retest_cutoff = er_cut
                     if "MFE_TRAILING_LOCK" in clean_updates:
                         mfe_mode = clean_updates["MFE_TRAILING_LOCK"].strip().lower() or "off"
                         for eng in _ENGINES_REF.values():
