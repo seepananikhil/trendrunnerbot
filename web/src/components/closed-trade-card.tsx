@@ -33,41 +33,42 @@ export function ClosedTradeCard({
   const opt = formatOptionParts(rawSym)
   const strat = formatStrategyLabel(setupLabel)
   const isLive = Boolean(trade.mode && trade.mode.toUpperCase().includes("LIVE"))
+  const hasMfe = Number(trade.max_fav || 0) > 0 || Number(trade.mfe_rs || 0) > 0
   return (
     <div
       onClick={onSelect}
       className={cn(
         onSelect && "cursor-pointer",
-        "p-3 rounded-xl border border-border/70 bg-card hover:bg-muted/30 hover:border-border transition-all shadow-2xs space-y-2"
+        "p-3 rounded-xl border border-border/70 border-l-[3px] bg-card hover:bg-muted/25 hover:border-border transition-all shadow-2xs space-y-2.5",
+        isProfitable ? "border-l-emerald-500" : "border-l-rose-500"
       )}
     >
-      {/* Row 1: Instrument Name + Expiry Pill | Right-Aligned P&L */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 space-y-1">
+      {/* Row 1: Instrument + Expiry | P&L + Points */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-bold text-sm text-foreground tracking-tight leading-tight" title={rawSym}>
+            <span className="font-bold text-sm text-foreground tracking-tight leading-none" title={rawSym}>
               {opt.name}
             </span>
             {opt.expiry && (
-              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-muted text-muted-foreground border border-border/60 shrink-0">
+              <span className="px-1.5 py-0.5 rounded-md text-[9px] font-mono font-semibold bg-muted/80 text-muted-foreground border border-border/60 shrink-0 leading-none">
                 {opt.expiry}
               </span>
             )}
           </div>
-          {/* Row 2: Mode · Side · Strategy · Qty · Time */}
+          {/* Row 2: Compact Meta Pills */}
           <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
-            {isLive ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shrink-0">
-                <span className="size-1 rounded-full bg-emerald-500" />
-                LIVE
-              </span>
-            ) : (
-              <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sky-500/15 text-sky-400 border border-sky-500/30 shrink-0">
-                PAPER
-              </span>
-            )}
             <span className={cn(
-              "px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0",
+              "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold shrink-0 leading-none",
+              isLive
+                ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30"
+                : "bg-sky-500/15 text-sky-400 border border-sky-500/30"
+            )}>
+              <span className={cn("size-1 rounded-full", isLive ? "bg-emerald-500" : "bg-sky-400")} />
+              {isLive ? "LIVE" : "PAPER"}
+            </span>
+            <span className={cn(
+              "px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 leading-none",
               isCall
                 ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
                 : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25"
@@ -75,7 +76,7 @@ export function ClosedTradeCard({
               {trade.side}
             </span>
             <span className={cn(
-              "px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0",
+              "px-1.5 py-0.5 rounded-md text-[9px] font-semibold shrink-0 leading-none",
               isVixTrap
                 ? "bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/25"
                 : "bg-muted text-foreground/80 border border-border/60"
@@ -83,49 +84,58 @@ export function ClosedTradeCard({
               {strat}
             </span>
             {trade.qty != null && (
-              <span className="text-muted-foreground font-mono">{trade.qty} qty</span>
+              <span className="text-muted-foreground font-mono text-[10px] leading-none">{trade.qty} qty</span>
             )}
           </div>
         </div>
 
         <div className="text-right shrink-0">
-          <div className={`text-base font-black font-mono tracking-tight leading-tight ${
+          <div className={cn(
+            "text-base font-black font-mono tracking-tight leading-tight",
             isProfitable ? "text-emerald-500 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"
-          }`}>
+          )}>
             {amount}
           </div>
-          <div className={`text-[11px] font-bold font-mono ${
+          <div className={cn(
+            "text-[11px] font-bold font-mono",
             isProfitable ? "text-emerald-600/80 dark:text-emerald-400/80" : "text-rose-600/80 dark:text-rose-400/80"
-          }`}>
+          )}>
             {pts >= 0 ? `+${pts.toFixed(1)}` : pts.toFixed(1)} pts
           </div>
         </div>
       </div>
 
-      {/* Row 3: Combined Entry/Exit Time + Price Flow + MFE Badge */}
-      <div className="flex flex-wrap gap-1.5 items-center justify-between px-2 py-1.5 rounded-lg bg-muted/40 border border-border/50 text-[11px] font-mono">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[10px] text-muted-foreground" title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}>
+      {/* Row 3: Clean Aligned Mini-Grid (Time | Price | Peak MFE) */}
+      <div
+        className={cn(
+          "grid gap-2 px-2.5 py-1.5 rounded-lg bg-muted/40 border border-border/50 font-mono",
+          hasMfe ? "grid-cols-3" : "grid-cols-2"
+        )}
+      >
+        <div className="min-w-0" title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}>
+          <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/80">Time</div>
+          <div className="text-[11px] font-semibold text-foreground truncate">
             {trade.entry ? String(trade.entry).slice(0, 5) : "—"} → {trade.exit ? String(trade.exit).slice(0, 5) : "Open"}
-          </span>
-          <span className="text-muted-foreground/40">·</span>
-          {buyPx > 0 ? (
-            <span className="flex items-center gap-1">
-              <span className="font-bold text-foreground">{ledger ? buyPx.toFixed(2) : "₹"+buyPx.toFixed(1)}</span>
-              <span className="text-muted-foreground/60 text-[10px]">→</span>
-              <span className="font-bold text-foreground">{ledger ? sellPx.toFixed(2) : sellPx > 0 ? `₹${sellPx.toFixed(1)}` : "Open"}</span>
-            </span>
-          ) : (
-            <span className="text-[10px] text-muted-foreground">Market Price</span>
-          )}
+          </div>
         </div>
 
-        {(Number(trade.max_fav || 0) > 0 || Number(trade.mfe_rs || 0) > 0) && (
-          <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-500 font-mono text-[9px] font-semibold">
-            MFE
-            {Number(trade.mfe_rs || 0) > 0 ? ` +₹${Math.round(Number(trade.mfe_rs)).toLocaleString("en-IN")}` : ""}
-            {Number(trade.max_fav || 0) > 0 ? ` (+${Number(trade.max_fav).toFixed(1)} pt)` : ""}
-          </span>
+        <div className="min-w-0">
+          <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/80">Price</div>
+          <div className="text-[11px] font-semibold text-foreground truncate">
+            {buyPx > 0
+              ? `${ledger ? buyPx.toFixed(1) : "₹" + buyPx.toFixed(1)} → ${ledger ? sellPx.toFixed(1) : sellPx > 0 ? "₹" + sellPx.toFixed(1) : "Open"}`
+              : "Market"}
+          </div>
+        </div>
+
+        {hasMfe && (
+          <div className="min-w-0 text-right">
+            <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/80">Peak (MFE)</div>
+            <div className="text-[11px] font-bold text-emerald-500 truncate">
+              {Number(trade.mfe_rs || 0) > 0 ? `+₹${Math.round(Number(trade.mfe_rs)).toLocaleString("en-IN")}` : ""}
+              {Number(trade.max_fav || 0) > 0 ? `${Number(trade.mfe_rs || 0) > 0 ? " · " : ""}+${Number(trade.max_fav).toFixed(0)}p` : ""}
+            </div>
+          </div>
         )}
       </div>
     </div>
