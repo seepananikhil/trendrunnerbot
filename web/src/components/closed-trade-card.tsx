@@ -58,7 +58,7 @@ export function ClosedTradeCard({
       onClick={onSelect}
       className={cn(
         onSelect && "cursor-pointer",
-        "px-3.5 py-3 rounded-xl border border-border/70 bg-card hover:bg-muted/20 hover:border-border transition-all shadow-2xs space-y-2.5"
+        "px-3.5 py-3 rounded-xl border border-border/70 bg-card hover:bg-muted/20 hover:border-border transition-all shadow-2xs space-y-2.5 overflow-hidden"
       )}
     >
       {/* Row 1 & Row 2: Instrument + Expiry + LIVE/PAPER | P&L, Strategy · Lots | Opt Pts (+Spot Pts) */}
@@ -90,7 +90,7 @@ export function ClosedTradeCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 text-[11px]">
+        <div className="flex items-center justify-between gap-2 text-[10.5px]">
           <div className="flex items-center gap-1.5 text-muted-foreground min-w-0">
             <span className={cn(
               "font-medium truncate",
@@ -131,38 +131,45 @@ export function ClosedTradeCard({
         </div>
       </div>
 
-      {/* Divider + Row 3: Time | Option Price | Spot Price */}
-      <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/50 font-mono text-[11px]">
-        <span
-          className="inline-flex items-center gap-1 text-muted-foreground whitespace-nowrap"
-          title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
-        >
-          <Clock className="size-3 opacity-60 shrink-0" />
-          <span className="text-foreground/90 font-medium">{trade.entry ? String(trade.entry).slice(0, 5) : "—"}</span>
-          <span className="opacity-45">→</span>
-          <span className="text-foreground/90 font-medium">{trade.exit ? String(trade.exit).slice(0, 5) : "Open"}</span>
-        </span>
+      {/* Divider + Row 3: Time | Option Price | Spot Price (only when distinct from option price) */}
+      {(() => {
+        const hasDistinctSpot = buyPx > 0 && ledger && Math.abs(buyPx - optIn) > 1
+        return (
+          <div className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap pt-2 border-t border-border/50 font-mono text-[10.5px]">
+            <span
+              className="inline-flex items-center gap-1 text-muted-foreground whitespace-nowrap"
+              title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
+            >
+              <Clock className="size-3 opacity-60 shrink-0" />
+              <span className="text-foreground/90 font-medium">{trade.entry ? String(trade.entry).slice(0, 5) : "—"}</span>
+              <span className="opacity-45">→</span>
+              <span className="text-foreground/90 font-medium">{trade.exit ? String(trade.exit).slice(0, 5) : "Open"}</span>
+            </span>
 
-        {optIn > 0 && (
-          <span className="text-foreground font-semibold whitespace-nowrap">
-            ₹{optIn.toFixed(1)}
-            <span className="mx-1 opacity-40 font-normal">→</span>
-            {optOut > 0 ? `₹${optOut.toFixed(1)}` : "Open"}
-          </span>
-        )}
+            {optIn > 0 ? (
+              <span className="text-foreground font-semibold whitespace-nowrap">
+                ₹{optIn.toFixed(1)}
+                <span className="mx-1 opacity-40 font-normal">→</span>
+                {optOut > 0 ? `₹${optOut.toFixed(1)}` : "Open"}
+              </span>
+            ) : buyPx > 0 && !ledger ? (
+              <span className="text-foreground font-semibold whitespace-nowrap">
+                ₹{buyPx.toFixed(1)}
+                <span className="mx-1 opacity-40 font-normal">→</span>
+                {sellPx > 0 ? `₹${sellPx.toFixed(1)}` : "Open"}
+              </span>
+            ) : null}
 
-        <span className="text-muted-foreground whitespace-nowrap">
-          {buyPx > 0 ? (
-            <>
-              {ledger ? buyPx.toFixed(1) : "₹" + buyPx.toFixed(1)}
-              <span className="mx-1 opacity-40">→</span>
-              {ledger ? sellPx.toFixed(1) : sellPx > 0 ? "₹" + sellPx.toFixed(1) : "Open"}
-            </>
-          ) : (
-            "—"
-          )}
-        </span>
-      </div>
+            {hasDistinctSpot && (
+              <span className="text-muted-foreground whitespace-nowrap">
+                {buyPx.toFixed(1)}
+                <span className="mx-1 opacity-40">→</span>
+                {sellPx > 0 ? sellPx.toFixed(1) : "Open"}
+              </span>
+            )}
+          </div>
+        )
+      })()}
     </div>
   )
 }
