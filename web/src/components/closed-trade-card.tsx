@@ -108,23 +108,28 @@ export function ClosedTradeCard({
         </div>
       </div>
 
-      {/* Row 3: Borderless Aligned 2-Col Mini-Grid (Time | Price) */}
-      <div className="grid grid-cols-2 gap-2 px-2.5 py-2 rounded-lg bg-muted/40 font-mono">
-        <div className="min-w-0" title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}>
-          <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/75">Time</div>
-          <div className="text-[11px] font-semibold text-foreground truncate">
-            {trade.entry ? String(trade.entry).slice(0, 5) : "—"} → {trade.exit ? String(trade.exit).slice(0, 5) : "Open"}
-          </div>
-        </div>
+      {/* Row 3: Sleek Single-Line Time & Spot Strip */}
+      <div className="flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg bg-muted/40 font-mono text-[11px]">
+        <span
+          className="text-muted-foreground whitespace-nowrap"
+          title={trade.exit_reason ? `Exit: ${trade.exit_reason.replace(/_/g, " ")}` : undefined}
+        >
+          <span className="text-foreground font-semibold">{trade.entry ? String(trade.entry).slice(0, 5) : "—"}</span>
+          <span className="mx-1 opacity-50">→</span>
+          <span className="text-foreground font-semibold">{trade.exit ? String(trade.exit).slice(0, 5) : "Open"}</span>
+        </span>
 
-        <div className="min-w-0 text-right">
-          <div className="text-[9px] font-sans uppercase tracking-wider text-muted-foreground/75">Price</div>
-          <div className="text-[11px] font-semibold text-foreground truncate">
-            {buyPx > 0
-              ? `${ledger ? buyPx.toFixed(1) : "₹" + buyPx.toFixed(1)} → ${ledger ? sellPx.toFixed(1) : sellPx > 0 ? "₹" + sellPx.toFixed(1) : "Open"}`
-              : "Market"}
-          </div>
-        </div>
+        <span className="text-muted-foreground whitespace-nowrap truncate">
+          {buyPx > 0 ? (
+            <>
+              <span className="text-foreground font-semibold">{ledger ? buyPx.toFixed(1) : "₹" + buyPx.toFixed(1)}</span>
+              <span className="mx-1 opacity-50">→</span>
+              <span className="text-foreground font-semibold">{ledger ? sellPx.toFixed(1) : sellPx > 0 ? "₹" + sellPx.toFixed(1) : "Open"}</span>
+            </>
+          ) : (
+            "Market"
+          )}
+        </span>
       </div>
     </div>
   )
