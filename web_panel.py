@@ -866,8 +866,9 @@ def _read_today_trades() -> list[dict]:
                     mode_u = str(r.get("mode") or ("PAPER" if "paper" in trades_csv.name.lower() else "LIVE")).strip().upper()
                     entry_t = str(r.get("entry") or r.get("entry_time") or "").strip()
                     opt_key = str(r.get("option_symbol") or r.get("option") or r.get("symbol") or "").strip().upper()
-                    side_u = str(r.get("side") or "").strip().upper()
-                    k = (d_str, mode_u, opt_key, entry_t[:5], side_u)
+                    side_raw = str(r.get("side") or "").strip().upper()
+                    side_norm = "CE" if side_raw in ("LONG", "CALL", "CE", "BUY") else ("PE" if side_raw in ("SHORT", "PUT", "PE", "SELL") else side_raw)
+                    k = (d_str, mode_u, opt_key, entry_t[:5], side_norm)
                     if k in seen:
                         continue
                     seen.add(k)

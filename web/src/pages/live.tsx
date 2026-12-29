@@ -2073,11 +2073,22 @@ export function LivePage() {
                         const buyPx = Number(trade.buy_price || 0)
                         const sellPx = Number(trade.sell_price || 0)
                         const isCall = trade.side === "CALL" || trade.side === "BUY" || trade.side === "CE"
-                        const stageRaw = String((trade as any).stage || (trade as any).setup || trade.trigger_label || trade.mode || "").toUpperCase()
-                        const stratRaw = String(trade.strategy || "").toUpperCase()
+                        const stageRaw = String((trade as any).stage || (trade as any).setup || trade.trigger_label || "").toUpperCase()
+                        const stratRaw = String((trade as any).strategy_id || trade.strategy || "").toUpperCase()
+                        const reasonRaw = String(trade.exit_reason || "").toUpperCase()
+                        const isMidpoint = stratRaw.includes("MIDPOINT") || stageRaw.includes("MIDPOINT") || reasonRaw.includes("MIDPOINT") || reasonRaw.includes("MID_WICK")
+                        const isExpiry = stratRaw.includes("EXPIRY") || stageRaw.includes("EXPIRY")
                         const isVixTrap = stageRaw.includes("TRAP") || stratRaw.includes("TRAP")
                         const isReentry = stageRaw.includes("REENTRY") || stratRaw.includes("REENTRY")
-                        const setupLabel = isVixTrap ? "VIX Trap" : isReentry ? "Re-Entry Runner" : "Trend Runner"
+                        const setupLabel = isMidpoint
+                          ? "50% Midpoint"
+                          : isExpiry
+                          ? "TR Expiry"
+                          : isVixTrap
+                          ? "VIX Trap"
+                          : isReentry
+                          ? "Re-Entry Runner"
+                          : "Trend Runner"
 
                         return (
                           <ClosedTradeCard key={idx} trade={trade} onSelect={() => handleSelectTrade(trade)}

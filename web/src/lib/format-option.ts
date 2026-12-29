@@ -25,7 +25,7 @@ export function formatStrategyLabel(raw?: string | null, fallback = "Trend Runne
   const u = s.toUpperCase()
   if (u === "KOTAK_LIVE" || u.includes("KOTAK")) return "Trend Runner"
   if (u.includes("EXPIRY")) return "TR Expiry"
-  if (u.includes("MIDPOINT")) return "50% Midpoint"
+  if (u.includes("MIDPOINT") || u.includes("MID_WICK")) return "50% Midpoint"
   if (u.includes("SWING5")) return "5-Bar Swing"
   if (u.includes("TRAP")) return "VIX Trap"
   if (u.includes("REENTRY")) return "Re-Entry"
