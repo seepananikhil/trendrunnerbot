@@ -914,22 +914,6 @@ def strategy_runner_loop(symbol: str, expiry_sidecar: bool = False) -> None:
                                             curve[-1][1] = opt_rs
                                     pos_snap["mfe_rs"] = live_pos["mfe_rs"]
                                     pos_snap["pnl_curve"] = list(curve) if isinstance(curve, list) else []
-                                    # Check MFE Trailing Lock (default: 3k_keep70, per-lot Rupee scaling)
-                                    mfe_mode = str(getattr(engine, "mfe_trailing_lock", "3k_keep70") or "3k_keep70").lower()
-                                    if mfe_mode in ("3k_keep70", "4k_gap2k"):
-                                        mfe_v = float(live_pos.get("mfe_rs") or 0.0)
-                                        arm_v = (3000.0 if mfe_mode == "3k_keep70" else 4000.0) * lots
-                                        if mfe_v >= arm_v:
-                                            floor_v = (mfe_v * 0.70) if mfe_mode == "3k_keep70" else (mfe_v - 2000.0 * lots)
-                                            pos_snap["mfe_floor_rs"] = round(floor_v, 2)
-                                            if opt_rs <= floor_v and not expiry_sidecar:
-                                                logger.warning(f"[{log_tag}] MFE Trailing Lock hit ({mfe_mode}): PnL {opt_rs:+.0f} <= Floor {floor_v:+.0f} (Peak {mfe_v:+.0f})")
-                                                try:
-                                                    ex_res = engine.force_exit(spot_px, t1m, reason="MFE_LOCK")
-                                                    if ex_res:
-                                                        logger.info(f"[{log_tag}] MFE_LOCK Exit: {ex_res}")
-                                                except Exception as _mfe_exc:
-                                                    logger.error(f"[{log_tag}] MFE_LOCK exit failed: {_mfe_exc}")
                     except Exception:
                         pass
             BOT_TELEMETRY[eng_key] = {

@@ -498,9 +498,6 @@ function ActiveStrategyPositionCard({
               {Number(pos.max_fav || 0) > 0 ? `${Number(pos.mfe_rs || 0) > 0 ? " " : ""}(+${Number(pos.max_fav).toFixed(1)} pt)` : ""}
             </b>
           </span>
-          {pos.mfe_floor_rs != null && (
-            <span className="text-emerald-500 font-semibold">Floor +₹{Math.round(Number(pos.mfe_floor_rs)).toLocaleString("en-IN")}</span>
-          )}
         </div>
       )}
     </div>

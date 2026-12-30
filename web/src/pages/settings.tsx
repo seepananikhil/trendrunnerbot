@@ -42,7 +42,6 @@ export function SettingsPage() {
     EMA200_RETEST_WICK_SL: "false",
     EMA200_RETEST_SIDE: "PUT",
     EMA200_RETEST_CUTOFF: "14:30",
-    MFE_TRAILING_LOCK: "3k_keep70",
     EXPIRY_LOTS: "1",
     EXPIRY_INSTRUMENTS: "BOTH",
     EXPIRY_STRIKE_MODE: "atm",
@@ -289,7 +288,6 @@ export function SettingsPage() {
       EMA200_RETEST_WICK_SL: "false",
     EMA200_RETEST_SIDE: "PUT",
     EMA200_RETEST_CUTOFF: "14:30",
-      MFE_TRAILING_LOCK: "3k_keep70",
       EXPIRY_LOTS: "1",
       EXPIRY_INSTRUMENTS: "BOTH",
       EXPIRY_STRIKE_MODE: "atm",
@@ -662,15 +660,9 @@ export function SettingsPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label>Trailing SL Mode</Label>
-                    <select
-                      value={String(env.MFE_TRAILING_LOCK || "3k_keep70")}
-                      onChange={(e) => setEnv({ ...env, MFE_TRAILING_LOCK: e.target.value })}
-                      className="w-full h-8 rounded-md border border-input bg-background px-2.5 py-0 text-[11px] font-semibold"
-                    >
-                      <option value="3k_keep70">1m 200-EMA + ₹3k/lot → Keep 70% Peak</option>
-                      <option value="4k_gap2k">1m 200-EMA + ₹4k/lot → Peak − ₹2k/lot</option>
-                      <option value="off">1m 200-EMA only (10p / 30p buffer)</option>
-                    </select>
+                    <div className="w-full h-8 rounded-md border border-input bg-muted/40 px-2.5 flex items-center text-[11px] font-semibold text-muted-foreground">
+                      1m 200-EMA only (10p / 30p buffer) — Locked
+                    </div>
                   </div>
                   <div className="space-y-1.5">
                     <Label>Add-On (Lot #2)</Label>

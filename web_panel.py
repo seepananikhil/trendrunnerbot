@@ -103,7 +103,6 @@ _ENV_SAFE_KEYS = (
     "EMA200_RETEST_WICK_SL",
     "EMA200_RETEST_SIDE",
     "EMA200_RETEST_CUTOFF",
-    "MFE_TRAILING_LOCK",
     "EXPIRY_LOTS",
     "EXPIRY_INSTRUMENTS",
     "EXPIRY_STRIKE_MODE",
@@ -2301,11 +2300,6 @@ class PanelHandler(BaseHTTPRequestHandler):
                         for eng in _ENGINES_REF.values():
                             if hasattr(eng, "ema200_retest_cutoff"):
                                 eng.ema200_retest_cutoff = er_cut
-                    if "MFE_TRAILING_LOCK" in clean_updates:
-                        mfe_mode = clean_updates["MFE_TRAILING_LOCK"].strip().lower() or "off"
-                        for eng in _ENGINES_REF.values():
-                            if hasattr(eng, "mfe_trailing_lock"):
-                                eng.mfe_trailing_lock = mfe_mode
 
                     neo_changed = any(k.startswith("NEO_") for k in clean_updates)
                     tg_changed = any(k.startswith("TELEGRAM_") for k in clean_updates)
