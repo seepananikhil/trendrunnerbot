@@ -50,8 +50,8 @@ ENABLE_CALL_BREAKOUTS: bool = True  # Hardened #6: Gap Up + 09:40-10:00 + VIX Δ
 CALL_REQUIRE_GAP_UP: bool = True
 VIX_CRUSH_MIN_LEVEL: float = 15.0
 VIX_CRUSH_SMA_DAYS: int = 20
-MIN_TREND_VIX_LEVEL: float = 12.5  # Locked: +₹44.2k net vs 14.0 (PF 1.61, ₹+2.05L, DD ₹30.7k in 2021-2026 Real W1)
-MIN_TREND_VIX_EXPANDING_LEVEL: float = 12.5
+MIN_TREND_VIX_LEVEL: float = 0.0  # Removed: low-VIX breakouts w/ outside_or_ema5 had PF 7.90 (<12.5) & PF 2.47 (12.5-14.0)
+MIN_TREND_VIX_EXPANDING_LEVEL: float = 0.0
 DUAL_ACTIVATION_WINDOW_SECS: int = 3600
 SLOW_VIX_PUT_START_TIME: str = "10:15"
 SLOW_VIX_PUT_END_TIME: str = "10:45"
@@ -270,14 +270,8 @@ def is_vix_crush_regime(vix_level: float, vix_sma20: float) -> bool:
 
 
 def is_vix_below_min(vix_level: float, vix_sma20: float = 0.0) -> bool:
-    """Return True when India VIX is below 14.0 and not an expanding (>=12.5 and >20d SMA) regime."""
-    if vix_level <= 0.0:
-        return False
-    if vix_level >= MIN_TREND_VIX_LEVEL:
-        return False
-    if vix_level >= MIN_TREND_VIX_EXPANDING_LEVEL and vix_sma20 > 0.0 and vix_level > vix_sma20:
-        return False
-    return True
+    """Low-VIX blocker disabled (MIN_TREND_VIX_LEVEL=0.0)."""
+    return False
 
 
 def is_ema20_armed(symbol: str, max_fav: float) -> bool:

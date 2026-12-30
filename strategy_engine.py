@@ -134,6 +134,78 @@ def get_vix_level_and_sma20(date_str: str) -> tuple[float, float]:
     return res
 
 
+_DAILY_STRUCTURE_CACHE: Dict[tuple[str, str], tuple[float, float, float, float]] = {}
+
+
+def get_daily_structure(symbol: str, date_str: str) -> tuple[float, float, float, float]:
+    """Return strictly prior-day (pdh, pdl, prev_close, daily_ema5) for date_str. Zero lookahead."""
+    sym_l = str(symbol or "NIFTY").strip().lower()
+    key = (sym_l, str(date_str))
+    if key in _DAILY_STRUCTURE_CACHE:
+        return _DAILY_STRUCTURE_CACHE[key]
+
+    rows: list[tuple[str, float, float, float]] = []
+    seen_dates: set[str] = set()
+
+    # 1. Read recent live 1m files first (most up-to-date for VM deployments)
+    try:
+        for lf in sorted(LIVE_DIR.glob(f"{sym_l}_1min_*.csv")):
+            d_part = lf.stem.replace(f"{sym_l}_1min_", "")[:10]
+            if len(d_part) != 10 or d_part >= date_str:
+                continue
+            try:
+                sdf = pd.read_csv(lf)
+                if sdf.empty:
+                    continue
+                cols = {c.lower(): c for c in sdf.columns}
+                hc, lc, cc = cols.get("high"), cols.get("low"), cols.get("close")
+                if not (hc and lc and cc):
+                    continue
+                rows.append((d_part, float(sdf[hc].max()), float(sdf[lc].min()), float(sdf[cc].iloc[-1])))
+                seen_dates.add(d_part)
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    # 2. Backfill from latest historical 1m CSV if fewer than 10 prior days
+    if len(rows) < 10:
+        hist_dir = CAPTURED_DIR / ("dhan_sensex" if sym_l == "sensex" else "dhan_nifty50") / "1min"
+        if hist_dir.exists():
+            try:
+                hfiles = sorted(hist_dir.glob("*.csv"))
+                for hf in reversed(hfiles[-2:]):
+                    sdf = pd.read_csv(hf)
+                    cols = {c.lower(): c for c in sdf.columns}
+                    tc = cols.get("timestamp") or cols.get("datetime") or cols.get("date")
+                    hc, lc, cc = cols.get("high"), cols.get("low"), cols.get("close")
+                    if not (tc and hc and lc and cc):
+                        continue
+                    ts = pd.to_datetime(sdf[tc], format="mixed")
+                    sdf["_d"] = ts.dt.strftime("%Y-%m-%d")
+                    sub = sdf[(sdf["_d"] < date_str) & (~sdf["_d"].isin(seen_dates))]
+                    if sub.empty:
+                        continue
+                    for d_val, g in sub.groupby("_d"):
+                        rows.append((str(d_val), float(g[hc].max()), float(g[lc].min()), float(g[cc].iloc[-1])))
+                        seen_dates.add(str(d_val))
+                    if len(rows) >= 20:
+                        break
+            except Exception:
+                pass
+
+    if not rows:
+        return (0.0, 0.0, 0.0, 0.0)
+
+    rows.sort(key=lambda x: x[0])
+    _, pdh, pdl, prev_close = rows[-1]
+    closes = pd.Series([r[3] for r in rows], dtype=float)
+    ema5 = float(closes.ewm(span=5, adjust=False).mean().iloc[-1])
+    res = (pdh, pdl, prev_close, ema5)
+    _DAILY_STRUCTURE_CACHE[key] = res
+    return res
+
+
 def _lookup_vix_csv(date_str: str) -> Optional[float]:
     for fname in ("india_vix_daily.csv", "india_vix_10y.csv"):
         vix_csv = CAPTURED_DIR / fname
@@ -977,6 +1049,20 @@ class TrendRunnerPaperEngine:
             if self.entry_gate_fn is not None and not self.entry_gate_fn(self.symbol, sig, t_str):
                 return None
             entry_px = next_bar_open if next_bar_open is not None else c
+
+            # Locked Multi-Day Structure Filter: Outside PDH/PDL OR With Daily EMA5 (zero lookahead)
+            if self.strategy_id in ("trend_runner", "trend_runner_sensex"):
+                pdh, pdl, prev_close, ema5 = get_daily_structure(self.symbol, str(day_str or self.current_day_str))
+                if pdh > 0.0 and pdl > 0.0 and ema5 > 0.0:
+                    is_outside = (entry_px > pdh) if sig == "LONG" else (entry_px < pdl)
+                    is_ema5_ok = (prev_close >= ema5) if sig == "LONG" else (prev_close <= ema5)
+                    if not (is_outside or is_ema5_ok):
+                        logger.info(
+                            f"[{self.symbol}] Skipped {sig} entry @ {entry_px:.1f}: inside PDH/PDL & counter-EMA5 "
+                            f"(PDH={pdh:.1f}, PDL={pdl:.1f}, prevC={prev_close:.1f}, EMA5={ema5:.1f})"
+                        )
+                        return None
+
             is_sx = (self.symbol == "SENSEX")
 
             if stage_name == "VIX_TRAP":
