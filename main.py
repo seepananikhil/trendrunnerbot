@@ -1139,6 +1139,32 @@ def main() -> None:
         name="vwap-cvd-b1m-paper",
     ).start()
 
+    from morning_fno_runner import run_morning_fno_paper_loop
+    threading.Thread(
+        target=run_morning_fno_paper_loop,
+        kwargs={
+            "stop_event": STOP_EVENT,
+            "is_enabled_fn": lambda: __import__("strategy_registry").is_strategy_enabled("morning_fno", load_portfolio_config()),
+            "get_settings_fn": lambda: (load_portfolio_config().get("morning_fno_settings") or {}),
+            "notify_fn": notify_system,
+            "engines_dict": LIVE_ENGINES,
+        },
+        daemon=True,
+        name="morning-fno-paper",
+    ).start()
+
+    from orderflow_runner import run_orderflow_paper_loop
+    threading.Thread(
+        target=run_orderflow_paper_loop,
+        kwargs={
+            "stop_event": STOP_EVENT,
+            "is_enabled_fn": lambda sid: __import__("strategy_registry").is_strategy_enabled(sid, load_portfolio_config()),
+            "notify_fn": notify_system,
+        },
+        daemon=True,
+        name="orderflow-paper",
+    ).start()
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 

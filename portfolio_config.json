@@ -20,7 +20,11 @@
     "trend_runner_expiry_sensex": true,
     "midpoint": true,
     "midpoint_sensex": true,
-    "vwap_cvd_b1m": true
+    "vwap_cvd_b1m": true,
+    "morning_fno": true,
+    "futures_1m_sustained_vwap_cvd": true,
+    "futures_1m_sust_vwap_cvd_runner": true,
+    "futures_box_cvd_bo": true
   },
   "nifty_settings": {
     "initial_sl_pts": 60.0,
@@ -43,7 +47,19 @@
     "trend_runner_expiry_sensex": "paper",
     "midpoint": "paper",
     "midpoint_sensex": "paper",
-    "vwap_cvd_b1m": "paper"
+    "vwap_cvd_b1m": "paper",
+    "morning_fno": "paper",
+    "futures_1m_sustained_vwap_cvd": "paper",
+    "futures_1m_sust_vwap_cvd_runner": "paper",
+    "futures_box_cvd_bo": "paper"
+  },
+  "morning_fno_settings": {
+    "capital_per_trade": 100000.0,
+    "max_per_side": 5,
+    "sl_pct": 0.8,
+    "tgt_pct": 1.6,
+    "be_trigger_pct": 0.8,
+    "poll_seconds": 60
   },
   "vwap_cvd_b1m_settings": {
     "option_side_mode": "buy_atm",

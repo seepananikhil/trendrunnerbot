@@ -108,6 +108,8 @@ _ENV_SAFE_KEYS = (
     "EXPIRY_INSTRUMENTS",
     "EXPIRY_STRIKE_MODE",
     "EXPIRY_NIFTY_TARGET_PTS",
+    "EXPIRY_SIDE_FILTER",
+    "EXPIRY_MAX_ENTRY_PREMIUM",
     "EXPIRY_SENSEX_TARGET_PTS",
 )
 _ENGINES_REF: dict = {}
@@ -2261,6 +2263,14 @@ class PanelHandler(BaseHTTPRequestHandler):
                             eng = _ENGINES_REF.get("nifty_expiry")
                             if eng and hasattr(eng, "target_pts"):
                                 eng.target_pts = t_pts if t_pts > 0 else None
+                        except ValueError:
+                            pass
+                    if "EXPIRY_MAX_ENTRY_PREMIUM" in clean_updates:
+                        try:
+                            mp = float(clean_updates["EXPIRY_MAX_ENTRY_PREMIUM"])
+                            eng = _ENGINES_REF.get("nifty_expiry")
+                            if eng and hasattr(eng, "max_entry_premium"):
+                                eng.max_entry_premium = max(0.0, mp)
                         except ValueError:
                             pass
                     if "EXPIRY_SENSEX_TARGET_PTS" in clean_updates:

@@ -375,6 +375,7 @@ class TrendRunnerPaperEngine:
         self.vix_call_th = vix_call_th if vix_call_th is not None else vix_th
         self.vix_put_th = vix_put_th if vix_put_th is not None else 0.0
         self.target_pts = target_pts
+        self.max_entry_premium: float = float(kwargs.get("max_entry_premium", 0.0) or 0.0)
         self.be_trigger = be_trigger
         self.be_lock = be_lock
         self.r1_trigger = r1_trigger
@@ -1096,6 +1097,11 @@ class TrendRunnerPaperEngine:
 
             if opt_entry_px <= 0.0:
                 print(f"  [Warning] No real option quote available for {opt_symbol}; leaving option_entry_price=0.0")
+
+            max_ep = float(getattr(self, "max_entry_premium", 0.0) or 0.0)
+            if max_ep > 0.0 and opt_entry_px > max_ep:
+                logger.info(f"[{self.symbol}] Skipped entry {opt_symbol}: premium Rs {opt_entry_px:.1f} > max Rs {max_ep:.1f}")
+                return None
 
             self.active_position = {
                 "trade_num": trade_num,
