@@ -1588,12 +1588,12 @@ class PanelHandler(BaseHTTPRequestHandler):
                 cc = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "public, max-age=3600"
                 self._send_bytes(200, ctype or "application/octet-stream", body, extra_headers={"Cache-Control": cc})
                 return
-            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/swing", "/logs", "/settings", "/playground", "/login") and (WEB_DIST / "index.html").is_file():
+            if parsed_path in ("/", "/live", "/scalp", "/paper", "/performance", "/swing", "/orderflow", "/logs", "/settings", "/playground", "/login") and (WEB_DIST / "index.html").is_file():
                 body = (WEB_DIST / "index.html").read_bytes()
                 self._send_bytes(200, "text/html; charset=utf-8", body, extra_headers={"Cache-Control": "no-store"})
                 return
 
-        if parsed_path in ("/", "/scalp", "/performance", "/swing", "/logs", "/live", "/paper", "/settings", "/playground", "/login"):
+        if parsed_path in ("/", "/scalp", "/performance", "/swing", "/orderflow", "/logs", "/live", "/paper", "/settings", "/playground", "/login"):
             self._send_json(503, {"error": "React UI build missing (web/dist/index.html). Run npm run build in web/."})
             return
 
@@ -1712,6 +1712,143 @@ class PanelHandler(BaseHTTPRequestHandler):
         if parsed_path == "/api/swing/state":
             from swing.swing_runner import get_swing_state
             self._send_json(200, get_swing_state())
+            return
+
+        if parsed_path == "/api/orderflow/state":
+            import csv as _csv
+            today_s = datetime.now(IST).strftime("%Y-%m-%d")
+            cfg = {}
+            try:
+                cfg_p = ROOT / "portfolio_config.json"
+                if cfg_p.exists():
+                    cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+            except Exception:
+                cfg = {}
+            setups_cfg = cfg.get("setups") or {}
+            modes_cfg = cfg.get("modes") or {}
+            of_ids = [
+                ("vwap_cvd_b1m", "VWAP+CVD B_1m E1"),
+                ("futures_1m_sustained_vwap_cvd", "Fut 1m Sust VWAP + CVD"),
+                ("futures_1m_sust_vwap_cvd_runner", "Fut 1m Sust VWAP + CVD (Runner)"),
+                ("futures_box_cvd_bo", "Fut 6b Box + CVD (Vol>=1.2x)"),
+                ("futures_vwap_1sd_cvd", "Fut 5m VWAP 1SD + CVD"),
+                ("futures_pdh_pdl_absorption", "Fut PDH/PDL Trap (Vol>=1.5x)"),
+            ]
+            trades: list[dict] = []
+            # 1. vwap_cvd_b1m forward_trades.csv
+            p_b1m = ROOT / "paper" / "vwap_cvd_b1m" / "forward_trades.csv"
+            if p_b1m.exists():
+                try:
+                    with p_b1m.open("r", encoding="utf-8", errors="replace") as f:
+                        for r in _csv.DictReader(f):
+                            trades.append({
+                                "date": str(r.get("date") or ""),
+                                "strategy_id": "vwap_cvd_b1m",
+                                "side": str(r.get("side") or ""),
+                                "spot_strike": str(r.get("spot_strike") or ""),
+                                "entry_time": str(r.get("entry_time") or ""),
+                                "exit_time": str(r.get("exit_time") or ""),
+                                "entry_price": float(r.get("entry_px") or 0.0),
+                                "exit_price": float(r.get("exit_px") or 0.0),
+                                "pnl_points": float(r.get("idx_pts") or 0.0),
+                                "pnl_rupees": float(r.get("opt_net_inr") or 0.0),
+                                "reason": str(r.get("reason") or ""),
+                                "shadow": (
+                                    f"E3:{r.get('e3_idx_pts','')}p ({r.get('e3_exit_reason','')}) | "
+                                    f"E4:{r.get('e4_idx_pts','')}p ({r.get('e4_exit_reason','')})"
+                                ) if r.get("e3_exit_reason") or r.get("e4_exit_reason") else "",
+                            })
+                except Exception:
+                    pass
+            # 2. orderflow forward_trades.csv
+            p_of = ROOT / "paper" / "orderflow" / "forward_trades.csv"
+            if p_of.exists():
+                try:
+                    with p_of.open("r", encoding="utf-8", errors="replace") as f:
+                        for r in _csv.DictReader(f):
+                            pts = float(r.get("pnl_points") or 0.0)
+                            trades.append({
+                                "date": str(r.get("date") or ""),
+                                "strategy_id": str(r.get("strategy_id") or ""),
+                                "side": str(r.get("side") or ""),
+                                "spot_strike": str(r.get("spot_strike") or ""),
+                                "entry_time": str(r.get("entry_time") or ""),
+                                "exit_time": str(r.get("exit_time") or ""),
+                                "entry_price": float(r.get("entry_price") or 0.0),
+                                "exit_price": float(r.get("exit_price") or 0.0),
+                                "pnl_points": pts,
+                                "pnl_rupees": round(pts * 0.50 * 65.0, 0),
+                                "reason": str(r.get("reason") or ""),
+                                "shadow": "",
+                            })
+                except Exception:
+                    pass
+            trades.sort(key=lambda x: (x["date"], x["entry_time"]), reverse=True)
+
+            # Summary per strategy
+            strat_rows = []
+            for sid, label in of_ids:
+                sub = [t for t in trades if t["strategy_id"] == sid]
+                wins = sum(1 for t in sub if t["pnl_points"] > 0)
+                en = bool(setups_cfg.get(sid, sid != "futures_vwap_1sd_cvd" and sid != "futures_pdh_pdl_absorption"))
+                md = str(modes_cfg.get(sid) or "paper").upper()
+                strat_rows.append({
+                    "id": sid,
+                    "label": label,
+                    "enabled": en,
+                    "mode": "OFF" if not en else md,
+                    "trades": len(sub),
+                    "today_trades": sum(1 for t in sub if t["date"] == today_s),
+                    "wins": wins,
+                    "win_rate": round(100.0 * wins / len(sub), 1) if sub else 0.0,
+                    "net_points": round(sum(t["pnl_points"] for t in sub), 2),
+                    "net_rupees": round(sum(t["pnl_rupees"] for t in sub), 0),
+                })
+
+            # Latest futures bar summary (today)
+            bar_info: dict = {"count": 0, "first_hm": "", "last_hm": "", "last_close": 0.0, "total_vol": 0.0, "vwap": 0.0, "cvd_pol": 0.0}
+            for bp in (ROOT / "paper" / "orderflow" / f"bars_{today_s}.csv", ROOT / "paper" / "vwap_cvd_b1m" / f"bars_{today_s}.csv"):
+                if bp.exists():
+                    try:
+                        with bp.open("r", encoding="utf-8", errors="replace") as f:
+                            rows = list(_csv.DictReader(f))
+                        if rows:
+                            pv = vv = cvd_p = 0.0
+                            for r in rows:
+                                o_ = float(r.get("Open") or 0); h_ = float(r.get("High") or 0)
+                                l_ = float(r.get("Low") or 0); c_ = float(r.get("Close") or 0)
+                                v_ = float(r.get("Volume") or 0)
+                                pv += ((h_ + l_ + c_) / 3.0) * v_
+                                vv += v_
+                                if c_ > o_: cvd_p += v_
+                                elif c_ < o_: cvd_p -= v_
+                            bar_info = {
+                                "count": len(rows),
+                                "first_hm": str(rows[0].get("Timestamp") or "")[11:16],
+                                "last_hm": str(rows[-1].get("Timestamp") or "")[11:16],
+                                "last_close": round(float(rows[-1].get("Close") or 0), 2),
+                                "total_vol": round(vv, 0),
+                                "vwap": round(pv / vv, 2) if vv > 0 else 0.0,
+                                "cvd_pol": round(cvd_p, 0),
+                            }
+                            break
+                    except Exception:
+                        pass
+
+            of_logs = [
+                ln for ln in _read_recent_logs(limit=400)
+                if ("ORDERFLOW" in ln or "VWAP_CVD_B1M" in ln)
+            ][-40:]
+
+            self._send_json(200, {
+                "ok": True,
+                "date": today_s,
+                "symbol": str((cfg.get("vwap_cvd_b1m_settings") or {}).get("fut_symbol") or "NIFTY27JANFUT"),
+                "bars": bar_info,
+                "strategies": strat_rows,
+                "trades": trades[:100],
+                "recent_logs": of_logs,
+            })
             return
 
         if parsed_path == "/api/state":

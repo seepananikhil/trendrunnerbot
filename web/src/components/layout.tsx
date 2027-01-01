@@ -60,6 +60,10 @@ export function Layout({ children }: { children: ReactNode }) {
               <TrendingUp className="size-3.5" />
               <span>Swing</span>
             </NavLink>
+            <NavLink to="/orderflow" className={linkCls}>
+              <Activity className="size-3.5" />
+              <span>Order Flow</span>
+            </NavLink>
             <NavLink to="/logs" className={linkCls}>
               <Terminal className="size-3.5" />
               <span>Logs</span>

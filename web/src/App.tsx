@@ -14,6 +14,7 @@ const PaperPage = lazy(() => import("@/pages/paper").then(m => ({ default: m.Pap
 const SettingsPage = lazy(() => import("@/pages/settings").then(m => ({ default: m.SettingsPage })))
 const PlaygroundPage = lazy(() => import("@/pages/playground").then(m => ({ default: m.PlaygroundPage })))
 const SwingPage = lazy(() => import("@/pages/swing").then(m => ({ default: m.SwingPage })))
+const OrderFlowPage = lazy(() => import("@/pages/orderflow").then(m => ({ default: m.OrderFlowPage })))
 const LoginPage = lazy(() => import("@/pages/login").then(m => ({ default: m.LoginPage })))
 
 function PageFallback() {
@@ -46,6 +47,7 @@ export function App() {
                             <Route path="/scalp" element={<ManualTradingPage />} />
                             <Route path="/performance" element={<PaperPage />} />
                             <Route path="/swing" element={<SwingPage />} />
+                            <Route path="/orderflow" element={<OrderFlowPage />} />
                             <Route path="/paper" element={<Navigate to="/performance" replace />} />
                             <Route path="/settings" element={<SettingsPage />} />
                             <Route path="/playground" element={<PlaygroundPage />} />
