@@ -81,8 +81,20 @@ def _collect_client_files() -> list[tuple[Path, str]]:
     return items
 
 
+def _is_backup_allowed() -> bool:
+    """Only push client backups from Linux servers (OCI) unless explicitly enabled."""
+    flag = str(os.getenv("ENABLE_GITHUB_BACKUP", "") or "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    return os.name != "nt"
+
+
 def backup_client_data(reason: str = "eod") -> dict:
     """Copy non-secret client CSVs to a temp repo on branch `clients/<NEO_UCC>` and push."""
+    if not _is_backup_allowed():
+        return {"ok": False, "message": "GitHub backup disabled on local Windows (server-only to avoid conflicts)."}
     files = _collect_client_files()
     if not files:
         return {"ok": False, "message": "No client performance or order files to back up yet."}
@@ -196,7 +208,11 @@ def restore_client_data_if_missing() -> dict:
 
 
 def start_eod_backup_scheduler(stop_event: Optional[threading.Event] = None) -> None:
-    """Run an automatic EOD backup once per weekday after 15:40 IST."""
+    """Run an automatic EOD backup once per weekday after 15:40 IST (Linux server only)."""
+    if not _is_backup_allowed():
+        logger.info("[BACKUP] Disabled on local Windows (server-only to avoid conflicts).")
+        return
+
     def _loop() -> None:
         try:
             res = restore_client_data_if_missing()
@@ -229,7 +245,12 @@ UPDATE_STAMP_FILE = ROOT / "data" / ".last_auto_update"
 
 
 def start_midnight_auto_update_scheduler(stop_event: Optional[threading.Event] = None) -> None:
-    """Check origin/main once daily at midnight (00:00-00:10 IST); backup client CSVs then update & restart."""
+    """Check origin/main once daily at midnight (00:00-00:15 IST); Linux server only unless ENABLE_AUTO_UPDATE=true."""
+    au_flag = str(os.getenv("ENABLE_AUTO_UPDATE", "") or "").strip().lower()
+    if au_flag in ("0", "false", "no") or (au_flag not in ("1", "true", "yes") and os.name == "nt"):
+        logger.info("[AUTO-UPDATE] Disabled on local Windows (server-only to avoid conflicts).")
+        return
+
     def _loop() -> None:
         while not (stop_event and stop_event.is_set()):
             try:
