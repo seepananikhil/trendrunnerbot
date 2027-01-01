@@ -1,9 +1,18 @@
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { NavLink, useLocation } from "react-router-dom"
 import { useTheme } from "next-themes"
-import { Activity, Terminal, FileText, FlaskConical, Moon, Settings, Sun, TrendingUp, Zap } from "lucide-react"
+import { Activity, ArrowUpCircle, RefreshCw, Terminal, FileText, FlaskConical, Moon, Settings, Sun, TrendingUp, X, Zap } from "lucide-react"
 import { useStatus } from "@/lib/status"
 import { cn } from "@/lib/utils"
+
+interface UpdateInfo {
+  ok: boolean
+  available: boolean
+  local_sha: string
+  remote_sha: string
+  behind_count: number
+  commits: string[]
+}
 
 export function Layout({ children }: { children: ReactNode }) {
   const { status } = useStatus()
@@ -15,10 +24,56 @@ export function Layout({ children }: { children: ReactNode }) {
   const kotakInfo = (status as { kotak?: { connected?: boolean } } | null)?.kotak
   const kotakOk = Boolean(kotakInfo?.connected)
   const appTitle = "AlgoNeo"
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [updateModalOpen, setUpdateModalOpen] = useState(false)
+  const [dismissedSha, setDismissedSha] = useState<string>("")
+  const [updating, setUpdating] = useState(false)
+  const [updateMsg, setUpdateMsg] = useState<string>("")
 
   useEffect(() => {
     document.title = appTitle
   }, [appTitle])
+
+  useEffect(() => {
+    let stopped = false
+    const check = async () => {
+      try {
+        const res = await fetch("/api/update/status", { cache: "no-store" })
+        if (!res.ok || stopped) return
+        const d: UpdateInfo = await res.json()
+        if (!stopped && d?.ok) setUpdateInfo(d)
+      } catch {
+        // ignore transient network errors
+      }
+    }
+    void check()
+    const id = setInterval(() => void check(), 5 * 60 * 1000)
+    return () => {
+      stopped = true
+      clearInterval(id)
+    }
+  }, [])
+
+  const applyUpdate = async () => {
+    setUpdating(true)
+    setUpdateMsg("Pulling latest code from origin/main...")
+    try {
+      const res = await fetch("/api/update/apply", { method: "POST" })
+      const d = await res.json()
+      if (!res.ok || !d?.ok) {
+        setUpdateMsg(`Update failed: ${d?.error || "Unknown error"}`)
+        setUpdating(false)
+        return
+      }
+      setUpdateMsg(`Updated to ${d.sha}. Restarting server... reloading in 6s`)
+      setTimeout(() => {
+        window.location.reload()
+      }, 6500)
+    } catch (e) {
+      setUpdateMsg(`Update failed: ${String(e)}`)
+      setUpdating(false)
+    }
+  }
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     cn(
@@ -80,6 +135,17 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
 
         <div className="flex items-center gap-2">
+          {updateInfo?.available && updateInfo.remote_sha !== dismissedSha && (
+            <button
+              type="button"
+              onClick={() => { setUpdateMsg(""); setUpdateModalOpen(true) }}
+              className="flex items-center gap-1.5 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border bg-sky-500/15 text-sky-400 border-sky-500/40 hover:bg-sky-500/25 transition-colors cursor-pointer animate-pulse"
+              title="New update available on origin/main"
+            >
+              <ArrowUpCircle className="size-3" />
+              <span>Update ({updateInfo.behind_count})</span>
+            </button>
+          )}
           <span
             className={cn(
               "hidden md:block text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border",
@@ -101,6 +167,62 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className={cn("flex-1 min-h-0 w-full", (isScalp || isLive) ? "p-0" : "p-2")}>{children}</main>
+      {updateModalOpen && updateInfo?.available && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-xl border border-border bg-card shadow-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-sm">
+                <ArrowUpCircle className="size-4 text-sky-400" />
+                <span>New Update Available</span>
+              </div>
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => { setDismissedSha(updateInfo.remote_sha); setUpdateModalOpen(false) }}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Server is <span className="font-mono font-bold text-foreground">{updateInfo.behind_count} commit(s)</span> behind{" "}
+              <code className="font-mono">origin/main</code>{" "}
+              (<span className="font-mono">{updateInfo.local_sha}</span> → <span className="font-mono text-sky-400">{updateInfo.remote_sha}</span>).
+            </p>
+            {updateInfo.commits.length > 0 && (
+              <div className="rounded-lg border border-border/60 bg-muted/30 p-2 font-mono text-[10px] space-y-1 max-h-40 overflow-y-auto">
+                {updateInfo.commits.map((c, idx) => (
+                  <div key={idx} className="truncate">{c}</div>
+                ))}
+              </div>
+            )}
+            {updateMsg && (
+              <div className="text-[11px] font-mono text-sky-400 bg-sky-500/10 border border-sky-500/30 rounded-md px-2.5 py-1.5">
+                {updateMsg}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => { setDismissedSha(updateInfo.remote_sha); setUpdateModalOpen(false) }}
+                className="px-3 h-8 rounded-md border border-border text-xs hover:bg-muted cursor-pointer"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => void applyUpdate()}
+                className="flex items-center gap-1.5 px-3 h-8 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={cn("size-3.5", updating && "animate-spin")} />
+                <span>{updating ? "Updating..." : "Update & Restart"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

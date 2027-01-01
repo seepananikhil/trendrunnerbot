@@ -1661,6 +1661,44 @@ class PanelHandler(BaseHTTPRequestHandler):
             self._send_json(200, run_swing_cycle())
             return
 
+        if self.path == "/api/update/apply":
+            import subprocess as _sp
+            if not (ROOT / ".git").exists():
+                self._send_json(400, {"ok": False, "error": "Not a git deployment."})
+                return
+            try:
+                f_res = _sp.run(["git", "fetch", "origin", "main"], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
+                if f_res.returncode != 0:
+                    self._send_json(500, {"ok": False, "error": (f_res.stderr or f_res.stdout or "git fetch failed").strip()})
+                    return
+                r_res = _sp.run(["git", "reset", "--hard", "origin/main"], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
+                if r_res.returncode != 0:
+                    self._send_json(500, {"ok": False, "error": (r_res.stderr or r_res.stdout or "git reset failed").strip()})
+                    return
+                new_sha = (_sp.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT), capture_output=True, text=True, timeout=5).stdout or "").strip()
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            setattr(type(self), "_update_cache", {"ts": 0.0, "data": None})
+            self._send_json(200, {"ok": True, "sha": new_sha, "message": f"Updated to {new_sha}. Restarting server..."})
+
+            def _delayed_restart() -> None:
+                time.sleep(1.5)
+                try:
+                    # On Linux OCI with systemd, try passwordless restart first
+                    if sys.platform != "win32":
+                        rc = _sp.call(["sudo", "-n", "systemctl", "restart", "trading-engine"], timeout=10)
+                        if rc == 0:
+                            return
+                except Exception:
+                    pass
+                # Fallback: exit cleanly so systemd (Restart=always) or watch_server.py restarts us
+                os._exit(0)
+
+            threading.Thread(target=_delayed_restart, daemon=True, name="self-update-restart").start()
+            return
+
         if self.path == "/api/swing/config":
             from swing.swing_runner import update_swing_config
             length = int(self.headers.get("Content-Length") or 0)
@@ -1712,6 +1750,45 @@ class PanelHandler(BaseHTTPRequestHandler):
         if parsed_path == "/api/swing/state":
             from swing.swing_runner import get_swing_state
             self._send_json(200, get_swing_state())
+            return
+
+        if parsed_path == "/api/update/status":
+            import subprocess as _sp
+            cache = getattr(type(self), "_update_cache", None)
+            if cache is None:
+                cache = {"ts": 0.0, "data": None}
+                setattr(type(self), "_update_cache", cache)
+            now_t = time.time()
+            force_q = "force=1" in (parsed_query if "parsed_query" in locals() else self.path)
+            if (not force_q) and cache["data"] is not None and (now_t - cache["ts"]) < 60.0:
+                self._send_json(200, cache["data"])
+                return
+            info: dict = {
+                "ok": False, "available": False, "local_sha": "", "remote_sha": "",
+                "behind_count": 0, "commits": [], "is_git": (ROOT / ".git").exists(),
+            }
+            if info["is_git"]:
+                try:
+                    _sp.run(["git", "fetch", "origin", "main", "--quiet"], cwd=str(ROOT), timeout=15, check=False, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
+                    loc = _sp.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT), capture_output=True, text=True, timeout=5)
+                    rem = _sp.run(["git", "rev-parse", "--short", "origin/main"], cwd=str(ROOT), capture_output=True, text=True, timeout=5)
+                    cnt = _sp.run(["git", "rev-list", "--count", "HEAD..origin/main"], cwd=str(ROOT), capture_output=True, text=True, timeout=5)
+                    log_r = _sp.run(["git", "log", "--oneline", "HEAD..origin/main", "-n", "6"], cwd=str(ROOT), capture_output=True, text=True, timeout=5)
+                    behind = int((cnt.stdout or "0").strip() or "0") if cnt.returncode == 0 else 0
+                    commits = [ln.strip() for ln in (log_r.stdout or "").splitlines() if ln.strip()]
+                    info.update({
+                        "ok": True,
+                        "local_sha": (loc.stdout or "").strip(),
+                        "remote_sha": (rem.stdout or "").strip(),
+                        "behind_count": behind,
+                        "available": behind > 0,
+                        "commits": commits,
+                    })
+                except Exception as exc:
+                    info["error"] = str(exc)
+            cache["ts"] = now_t
+            cache["data"] = info
+            self._send_json(200, info)
             return
 
         if parsed_path == "/api/orderflow/state":
@@ -2221,6 +2298,44 @@ class PanelHandler(BaseHTTPRequestHandler):
         if self.path == "/api/swing/scan":
             from swing.swing_runner import run_swing_cycle
             self._send_json(200, run_swing_cycle())
+            return
+
+        if self.path == "/api/update/apply":
+            import subprocess as _sp
+            if not (ROOT / ".git").exists():
+                self._send_json(400, {"ok": False, "error": "Not a git deployment."})
+                return
+            try:
+                f_res = _sp.run(["git", "fetch", "origin", "main"], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
+                if f_res.returncode != 0:
+                    self._send_json(500, {"ok": False, "error": (f_res.stderr or f_res.stdout or "git fetch failed").strip()})
+                    return
+                r_res = _sp.run(["git", "reset", "--hard", "origin/main"], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
+                if r_res.returncode != 0:
+                    self._send_json(500, {"ok": False, "error": (r_res.stderr or r_res.stdout or "git reset failed").strip()})
+                    return
+                new_sha = (_sp.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT), capture_output=True, text=True, timeout=5).stdout or "").strip()
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            setattr(type(self), "_update_cache", {"ts": 0.0, "data": None})
+            self._send_json(200, {"ok": True, "sha": new_sha, "message": f"Updated to {new_sha}. Restarting server..."})
+
+            def _delayed_restart() -> None:
+                time.sleep(1.5)
+                try:
+                    # On Linux OCI with systemd, try passwordless restart first
+                    if sys.platform != "win32":
+                        rc = _sp.call(["sudo", "-n", "systemctl", "restart", "trading-engine"], timeout=10)
+                        if rc == 0:
+                            return
+                except Exception:
+                    pass
+                # Fallback: exit cleanly so systemd (Restart=always) or watch_server.py restarts us
+                os._exit(0)
+
+            threading.Thread(target=_delayed_restart, daemon=True, name="self-update-restart").start()
             return
 
         if self.path == "/api/swing/config":
