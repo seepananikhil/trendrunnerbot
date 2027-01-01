@@ -1149,6 +1149,10 @@ def main() -> None:
         name="orderflow-paper",
     ).start()
 
+    from github_backup import start_eod_backup_scheduler, start_midnight_auto_update_scheduler
+    start_eod_backup_scheduler(STOP_EVENT)
+    start_midnight_auto_update_scheduler(STOP_EVENT)
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 

@@ -62,7 +62,11 @@ def _collect_client_files() -> list[tuple[Path, str]]:
     candidates = [
         (ROOT / "data" / "performance" / "daily_account_pnl.csv", f"{prefix}/performance/daily_account_pnl.csv"),
         (ROOT / "data" / "performance" / "trend_runner_trades.csv", f"{prefix}/performance/trend_runner_trades.csv"),
+        (ROOT / "data" / "performance" / "strategy_trades.csv", f"{prefix}/performance/strategy_trades.csv"),
         (ROOT / "paper" / "performance" / "trend_runner_trades.csv", f"{prefix}/paper/trend_runner_trades.csv"),
+        (ROOT / "paper" / "performance" / "strategy_trades.csv", f"{prefix}/paper/strategy_trades.csv"),
+        (ROOT / "paper" / "vwap_cvd_b1m" / "forward_trades.csv", f"{prefix}/paper/vwap_cvd_b1m_forward_trades.csv"),
+        (ROOT / "paper" / "orderflow" / "forward_trades.csv", f"{prefix}/paper/orderflow_forward_trades.csv"),
     ]
     for src, dst in candidates:
         if src.is_file():
@@ -219,3 +223,61 @@ def start_eod_backup_scheduler(stop_event: Optional[threading.Event] = None) -> 
             time.sleep(60.0)
 
     threading.Thread(target=_loop, daemon=True, name="github-eod-backup").start()
+
+
+UPDATE_STAMP_FILE = ROOT / "data" / ".last_auto_update"
+
+
+def start_midnight_auto_update_scheduler(stop_event: Optional[threading.Event] = None) -> None:
+    """Check origin/main once daily at midnight (00:00-00:10 IST); backup client CSVs then update & restart."""
+    def _loop() -> None:
+        while not (stop_event and stop_event.is_set()):
+            try:
+                now = datetime.now(IST)
+                if now.hour == 0 and now.minute < 15:
+                    today_s = now.strftime("%Y-%m-%d")
+                    last_s = UPDATE_STAMP_FILE.read_text(encoding="utf-8").strip() if UPDATE_STAMP_FILE.exists() else ""
+                    if last_s != today_s and (ROOT / ".git").exists():
+                        UPDATE_STAMP_FILE.parent.mkdir(parents=True, exist_ok=True)
+                        UPDATE_STAMP_FILE.write_text(today_s, encoding="utf-8")
+                        subprocess.run(
+                            ["git", "fetch", "origin", "main", "--quiet"],
+                            cwd=str(ROOT), timeout=30, check=False,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        )
+                        cnt = subprocess.run(
+                            ["git", "rev-list", "--count", "HEAD..origin/main"],
+                            cwd=str(ROOT), capture_output=True, text=True, timeout=10,
+                        )
+                        behind = int((cnt.stdout or "0").strip() or "0") if cnt.returncode == 0 else 0
+                        if behind > 0:
+                            logger.info(f"[AUTO-UPDATE] {behind} new commit(s) found at midnight — backing up client data first...")
+                            try:
+                                bres = backup_client_data("pre_update")
+                                logger.info(f"[AUTO-UPDATE] Pre-update backup: {bres.get('message')}")
+                            except Exception as bexc:
+                                logger.warning(f"[AUTO-UPDATE] Pre-update backup skipped: {bexc}")
+                            r_res = subprocess.run(
+                                ["git", "reset", "--hard", "origin/main"],
+                                cwd=str(ROOT), capture_output=True, text=True, timeout=30,
+                            )
+                            if r_res.returncode == 0:
+                                logger.info("[AUTO-UPDATE] Code updated to origin/main — restarting engine...")
+                                time.sleep(1.5)
+                                try:
+                                    if os.name != "nt":
+                                        rc = subprocess.call(["sudo", "-n", "systemctl", "restart", "trading-engine"], timeout=10)
+                                        if rc == 0:
+                                            return
+                                except Exception:
+                                    pass
+                                os._exit(0)
+                            else:
+                                logger.warning(f"[AUTO-UPDATE] git reset failed: {(r_res.stderr or '').strip()}")
+                        else:
+                            logger.info("[AUTO-UPDATE] Midnight check: already up to date with origin/main.")
+            except Exception as exc:
+                logger.debug(f"[AUTO-UPDATE] check error: {exc}")
+            time.sleep(60.0)
+
+    threading.Thread(target=_loop, daemon=True, name="midnight-auto-update").start()

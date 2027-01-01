@@ -1667,6 +1667,11 @@ class PanelHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": "Not a git deployment."})
                 return
             try:
+                from github_backup import backup_client_data as _bkp
+                _bkp("pre_update")
+            except Exception:
+                pass
+            try:
                 f_res = _sp.run(["git", "fetch", "origin", "main"], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
                 if f_res.returncode != 0:
                     self._send_json(500, {"ok": False, "error": (f_res.stderr or f_res.stdout or "git fetch failed").strip()})
@@ -2305,6 +2310,11 @@ class PanelHandler(BaseHTTPRequestHandler):
             if not (ROOT / ".git").exists():
                 self._send_json(400, {"ok": False, "error": "Not a git deployment."})
                 return
+            try:
+                from github_backup import backup_client_data as _bkp
+                _bkp("pre_update")
+            except Exception:
+                pass
             try:
                 f_res = _sp.run(["git", "fetch", "origin", "main"], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
                 if f_res.returncode != 0:
