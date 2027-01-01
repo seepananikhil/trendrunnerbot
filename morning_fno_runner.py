@@ -6,16 +6,16 @@ Chartink's Futures segment ({33489}).
 Strictly PAPER-MODE execution on underlying equity spot using Kotak Neo
 quotes ONLY (zero Yahoo / yfinance dependency).
 
-Rules (both sides symmetric):
-  - Window:  09:30 - 09:45 IST (runs once per trading day when Chartink's
+Rules (A+ Blast — Short/Bear ONLY by default, configurable via `sides`):
+  - Window:  09:40 - 09:50 IST (runs once per trading day when Chartink's
              latest scan_day matches today)
   - Segment: Futures / F&O ({33489}), index symbols stripped
-  - Bull:    15m[=1] Close > Open, > VWAP, > PDH, Vol > 2x SMA(20),
-             RSI(14) > 60, ADX(14) > 20, Close > Prev Close * 1.012
-  - Bear:    15m[=1] Close < Open, < VWAP, < PDL, Vol > 2x SMA(20),
-             RSI(14) < 40, ADX(14) > 20, Close < Prev Close * 0.988
-  - Rank:    Sorted by |% move| descending, capped at max_per_side (default 5)
-  - Exit:    SL -0.8%, BE Shield at +0.8%, Target +1.6% (1:2 RR), EOD 15:15 IST
+  - Bull:    15m[=1] Close > Open, > VWAP, > PDH, Vol >= 3x SMA(20),
+             RSI(14) > 60, ADX(14) > 20, Close >= Prev Close * 1.030
+  - Bear:    15m[=1] Close < Open, < VWAP, < PDL, Vol >= 3x SMA(20),
+             RSI(14) < 40, ADX(14) > 20, Close <= Prev Close * 0.970
+  - Rank:    Sorted by |% move| descending, capped at max_per_side (default 2)
+  - Exit:    SL -0.8%, Hold winners to EOD 15:15 IST (no fixed cap / no BE clip)
 """
 from __future__ import annotations
 
@@ -44,34 +44,35 @@ CHARTINK_SCAN_URL = "https://chartink.com/screener/process"
 CHARTINK_BT_URL = "https://chartink.com/backtest/process"
 
 BULL_CLAUSE = (
-    "( {33489} ( [=1] 15 minute close > [=1] 15 minute open "
+    "( {57960} ( [=1] 15 minute close > [=1] 15 minute open "
     "and [=1] 15 minute close > [=1] 15 minute vwap "
     "and [=1] 15 minute close > 1 day ago high "
-    "and [=1] 15 minute volume > [=1] 15 minute sma( [=1] 15 minute volume , 20 ) * 2.0 "
+    "and [=1] 15 minute volume >= [=1] 15 minute sma( [=1] 15 minute volume , 20 ) * 3.0 "
     "and [=1] 15 minute rsi( 14 ) > 60 "
     "and [=1] 15 minute adx( 14 ) > 20 "
-    "and [=1] 15 minute close > 1 day ago close * 1.012 ) )"
+    "and [=1] 15 minute close >= 1 day ago close * 1.030 ) )"
 )
 
 BEAR_CLAUSE = (
-    "( {33489} ( [=1] 15 minute close < [=1] 15 minute open "
+    "( {57960} ( [=1] 15 minute close < [=1] 15 minute open "
     "and [=1] 15 minute close < [=1] 15 minute vwap "
     "and [=1] 15 minute close < 1 day ago low "
-    "and [=1] 15 minute volume > [=1] 15 minute sma( [=1] 15 minute volume , 20 ) * 2.0 "
+    "and [=1] 15 minute volume >= [=1] 15 minute sma( [=1] 15 minute volume , 20 ) * 3.0 "
     "and [=1] 15 minute rsi( 14 ) < 40 "
     "and [=1] 15 minute adx( 14 ) > 20 "
-    "and [=1] 15 minute close < 1 day ago close * 0.988 ) )"
+    "and [=1] 15 minute close <= 1 day ago close * 0.970 ) )"
 )
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "capital_per_trade": 100000.0,
-    "max_per_side": 5,
+    "capital_per_trade": 25000.0,
+    "max_per_side": 2,
+    "sides": ["LONG", "SHORT"],
     "sl_pct": 0.8,
-    "tgt_pct": 1.6,
-    "be_trigger_pct": 0.8,
+    "tgt_pct": 0.0,         # 0 = no fixed cap (hold winners to EOD 15:15 IST)
+    "be_trigger_pct": 0.0,  # 0 = disabled (5Y backtest: no premature BE clip)
     "poll_seconds": 60,
-    "scan_start_hhmm": "09:30",
-    "scan_end_hhmm": "09:45",
+    "scan_start_hhmm": "09:40",
+    "scan_end_hhmm": "09:50",
     "eod_exit_hhmm": "15:15",
 }
 
@@ -359,10 +360,13 @@ def run_morning_fno_paper_loop(
                     cap = float(cfg["capital_per_trade"])
                     sl_pct = float(cfg["sl_pct"])
                     tgt_pct = float(cfg["tgt_pct"])
-                    all_syms = [r["symbol"] for r in (scan["bull"] + scan["bear"])]
+                    allowed_sides = {str(s).upper() for s in (cfg.get("sides") or ["SHORT"])}
+                    pairs = [("LONG", scan["bull"]), ("SHORT", scan["bear"])]
+                    pairs = [(sd, rows) for sd, rows in pairs if sd in allowed_sides]
+                    all_syms = [r["symbol"] for _, rows in pairs for r in rows]
                     ltp_map = _get_kotak_ltps(all_syms)
                     new_positions: list[dict[str, Any]] = []
-                    for side, rows in (("LONG", scan["bull"]), ("SHORT", scan["bear"])):
+                    for side, rows in pairs:
                         for row in rows:
                             sym = row["symbol"]
                             ltp = ltp_map.get(sym.upper()) or float(row["close"])
@@ -370,7 +374,11 @@ def run_morning_fno_paper_loop(
                                 continue
                             qty = max(1, int(cap // ltp))
                             sl_px = ltp * (1 - sl_pct / 100) if side == "LONG" else ltp * (1 + sl_pct / 100)
-                            tgt_px = ltp * (1 + tgt_pct / 100) if side == "LONG" else ltp * (1 - tgt_pct / 100)
+                            tgt_px = (
+                                (ltp * (1 + tgt_pct / 100) if side == "LONG" else ltp * (1 - tgt_pct / 100))
+                                if tgt_pct > 0
+                                else 0.0
+                            )
                             pos = {
                                 "date": today,
                                 "symbol": sym,
@@ -403,10 +411,11 @@ def run_morning_fno_paper_loop(
                     bear_txt = ", ".join(p["symbol"] for p in new_positions if p["side"] == "SHORT") or "None"
                     _safe_notify(
                         notify_fn,
-                        f"🚀 <b>MORNING F&O SCAN ({today} · PAPER)</b>\n"
+                        f"🚀 <b>MORNING F&O SCAN ({today} · PAPER MIS)</b>\n"
                         f"🟢 Bull: {bull_txt}\n"
                         f"🔴 Bear: {bear_txt}\n"
-                        f"Rules: SL {sl_pct}% · BE @{cfg['be_trigger_pct']}% · TGT {tgt_pct}% · ₹{cap:,.0f}/trade",
+                        f"Rules: 09:40 entry · SL {sl_pct}% · "
+                        f"{f'TGT {tgt_pct}%' if tgt_pct > 0 else 'Hold to 15:15 EOD'} · ₹{cap:,.0f}/trade",
                     )
 
             # 2) Monitor open paper positions (SL / BE Shield / Target / EOD 15:15)
@@ -439,18 +448,18 @@ def run_morning_fno_paper_loop(
                     if side == "LONG":
                         if ltp <= sl_px:
                             exit_reason, exit_px = ("BE" if be_armed else "SL"), sl_px
-                        elif ltp >= tgt_px:
+                        elif tgt_px > 0 and ltp >= tgt_px:
                             exit_reason, exit_px = "TGT", tgt_px
-                        elif not be_armed and fav_pct >= be_trig:
+                        elif be_trig > 0 and not be_armed and fav_pct >= be_trig:
                             pos["sl_price"] = round(entry, 2)
                             pos["be_armed"] = True
                             logger.info(f"[MORNING_FNO] BE SHIELD armed for LONG {pos['symbol']} @ {entry:.2f}")
                     else:
                         if ltp >= sl_px:
                             exit_reason, exit_px = ("BE" if be_armed else "SL"), sl_px
-                        elif ltp <= tgt_px:
+                        elif tgt_px > 0 and ltp <= tgt_px:
                             exit_reason, exit_px = "TGT", tgt_px
-                        elif not be_armed and fav_pct >= be_trig:
+                        elif be_trig > 0 and not be_armed and fav_pct >= be_trig:
                             pos["sl_price"] = round(entry, 2)
                             pos["be_armed"] = True
                             logger.info(f"[MORNING_FNO] BE SHIELD armed for SHORT {pos['symbol']} @ {entry:.2f}")

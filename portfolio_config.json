@@ -54,11 +54,15 @@
     "futures_box_cvd_bo": "paper"
   },
   "morning_fno_settings": {
-    "capital_per_trade": 100000.0,
-    "max_per_side": 5,
+    "capital_per_trade": 25000.0,
+    "max_per_side": 2,
+    "sides": ["LONG", "SHORT"],
     "sl_pct": 0.8,
-    "tgt_pct": 1.6,
-    "be_trigger_pct": 0.8,
+    "tgt_pct": 0.0,
+    "be_trigger_pct": 0.0,
+    "scan_start_hhmm": "09:40",
+    "scan_end_hhmm": "09:50",
+    "eod_exit_hhmm": "15:15",
     "poll_seconds": 60
   },
   "vwap_cvd_b1m_settings": {
