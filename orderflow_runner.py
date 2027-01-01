@@ -186,7 +186,7 @@ def evaluate_orderflow_strategies(
         until = -1
         for t in range(6, n - 1):
             e = t + 1
-            if e <= until or hms[e] < "09:30" or hms[e] > "14:55":
+            if e <= until or hms[e] < "09:30" or hms[e] > "14:30":
                 continue
             if np.isnan(vsma[t]) or vsma[t] <= 0 or v[t] < 1.2 * vsma[t]:
                 continue
