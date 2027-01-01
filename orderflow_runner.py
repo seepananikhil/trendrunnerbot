@@ -201,9 +201,11 @@ def evaluate_orderflow_strategies(
             else:
                 continue
             epx = o[e]
-            risk = (epx - sl) if side == "CALL" else (sl - epx)
-            if risk < 5.0 or risk > 75.0:
+            raw_risk = (epx - sl) if side == "CALL" else (sl - epx)
+            if raw_risk < 5.0 or raw_risk > 75.0:
                 continue
+            risk = min(raw_risk, 40.0)
+            sl = (epx - risk) if side == "CALL" else (epx + risk)
             tgt = epx + 1.5 * risk if side == "CALL" else epx - 1.5 * risk
             ex_i, ex_px, rsn = None, None, "OPEN"
             armed, was_outside = False, False
