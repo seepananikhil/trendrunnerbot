@@ -59,21 +59,31 @@ def _remote_url_with_token() -> str:
     return url
 
 
+def _is_live_only_backup() -> bool:
+    """Default True: push only real LIVE trades & orders (skip paper CSVs) for clean reporting."""
+    flag = str(os.getenv("GITHUB_BACKUP_LIVE_ONLY", "true") or "true").strip().lower()
+    return flag not in ("0", "false", "no")
+
+
 def _collect_client_files() -> list[tuple[Path, str]]:
     """Return (src_path, rel_dest_path) for non-secret client data files."""
     code = get_client_code()
     prefix = f"clients/{code}"
+    live_only = _is_live_only_backup()
     items: list[tuple[Path, str]] = []
 
     candidates = [
         (ROOT / "data" / "performance" / "daily_account_pnl.csv", f"{prefix}/performance/daily_account_pnl.csv"),
         (ROOT / "data" / "performance" / "trend_runner_trades.csv", f"{prefix}/performance/trend_runner_trades.csv"),
         (ROOT / "data" / "performance" / "strategy_trades.csv", f"{prefix}/performance/strategy_trades.csv"),
-        (ROOT / "paper" / "performance" / "trend_runner_trades.csv", f"{prefix}/paper/trend_runner_trades.csv"),
-        (ROOT / "paper" / "performance" / "strategy_trades.csv", f"{prefix}/paper/strategy_trades.csv"),
-        (ROOT / "paper" / "vwap_cvd_b1m" / "forward_trades.csv", f"{prefix}/paper/vwap_cvd_b1m_forward_trades.csv"),
-        (ROOT / "paper" / "orderflow" / "forward_trades.csv", f"{prefix}/paper/orderflow_forward_trades.csv"),
     ]
+    if not live_only:
+        candidates.extend([
+            (ROOT / "paper" / "performance" / "trend_runner_trades.csv", f"{prefix}/paper/trend_runner_trades.csv"),
+            (ROOT / "paper" / "performance" / "strategy_trades.csv", f"{prefix}/paper/strategy_trades.csv"),
+            (ROOT / "paper" / "vwap_cvd_b1m" / "forward_trades.csv", f"{prefix}/paper/vwap_cvd_b1m_forward_trades.csv"),
+            (ROOT / "paper" / "orderflow" / "forward_trades.csv", f"{prefix}/paper/orderflow_forward_trades.csv"),
+        ])
     for src, dst in candidates:
         if src.is_file():
             items.append((src, dst))
@@ -135,10 +145,24 @@ def backup_client_data(reason: str = "eod") -> dict:
         subprocess.run(["git", "-C", str(tmp_dir), "config", "user.name", f"TrendRunner ({code})"], capture_output=True, timeout=5)
         subprocess.run(["git", "-C", str(tmp_dir), "config", "user.email", "bot@trendrunner.local"], capture_output=True, timeout=5)
 
+        live_only = _is_live_only_backup()
         for src, rel_dst in files:
             dest = tmp_dir / rel_dst
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
+            if live_only and src.name == "strategy_trades.csv":
+                import csv as _csv
+                with src.open("r", encoding="utf-8", errors="replace") as rf:
+                    reader = _csv.DictReader(rf)
+                    fields = reader.fieldnames or []
+                    live_rows = [r for r in reader if str(r.get("mode") or "").strip().upper() == "LIVE"]
+                if not live_rows:
+                    continue
+                with dest.open("w", newline="", encoding="utf-8") as wf:
+                    writer = _csv.DictWriter(wf, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(live_rows)
+            else:
+                shutil.copy2(src, dest)
 
         subprocess.run(["git", "-C", str(tmp_dir), "add", "."], check=True, capture_output=True, timeout=10)
         diff = subprocess.run(["git", "-C", str(tmp_dir), "diff", "--cached", "--quiet"], capture_output=True, timeout=10)
