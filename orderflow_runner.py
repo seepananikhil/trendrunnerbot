@@ -364,6 +364,45 @@ def _resolve_kotak_client():
         return None
 
 
+def _ledger_perf_dir() -> Path:
+    try:
+        from strategy_engine import PERF_DIR as _ENG_PERF_DIR
+        return Path(_ENG_PERF_DIR)
+    except Exception:
+        return ENGINE_DIR / "data" / "performance"
+
+
+def _record_ledger_trade(tr: dict[str, Any]) -> None:
+    try:
+        from trade_ledger import record_closed_trade
+        side_raw = str(tr.get("side") or "").upper()
+        opt_type = "CE" if side_raw in ("CE", "CALL", "LONG") else "PE"
+        pts = float(tr.get("pnl_points") or 0.0)
+        lot_sz = 65
+        est_opt_pts = round(pts * 0.50, 2)
+        est_rs = round(est_opt_pts * lot_sz, 2)
+        record_closed_trade(
+            _ledger_perf_dir(),
+            date=str(tr.get("date") or ""),
+            strategy_id=str(tr.get("strategy_id") or ""),
+            mode="PAPER",
+            symbol="NIFTY",
+            side=opt_type,
+            option=f"NIFTY {tr.get('spot_strike') or ''} {opt_type} (ATM)".strip(),
+            entry_time=str(tr.get("entry_time") or ""),
+            exit_time=str(tr.get("exit_time") or ""),
+            entry_price=float(tr.get("entry_price") or 0.0),
+            exit_price=float(tr.get("exit_price") or 0.0),
+            exit_reason=str(tr.get("reason") or ""),
+            pnl_points=pts,
+            option_pnl_points=est_opt_pts,
+            qty=lot_sz,
+            pnl_rupees=est_rs,
+        )
+    except Exception as exc:
+        logger.debug(f"[ORDERFLOW] ledger skip: {exc}")
+
+
 def _append_trades_dedup(rows: list[dict[str, Any]]) -> None:
     if not rows:
         return
@@ -481,6 +520,7 @@ def run_orderflow_paper_loop(
                 if k not in logged_closed:
                     logged_closed.add(k)
                     new_closed.append(tr)
+                    _record_ledger_trade(tr)
                     msg = f"[PAPER][{tr['strategy_id']}] EXIT {tr['side']} {tr['reason']} @{tr['exit_time']} {tr['exit_price']} ({tr['pnl_points']:+.2f}p)"
                     logger.info(msg)
                     if notify_fn:

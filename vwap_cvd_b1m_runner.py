@@ -347,6 +347,22 @@ def _resolve_kotak_client():
         return None
 
 
+def _ledger_perf_dir() -> Path:
+    try:
+        from strategy_engine import PERF_DIR as _ENG_PERF_DIR
+        return Path(_ENG_PERF_DIR)
+    except Exception:
+        return ENGINE_DIR / "data" / "performance"
+
+
+def _record_ledger_safe(**kwargs) -> None:
+    try:
+        from trade_ledger import record_closed_trade
+        record_closed_trade(_ledger_perf_dir(), **kwargs)
+    except Exception as exc:
+        logger.debug(f"[VWAP_CVD_B1M] ledger skip: {exc}")
+
+
 def _append_trades_dedup(new_trades: pd.DataFrame) -> pd.DataFrame:
     if new_trades.empty:
         return pd.DataFrame()
@@ -510,20 +526,57 @@ def run_vwap_cvd_b1m_paper_loop(
                     pnl_rs = 0.0
                 if log_order_fn:
                     log_order_fn(live_pos["exit_act"], live_pos["opt_sym"], live_pos["qty"], str(oid), ex_px, f"VWAP_CVD_B1M_{live_pos['mode'].upper()}_EXIT", "LIVE", pnl_rs)
+                _record_ledger_safe(
+                    date=day,
+                    strategy_id="vwap_cvd_b1m",
+                    mode="LIVE",
+                    symbol="NIFTY",
+                    side=str(live_pos.get("opt_type") or ""),
+                    option=str(live_pos["opt_sym"]),
+                    entry_time=str(live_pos.get("entry_et") or ""),
+                    exit_time=hm,
+                    entry_price=en_px,
+                    exit_price=ex_px,
+                    exit_reason=f"VWAP_CVD_B1M_{live_pos['mode'].upper()}_EXIT",
+                    pnl_points=(en_px - ex_px) if live_pos["entry_side"] == -1 else (ex_px - en_px),
+                    option_entry_price=en_px,
+                    option_exit_price=ex_px,
+                    option_pnl_points=(en_px - ex_px) if live_pos["entry_side"] == -1 else (ex_px - en_px),
+                    qty=int(live_pos["qty"]),
+                    pnl_rupees=pnl_rs,
+                )
                 if notify_fn:
                     notify_fn(f"[LIVE][VWAP_CVD_B1M] {live_pos['exit_act']} {live_pos['opt_sym']} @{ex_px:.1f} | PnL=Rs {pnl_rs:+.0f}")
                 live_pos = None
 
             # Always record paper + shadow E3/E4 trade ledger
             added = _append_trades_dedup(closed_tr)
-            if not added.empty and notify_fn is not None:
+            if not added.empty:
                 for _, r in added.iterrows():
-                    notify_fn(
-                        f"[PAPER][VWAP_CVD_B1M] {r['side']} {r['spot_strike']} "
-                        f"{r['entry_time']}->{r['exit_time']} | E1={r['idx_pts']:+.1f}p (Rs {r['opt_net_inr']:+.0f}, {r['reason']}) | "
-                        f"E3={r['e3_idx_pts']:+.1f}p ({r['e3_exit_reason']}) | "
-                        f"E4={r['e4_idx_pts']:+.1f}p ({r['e4_exit_reason']})"
+                    opt_type = "CE" if str(r["side"]).upper() in ("CE", "CALL", "LONG") else "PE"
+                    _record_ledger_safe(
+                        date=str(r["date"]),
+                        strategy_id="vwap_cvd_b1m",
+                        mode="PAPER",
+                        symbol="NIFTY",
+                        side=opt_type,
+                        option=f"NIFTY {r['spot_strike']} {opt_type} (ATM)",
+                        entry_time=str(r["entry_time"]),
+                        exit_time=str(r["exit_time"]),
+                        entry_price=float(r["entry_px"]),
+                        exit_price=float(r["exit_px"]),
+                        exit_reason=str(r["reason"]),
+                        pnl_points=float(r["idx_pts"]),
+                        qty=int(qty),
+                        pnl_rupees=float(r["opt_net_inr"]),
                     )
+                    if notify_fn is not None:
+                        notify_fn(
+                            f"[PAPER][VWAP_CVD_B1M] {r['side']} {r['spot_strike']} "
+                            f"{r['entry_time']}->{r['exit_time']} | E1={r['idx_pts']:+.1f}p (Rs {r['opt_net_inr']:+.0f}, {r['reason']}) | "
+                            f"E3={r['e3_idx_pts']:+.1f}p ({r['e3_exit_reason']}) | "
+                            f"E4={r['e4_idx_pts']:+.1f}p ({r['e4_exit_reason']})"
+                        )
         except Exception as exc:
             logger.error(f"[VWAP_CVD_B1M] loop error: {exc}")
 

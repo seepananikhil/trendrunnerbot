@@ -564,7 +564,7 @@ export function SettingsPage() {
               ["trend_runner", "Trend Runner"],
               ["trend_runner_expiry", "Trend Runner Expiry"],
               ["midpoint", "50% Midpoint"],
-              ["vwap_cvd_b1m", "VWAP+CVD B_1m"],
+              ["vwap_cvd_b1m", "Order Flow"],
               ["morning_fno", "Morning F&O"],
               ["ss3_swing", "SS3 Swing"],
             ] as const).map(([sid, label]) => (
@@ -883,35 +883,58 @@ export function SettingsPage() {
           {strategySubTab === "vwap_cvd_b1m" && (
             <div className="space-y-4">
               <Card>
-                <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <CardTitle className="text-sm font-bold">VWAP+CVD B_1m E1 (NIFTY)</CardTitle>
-                    <p className="text-[11px] text-muted-foreground">
-                      Frozen 1m ±1 SD Breakout + POLARITY Session CVD on NIFTY27JANFUT (54749) · Shadows E3_DUAL_BO &amp; E4_CONFIRMED_BO
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
-                    {renderStrategyPill("vwap_cvd_b1m", "NIFTY")}
-                  </div>
-                </CardHeader>
-                <CardContent className="p-3 text-[11px] space-y-2 text-muted-foreground">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="rounded-md border border-border/60 bg-muted/20 p-2">
-                      <div className="font-bold text-foreground">Default Option Mode</div>
-                      <div><code>buy_atm</code> (CE → Buy CE, PE → Buy PE)</div>
-                    </div>
-                    <div className="rounded-md border border-border/60 bg-muted/20 p-2">
-                      <div className="font-bold text-foreground">Signal / Strike</div>
-                      <div><code>NIFTY27JANFUT</code> (54749) · Strike off Spot</div>
-                    </div>
-                    <div className="rounded-md border border-border/60 bg-muted/20 p-2">
-                      <div className="font-bold text-foreground">Window &amp; Risk</div>
-                      <div>09:35–14:30 · Exit 15:15 · Max 2/day · P2 ≥ 30p</div>
-                    </div>
-                  </div>
-                  <p className="text-[10px]">
-                    To switch between Option Selling (<code>sell_opp_atm</code>) and Option Buying (<code>buy_atm</code>), update <code>vwap_cvd_b1m_settings.option_side_mode</code> in <code>portfolio_config.json</code>.
+                <CardHeader className="py-2.5 px-3 border-b border-border/60">
+                  <CardTitle className="text-sm font-bold">Order Flow (NIFTY27JANFUT · 54749)</CardTitle>
+                  <p className="text-[11px] text-muted-foreground">
+                    All strategies use original rule caps (e.g. Max 2/day on B_1m E1) and log every closed trade to the unified Performance ledger (<code>strategy_trades.csv</code>).
                   </p>
+                </CardHeader>
+                <CardContent className="p-3 space-y-2.5 text-[11px]">
+                  {[
+                    {
+                      id: "vwap_cvd_b1m",
+                      title: "VWAP+CVD B_1m E1",
+                      desc: "Frozen 1m ±1 SD Breakout + POLARITY CVD · buy_atm · 09:35–14:30 · Exit 15:15 · Max 2/day · P2 ≥ 30p · Shadows E3/E4 · Live-ready",
+                    },
+                    {
+                      id: "futures_1m_sustained_vwap_cvd",
+                      title: "Fut 1m Sust VWAP + CVD",
+                      desc: "1m 5-bar sustained < VWAP + bearish CVD slope (10:15–11:15 · SL 25p / TP 50p · Paper)",
+                    },
+                    {
+                      id: "futures_1m_sust_vwap_cvd_runner",
+                      title: "Fut 1m Sust VWAP + CVD (Runner)",
+                      desc: "1m 5-bar sustained < VWAP + bearish CVD slope (+50p arm → lock +25p + 1m close > VWAP · Paper)",
+                    },
+                    {
+                      id: "futures_box_cvd_bo",
+                      title: "Fut 6b Box + CVD (Vol≥1.2x)",
+                      desc: "5m 6-bar tight box (≤40p) + CVD shift + Vol ≥ 1.2× (1.5R TP · Paper)",
+                    },
+                    {
+                      id: "futures_vwap_1sd_cvd",
+                      title: "Fut 5m VWAP 1SD + CVD",
+                      desc: "5m 2 consec closes > VWAP±1SD + CVD + OI buildup (DUAL_LOST exit · Paper)",
+                    },
+                    {
+                      id: "futures_pdh_pdl_absorption",
+                      title: "Fut PDH/PDL Trap (Vol≥1.5x)",
+                      desc: "5m PDH/PDL trap wick + Vol ≥ 1.5× absorption (2.0R TP · Paper)",
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/60 bg-muted/20 p-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-foreground">{item.title}</div>
+                        <div className="text-[10px] text-muted-foreground">{item.desc}</div>
+                      </div>
+                      <div className="shrink-0">
+                        {renderStrategyPill(item.id, "NIFTY")}
+                      </div>
+                    </div>
+                  ))}
                 </CardContent>
               </Card>
             </div>
