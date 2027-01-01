@@ -509,7 +509,10 @@ def run_orderflow_paper_loop(
                     msg = f"[PAPER][{sid}] ENTRY {pos['side']} {pos['spot_strike']} @{pos['entry_time']} Fut={pos['entry_price']} SL={pos['sl']} TP={pos['target']}"
                     logger.info(msg)
                     if notify_fn:
-                        notify_fn(msg)
+                        try:
+                            notify_fn(msg)
+                        except Exception as nexc:
+                            logger.debug(f"[ORDERFLOW] notify skip: {nexc}")
 
             new_closed = []
             for tr in closed_tr:
@@ -521,7 +524,10 @@ def run_orderflow_paper_loop(
                     msg = f"[PAPER][{tr['strategy_id']}] EXIT {tr['side']} {tr['reason']} @{tr['exit_time']} {tr['exit_price']} ({tr['pnl_points']:+.2f}p)"
                     logger.info(msg)
                     if notify_fn:
-                        notify_fn(msg)
+                        try:
+                            notify_fn(msg)
+                        except Exception as nexc:
+                            logger.debug(f"[ORDERFLOW] notify skip: {nexc}")
             _append_trades_dedup(new_closed)
 
         except Exception as exc:
