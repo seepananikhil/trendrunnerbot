@@ -391,6 +391,8 @@ def _record_ledger_trade(tr: dict[str, Any]) -> None:
             entry_price=float(tr.get("entry_price") or 0.0),
             exit_price=float(tr.get("exit_price") or 0.0),
             exit_reason=str(tr.get("reason") or ""),
+            sl=float(tr.get("sl") or 0.0),
+            target=float(tr.get("target") or 0.0),
             pnl_points=pts,
             option_pnl_points=est_opt_pts,
             qty=lot_sz,
