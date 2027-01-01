@@ -886,7 +886,7 @@ export function SettingsPage() {
                 <CardHeader className="py-2.5 px-3 border-b border-border/60">
                   <CardTitle className="text-sm font-bold">Order Flow (NIFTY27JANFUT · 54749)</CardTitle>
                   <p className="text-[11px] text-muted-foreground">
-                    All strategies use original rule caps (e.g. Max 2/day on B_1m E1) and log every closed trade to the unified Performance ledger (<code>strategy_trades.csv</code>).
+                    All strategies have no daily trade cap (every setup traded) and log every closed trade to the unified Performance ledger (<code>strategy_trades.csv</code>).
                   </p>
                 </CardHeader>
                 <CardContent className="p-3 space-y-2.5 text-[11px]">
@@ -894,7 +894,7 @@ export function SettingsPage() {
                     {
                       id: "vwap_cvd_b1m",
                       title: "VWAP+CVD B_1m E1",
-                      desc: "Frozen 1m ±1 SD Breakout + POLARITY CVD · buy_atm · 09:35–14:30 · Exit 15:15 · Max 2/day · P2 ≥ 30p · Shadows E3/E4 · Live-ready",
+                      desc: "Frozen 1m ±1 SD Breakout + POLARITY CVD · buy_atm · 09:35–14:30 · Exit 15:15 · No daily cap · P2 ≥ 30p · Shadows E3/E4 · Live-ready",
                     },
                     {
                       id: "futures_1m_sustained_vwap_cvd",

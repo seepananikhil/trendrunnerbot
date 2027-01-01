@@ -146,10 +146,10 @@ def evaluate_orderflow_strategies(
 
     # 1. futures_vwap_1sd_cvd
     if "futures_vwap_1sd_cvd" in enabled:
-        tr_cnt, has_sl, until = 0, False, -1
+        until = -1
         for t in range(2, n - 1):
             e = t + 1
-            if e <= until or tr_cnt >= 2 or has_sl or hms[e] < "09:25" or hms[e] > "11:00":
+            if e <= until or hms[e] < "09:25" or hms[e] > "11:00":
                 continue
             if oi is not None and oi[0] > 0 and oi[t] <= oi[0]:
                 continue
@@ -177,19 +177,16 @@ def evaluate_orderflow_strategies(
                     if c[j] > vwap[j] and dlt[j] > 0 and j + 1 < n:
                         ex_i, ex_px, rsn = j + 1, o[j + 1], "DUAL_LOST"; break
             _rec("futures_vwap_1sd_cvd", side, e, epx, sl, tgt, ex_i, ex_px, rsn)
-            tr_cnt += 1
             if ex_i is None:
                 break
-            if ((ex_px - epx) if side == "CALL" else (epx - ex_px)) - 4.0 < 0:
-                has_sl = True
             until = ex_i
 
     # 2. futures_box_cvd_bo
     if "futures_box_cvd_bo" in enabled and n >= 8:
-        tr_cnt, has_sl, until = 0, False, -1
+        until = -1
         for t in range(6, n - 1):
             e = t + 1
-            if e <= until or tr_cnt >= 3 or has_sl or hms[e] < "09:30" or hms[e] > "14:55":
+            if e <= until or hms[e] < "09:30" or hms[e] > "14:55":
                 continue
             if np.isnan(vsma[t]) or vsma[t] <= 0 or v[t] < 1.2 * vsma[t]:
                 continue
@@ -232,19 +229,16 @@ def evaluate_orderflow_strategies(
                     if armed and was_outside and c[j] > s1l[j]:
                         ex_i, ex_px, rsn = j, c[j], "CLS>1SD"; break
             _rec("futures_box_cvd_bo", side, e, epx, sl, tgt, ex_i, ex_px, rsn)
-            tr_cnt += 1
             if ex_i is None:
                 break
-            if ((ex_px - epx) if side == "CALL" else (epx - ex_px)) - 4.0 < 0:
-                has_sl = True
             until = ex_i
 
     # 3. futures_pdh_pdl_absorption
     if "futures_pdh_pdl_absorption" in enabled and pdh is not None and pdl is not None:
-        tr_cnt, until = 0, -1
+        until = -1
         for t in range(5, n - 1):
             e = t + 1
-            if e <= until or tr_cnt >= 3 or hms[e] < "09:30" or hms[e] > "14:55":
+            if e <= until or hms[e] < "09:30" or hms[e] > "14:55":
                 continue
             if np.isnan(vsma[t]) or vsma[t] <= 0 or v[t] < 1.5 * vsma[t]:
                 continue
@@ -270,7 +264,6 @@ def evaluate_orderflow_strategies(
                     if h[j] >= sl: ex_i, ex_px, rsn = j, sl, "SL"; break
                     if l[j] <= tgt: ex_i, ex_px, rsn = j, tgt, "TP"; break
             _rec("futures_pdh_pdl_absorption", side, e, epx, sl, tgt, ex_i, ex_px, rsn)
-            tr_cnt += 1
             if ex_i is None:
                 break
             until = ex_i
@@ -299,6 +292,7 @@ def evaluate_orderflow_strategies(
             vw1 = np.where(cv1 > 0, np.cumsum(tp1 * v1) / cv1, c1)
             cvd1 = np.cumsum(dlt1)
             spiked_up1, cb1 = False, 0
+            until_map1 = {sid1: -1 for sid1 in sust_variants}
             for t in range(10, len(d1) - 1):
                 if c1[t] > vw1[t]:
                     spiked_up1, cb1 = True, 0
@@ -313,6 +307,8 @@ def evaluate_orderflow_strategies(
                     epx1 = o1[e]
                     sp1 = (spot_map or {}).get(hms1[e], epx1)
                     for sid1 in sust_variants:
+                        if e <= until_map1[sid1]:
+                            continue
                         sl1, tgt1 = epx1 + 25.0, epx1 - 50.0
                         best_lo1, armed1 = epx1, False
                         ex_i1, ex_px1, rsn1 = None, None, "OPEN"
@@ -349,9 +345,10 @@ def evaluate_orderflow_strategies(
                         }
                         if ex_i1 is not None:
                             all_closed.append(row1)
+                            until_map1[sid1] = ex_i1
                         else:
                             open_positions[sid1] = row1
-                    break
+                            until_map1[sid1] = len(d1)
 
     return all_closed, open_positions
 

@@ -299,7 +299,7 @@ def evaluate_b1m_e1(
                     continue
             continue
 
-        if day_trades >= 2 or (t - last_exit_idx) < 5:
+        if (t - last_exit_idx) < 5:
             continue
         if hm < "09:35" or hm > "14:30" or days[t + 1] != day:
             continue
