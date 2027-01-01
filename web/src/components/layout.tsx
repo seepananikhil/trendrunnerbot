@@ -77,7 +77,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     cn(
-      "px-1.5 md:px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all",
+      "px-1.5 md:px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all",
       isActive
         ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shadow-2xs"
         : "text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-transparent"
@@ -148,7 +148,7 @@ export function Layout({ children }: { children: ReactNode }) {
           )}
           <span
             className={cn(
-              "hidden md:block text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border",
+              "hidden md:block text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0",
               kotakOk
                 ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
                 : "bg-amber-500/10 text-amber-500 border-amber-500/30"

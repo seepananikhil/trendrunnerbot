@@ -17,7 +17,6 @@ const QUICK_FILTERS: { label: string; query: string; level?: string }[] = [
   { label: "Midpoint", query: "MIDPOINT" },
   { label: "Trend Runner", query: "OR [" },
   { label: "Order Flow", query: "ORDERFLOW" },
-  { label: "VWAP+CVD B_1m", query: "VWAP_CVD_B1M" },
   { label: "9:40 Stocks", query: "MORNING_FNO" },
   { label: "NIFTY", query: "NIFTY" },
   { label: "SENSEX", query: "SENSEX" },
