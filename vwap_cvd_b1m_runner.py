@@ -315,9 +315,9 @@ def evaluate_b1m_e1(
         sgn = 1 if ce_sig else -1
         side = "CE" if sgn == 1 else "PE"
         eo = o[t + 1]
-        sl_px = vwap[t] if abs(eo - vwap[t]) <= 25.0 else (max(eo - 20.0, u1[t] - 12.0) if sgn == 1 else min(eo + 20.0, l1[t] + 12.0))
+        sl_px = vwap[t] if abs(eo - vwap[t]) <= 30.0 else (eo - sgn * 30.0)
         if (sgn == 1 and sl_px >= eo) or (sgn == -1 and sl_px <= eo):
-            sl_px = eo - sgn * 15.0
+            sl_px = eo - sgn * 30.0
         pos = {
             "s": sgn, "side": side, "day": str(day), "e": float(eo), "et": str(hms[t + 1]),
             "ei": t + 1, "sl": float(sl_px), "p2": False, "vw_opp": 0, "mfe": 0.0,
