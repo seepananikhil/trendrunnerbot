@@ -100,6 +100,34 @@ def record_closed_trade(
     try:
         with _LOCK:
             path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                with path.open("r", encoding="utf-8", errors="replace") as rf:
+                    existing_reader = list(csv.reader(rf))
+                if existing_reader and existing_reader[0] != COLUMNS:
+                    old_hdr = existing_reader[0]
+                    migrated: list[dict] = []
+                    for er in existing_reader[1:]:
+                        if not er:
+                            continue
+                        # Map rows matching old header length; fallback to 17-col base schema if mixed
+                        if len(er) == len(old_hdr):
+                            d_row = dict(zip(old_hdr, er))
+                        elif len(er) == len(COLUMNS):
+                            d_row = dict(zip(COLUMNS, er))
+                        else:
+                            base17 = [
+                                "date", "strategy_id", "mode", "symbol", "side", "option",
+                                "entry_time", "exit_time", "entry_price", "exit_price", "exit_reason",
+                                "pnl_points", "option_entry_price", "option_exit_price",
+                                "option_pnl_points", "qty", "pnl_rupees",
+                            ]
+                            d_row = dict(zip(base17, er)) if len(er) == 17 else {}
+                        if d_row:
+                            migrated.append({c: d_row.get(c, "") for c in COLUMNS})
+                    with path.open("w", newline="", encoding="utf-8") as wf:
+                        w = csv.DictWriter(wf, fieldnames=COLUMNS)
+                        w.writeheader()
+                        w.writerows(migrated)
             is_new = not path.exists()
             with path.open("a", newline="", encoding="utf-8") as f:
                 w = csv.DictWriter(f, fieldnames=COLUMNS)
