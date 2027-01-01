@@ -50,7 +50,8 @@ BULL_CLAUSE = (
     "and [=1] 15 minute volume >= [=1] 15 minute sma( [=1] 15 minute volume , 20 ) * 3.0 "
     "and [=1] 15 minute rsi( 14 ) > 60 "
     "and [=1] 15 minute adx( 14 ) > 20 "
-    "and [=1] 15 minute close >= 1 day ago close * 1.030 ) )"
+    "and [=1] 15 minute close >= 1 day ago close * 1.030 "
+    "and latest close >= [=1] 15 minute close * 0.990 ) )"
 )
 
 BEAR_CLAUSE = (
@@ -60,7 +61,8 @@ BEAR_CLAUSE = (
     "and [=1] 15 minute volume >= [=1] 15 minute sma( [=1] 15 minute volume , 20 ) * 3.0 "
     "and [=1] 15 minute rsi( 14 ) < 40 "
     "and [=1] 15 minute adx( 14 ) > 20 "
-    "and [=1] 15 minute close <= 1 day ago close * 0.970 ) )"
+    "and [=1] 15 minute close <= 1 day ago close * 0.970 "
+    "and latest close <= [=1] 15 minute close * 1.010 ) )"
 )
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -103,6 +105,40 @@ def _save_state(state: dict[str, Any]) -> None:
     tmp.replace(STATE_FILE)
 
 
+def _ledger_perf_dir() -> Path:
+    try:
+        from strategy_engine import PERF_DIR as _ENG_PERF_DIR
+        return Path(_ENG_PERF_DIR)
+    except Exception:
+        return ENGINE_DIR / "data" / "performance"
+
+
+def _record_ledger_trade(trade: dict[str, Any]) -> None:
+    try:
+        from trade_ledger import record_closed_trade
+        sgn = 1.0 if trade["side"] == "LONG" else -1.0
+        pts = round(sgn * (float(trade["exit_price"]) - float(trade["entry_price"])), 2)
+        record_closed_trade(
+            _ledger_perf_dir(),
+            date=str(trade["date"]),
+            strategy_id="morning_fno",
+            mode="PAPER",
+            symbol=str(trade["symbol"]),
+            side=str(trade["side"]),
+            option=f"{trade['symbol']} MIS ({trade['side']})",
+            entry_time=str(trade["entry_time"]),
+            exit_time=str(trade["exit_time"]),
+            entry_price=float(trade["entry_price"]),
+            exit_price=float(trade["exit_price"]),
+            exit_reason=str(trade["reason"]),
+            pnl_points=pts,
+            qty=int(trade["qty"]),
+            pnl_rupees=float(trade["pnl_rs"]),
+        )
+    except Exception as exc:
+        logger.debug(f"[MORNING_FNO] ledger skip: {exc}")
+
+
 def _append_trade_csv(trade: dict[str, Any]) -> None:
     day = str(trade.get("date") or datetime.now(IST).strftime("%Y-%m-%d"))
     parts = day.split("-")
@@ -123,20 +159,31 @@ def _append_trade_csv(trade: dict[str, Any]) -> None:
         w.writerow(trade)
 
 
-def _open_chartink_session() -> tuple[requests.Session, dict[str, str]]:
-    sess = requests.Session()
-    sess.headers.update({"User-Agent": "Mozilla/5.0"})
-    page = sess.get(CHARTINK_REFERER, timeout=15)
-    page.raise_for_status()
-    tok = BeautifulSoup(page.text, "html.parser").find("meta", {"name": "csrf-token"})
-    if not tok:
-        raise RuntimeError("Chartink CSRF token unavailable")
-    headers = {
-        "X-CSRF-TOKEN": tok["content"],
-        "Referer": CHARTINK_REFERER,
-        "X-Requested-With": "XMLHttpRequest",
-    }
-    return sess, headers
+def _open_chartink_session(retries: int = 3) -> tuple[requests.Session, dict[str, str]]:
+    last_exc: Exception | None = None
+    for attempt in range(retries):
+        sess = requests.Session()
+        sess.headers.update({"User-Agent": "Mozilla/5.0"})
+        try:
+            page = sess.get(CHARTINK_REFERER, timeout=15)
+            page.raise_for_status()
+            tok = BeautifulSoup(page.text, "html.parser").find("meta", {"name": "csrf-token"})
+            if not tok:
+                raise RuntimeError("Chartink CSRF token unavailable")
+            headers = {
+                "X-CSRF-TOKEN": tok["content"],
+                "Referer": CHARTINK_REFERER,
+                "X-Requested-With": "XMLHttpRequest",
+            }
+            return sess, headers
+        except Exception as exc:
+            last_exc = exc
+            sess.close()
+            if attempt < retries - 1:
+                wait_s = 2 ** (attempt + 1)
+                logger.warning(f"[MORNING_FNO] Chartink connect failed (attempt {attempt + 1}/{retries}): {exc} — retrying in {wait_s}s")
+                time.sleep(wait_s)
+    raise RuntimeError(f"Chartink unavailable after {retries} attempts: {last_exc}") from last_exc
 
 
 def _fetch_chartink_side(sess: requests.Session, headers: dict[str, str], clause: str) -> list[dict[str, Any]]:
@@ -295,6 +342,7 @@ def _close_position(
     else:
         state["breakevens"] = int(state.get("breakevens", 0)) + 1
     _append_trade_csv(trade)
+    _record_ledger_trade(trade)
     logger.info(
         f"[MORNING_FNO] PAPER EXIT {pos['side']} {pos['symbol']} @ {exit_price:.2f} "
         f"({reason} · {exit_pct:+.2f}% · Rs {pnl_rs:+,.0f})"
@@ -302,7 +350,7 @@ def _close_position(
     icon = "🟢" if pnl_rs > 50 else ("🔴" if pnl_rs < -50 else "⚪")
     _safe_notify(
         notify_fn,
-        f"{icon} <b>MORNING F&O EXIT · {pos['symbol']}</b>\n"
+        f"{icon} <b>9:40 STOCKS EXIT · {pos['symbol']}</b>\n"
         f"{pos['side']} | {reason} @ ₹{exit_price:,.2f} ({exit_pct:+.2f}%)\n"
         f"P&L: ₹{pnl_rs:+,.0f} (MFE: {trade['mfe_pct']:+.2f}%) · <i>Paper Mode</i>",
     )
@@ -320,7 +368,7 @@ def run_morning_fno_paper_loop(
     """Background daemon loop for Morning 9:30 AM F&O paper trading."""
     state = _load_state()
     _sync_engine_view(engines_dict, state)
-    logger.info("[MORNING_FNO] Paper loop ready (Symmetric 15m PDH/PDL · Chartink {33489}).")
+    logger.info("[MORNING_FNO] Paper loop ready (Nifty 500 {57960} · ±3.0% · Vol >= 3x · 09:40 Entry · SL 0.8% · EOD 15:15).")
 
     while not stop_event.is_set():
         try:
@@ -350,7 +398,7 @@ def run_morning_fno_paper_loop(
                 and state.get("scan_date") != today
                 and cfg["scan_start_hhmm"] <= hhmm <= cfg["scan_end_hhmm"]
             ):
-                logger.info(f"[MORNING_FNO] Running 9:30 AM Chartink scan for {today}...")
+                logger.info(f"[MORNING_FNO] Running {cfg['scan_start_hhmm']} IST Chartink scan for {today}...")
                 scan = fetch_morning_fno_scan(max_per_side=int(cfg["max_per_side"]))
                 if scan["scan_day"] != today:
                     logger.info(
@@ -411,7 +459,7 @@ def run_morning_fno_paper_loop(
                     bear_txt = ", ".join(p["symbol"] for p in new_positions if p["side"] == "SHORT") or "None"
                     _safe_notify(
                         notify_fn,
-                        f"🚀 <b>MORNING F&O SCAN ({today} · PAPER MIS)</b>\n"
+                        f"🚀 <b>9:40 INTRADAY STOCKS ({today} · PAPER)</b>\n"
                         f"🟢 Bull: {bull_txt}\n"
                         f"🔴 Bear: {bear_txt}\n"
                         f"Rules: 09:40 entry · SL {sl_pct}% · "

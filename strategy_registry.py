@@ -73,9 +73,9 @@ STRATEGY_CATALOG: List[Dict[str, Any]] = [
     },
     {
         "id": "morning_fno",
-        "name": "Morning F&O Momentum (9:30 AM)",
-        "description": "Symmetric 15m PDH/PDL Chartink {33489} ignition (paper-only, SL 0.8% / BE 0.8% / TGT 1.6%)",
-        "instruments": ["F&O"],
+        "name": "9:40 Intraday Stocks (MIS)",
+        "description": "Nifty 500 {57960} · 15m PDH/PDL · ±3.0% · Vol >= 3x · Top 2/side · SL 0.8% · Hold 15:15 EOD (paper-only)",
+        "instruments": ["MIS"],
         "default_enabled": True,
         "default_mode": "paper",
     },

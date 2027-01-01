@@ -82,7 +82,7 @@ export function SettingsPage() {
     { id: "midpoint", name: "50% Midpoint (NIFTY)", description: "NIFTY ATM 1m midpoint scalper", instruments: ["NIFTY"], enabled: true, mode: "paper" },
     { id: "midpoint_sensex", name: "50% Midpoint (SENSEX)", description: "SENSEX ATM 1m midpoint scalper", instruments: ["SENSEX"], enabled: true, mode: "paper" },
     { id: "vwap_cvd_b1m", name: "VWAP+CVD B_1m E1 (NIFTY)", description: "Frozen ±1 SD Breakout + POLARITY CVD (shadows E3/E4 exits)", instruments: ["NIFTY"], enabled: true, mode: "paper" },
-    { id: "morning_fno", name: "Morning F&O Momentum (9:30 AM)", description: "Symmetric 15m PDH/PDL Chartink {33489} ignition (paper-only, SL 0.8% / BE 0.8% / TGT 1.6%)", instruments: ["F&O"], enabled: true, mode: "paper" },
+    { id: "morning_fno", name: "9:40 Intraday Stocks (MIS)", description: "Nifty 500 {57960} · 15m PDH/PDL · ±3.0% · Vol ≥ 3× · Top 2/side · SL 0.8% · EOD 15:15", instruments: ["MIS"], enabled: true, mode: "paper" },
   ])
   const [swingMode, setSwingMode] = useState<"paper" | "live">("paper")
   const [swingSaving, setSwingSaving] = useState(false)
@@ -565,7 +565,7 @@ export function SettingsPage() {
               ["trend_runner_expiry", "Trend Runner Expiry"],
               ["midpoint", "50% Midpoint"],
               ["vwap_cvd_b1m", "Order Flow"],
-              ["morning_fno", "Morning F&O"],
+              ["morning_fno", "9:40 Stocks"],
               ["ss3_swing", "SS3 Swing"],
             ] as const).map(([sid, label]) => (
               <button
@@ -945,32 +945,32 @@ export function SettingsPage() {
               <Card>
                 <CardHeader className="py-2.5 px-3 border-b border-border/60 flex flex-row items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <CardTitle className="text-sm font-bold">Morning F&amp;O Momentum (9:30 AM)</CardTitle>
+                    <CardTitle className="text-sm font-bold">9:40 Intraday Stocks (MIS)</CardTitle>
                     <p className="text-[11px] text-muted-foreground">
-                      Symmetric 15m PDH / PDL Ignition · Chartink F&amp;O segment <code>&#123;33489&#125;</code> · Paper-Only
+                      Nifty 500 <code>&#123;57960&#125;</code> · 15m PDH / PDL Blast · Paper-Only (MIS)
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0 ml-auto">
-                    {renderStrategyPill("morning_fno", "F&O")}
+                    {renderStrategyPill("morning_fno", "MIS")}
                   </div>
                 </CardHeader>
                 <CardContent className="p-3 text-[11px] space-y-2 text-muted-foreground">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="rounded-md border border-border/60 bg-muted/20 p-2">
-                      <div className="font-bold text-foreground">Scan Window</div>
-                      <div>09:30–09:45 IST · Once/day · Top 5/side</div>
+                      <div className="font-bold text-foreground">Scan &amp; Entry Window</div>
+                      <div>09:40–09:50 IST · Once/day · Top 2/side</div>
                     </div>
                     <div className="rounded-md border border-border/60 bg-muted/20 p-2">
                       <div className="font-bold text-foreground">Entry Filters (15m [=1])</div>
-                      <div>PDH/PDL + VWAP + Vol ≥ 2× + RSI + ADX &gt; 20 + ±1.2%</div>
+                      <div>PDH/PDL + VWAP + Vol ≥ 3× + RSI + ADX &gt; 20 + ±3.0%</div>
                     </div>
                     <div className="rounded-md border border-border/60 bg-muted/20 p-2">
                       <div className="font-bold text-foreground">Exit &amp; Risk Rules</div>
-                      <div>SL 0.8% · BE @+0.8% · TGT 1.6% · EOD 15:15 IST</div>
+                      <div>SL 0.8% · Hold winners to 15:15 EOD · ₹25K/trade</div>
                     </div>
                   </div>
                   <p className="text-[10px]">
-                    Logs daily paper trades to <code>execution_engine/paper/morning_fno/YYYY/MM/morning_fno_paper_YYYY-MM-DD.csv</code>. Tune capital, stops, and targets via <code>morning_fno_settings</code> in <code>portfolio_config.json</code>.
+                    Logs closed trades to the Performance ledger (<code>strategy_trades.csv</code>) and <code>paper/morning_fno/YYYY/MM/morning_fno_paper_YYYY-MM-DD.csv</code>.
                   </p>
                 </CardContent>
               </Card>
