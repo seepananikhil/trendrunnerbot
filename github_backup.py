@@ -35,16 +35,22 @@ def get_client_code() -> str:
 
 
 def _remote_url_with_token() -> str:
-    try:
-        res = subprocess.run(
-            ["git", "-C", str(ROOT), "remote", "get-url", "origin"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        url = (res.stdout or "").strip()
-    except Exception:
-        url = ""
+    """Use a dedicated private GITHUB_BACKUP_REPO (never push client data into the distributed code repo)."""
+    url = str(os.getenv("GITHUB_BACKUP_REPO", "") or "").strip()
+    if not url:
+        allow_same = str(os.getenv("ALLOW_SAME_REPO_BACKUP", "") or "").strip().lower() in ("1", "true", "yes")
+        if not allow_same:
+            return ""
+        try:
+            res = subprocess.run(
+                ["git", "-C", str(ROOT), "remote", "get-url", "origin"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            url = (res.stdout or "").strip()
+        except Exception:
+            url = ""
     if not url:
         return ""
     pat = str(os.getenv("GITHUB_BACKUP_TOKEN", "") or "").strip()
@@ -101,7 +107,10 @@ def backup_client_data(reason: str = "eod") -> dict:
 
     remote = _remote_url_with_token()
     if not remote:
-        return {"ok": False, "message": "Git origin remote URL not found."}
+        return {
+            "ok": False,
+            "message": "GITHUB_BACKUP_REPO not set (refusing to push client data into shared code repo).",
+        }
 
     code = get_client_code()
     branch = f"clients/{code}"
