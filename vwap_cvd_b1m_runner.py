@@ -445,37 +445,20 @@ def run_vwap_cvd_b1m_paper_loop(
                     continue
 
             try:
-                q = client.quotes([
-                    {"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"},
-                    {"instrument_token": str(token), "exchange_segment": "nse_fo"},
-                ])
-                if isinstance(q, list):
-                    for item in q:
-                        if not isinstance(item, dict):
-                            continue
-                        if "Nifty" in str(item.get("display_symbol", "")) and item.get("exchange") == "nse_cm":
-                            if item.get("ltp"):
-                                spot_map[hm] = float(item["ltp"])
-                        elif str(item.get("exchange_token", "")) == str(token):
-                            dp = item.get("depth") or {}
-                            buys, sells = dp.get("buy") or [], dp.get("sell") or []
-                            quote_snap_map[hm] = {
-                                "bid": float(buys[0]["price"]) if buys else "",
-                                "ask": float(sells[0]["price"]) if sells else "",
-                            }
+                from orderflow_feed import fetch_futures_1m_bars, fetch_spot_and_fut_quote
+                spot_ltp, depth = fetch_spot_and_fut_quote(client, str(token), ttl_sec=10.0)
+                if spot_ltp is not None:
+                    spot_map[hm] = spot_ltp
+                if depth:
+                    quote_snap_map[hm] = depth
             except Exception as qexc:
                 logger.debug(f"[VWAP_CVD_B1M] quote poll skipped: {qexc}")
 
-            res = client.historical_data(neosymbol=f"nse_fo|{token}", interval="1min", from_date=day, to_date=day)
-            candles = (res or {}).get("data", {}).get("candles", []) if isinstance(res, dict) else []
-            if not candles:
+            from orderflow_feed import fetch_futures_1m_bars
+            df = fetch_futures_1m_bars(client, str(token), day, ttl_sec=15.0)
+            if df.empty:
                 stop_event.wait(float(poll_sec))
                 continue
-
-            df = pd.DataFrame([
-                {"Timestamp": r[0][:19].replace("T", " "), "Open": float(r[1]), "High": float(r[2]), "Low": float(r[3]), "Close": float(r[4]), "Volume": float(r[5])}
-                for r in candles if len(r) >= 6
-            ]).drop_duplicates("Timestamp", keep="last").sort_values("Timestamp")
             df.to_csv(OUT_DIR / f"bars_{day}.csv", index=False)
 
             closed_tr, open_sig = evaluate_b1m_e1(df, spot_close_map=spot_map, quote_snap_map=quote_snap_map, symbol=symbol)

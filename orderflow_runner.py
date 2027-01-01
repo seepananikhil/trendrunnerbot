@@ -478,24 +478,18 @@ def run_orderflow_paper_loop(
                     continue
 
             try:
-                q = client.quotes([{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}])
-                if isinstance(q, list):
-                    for item in q:
-                        if isinstance(item, dict) and item.get("ltp"):
-                            spot_map[hm] = float(item["ltp"])
+                from orderflow_feed import fetch_spot_and_fut_quote
+                spot_ltp, _ = fetch_spot_and_fut_quote(client, str(token), ttl_sec=10.0)
+                if spot_ltp is not None:
+                    spot_map[hm] = spot_ltp
             except Exception:
                 pass
 
-            res = client.historical_data(neosymbol=f"nse_fo|{token}", interval="1min", from_date=day, to_date=day)
-            candles = (res or {}).get("data", {}).get("candles", []) if isinstance(res, dict) else []
-            if not candles:
+            from orderflow_feed import fetch_futures_1m_bars
+            df = fetch_futures_1m_bars(client, str(token), day, ttl_sec=15.0)
+            if df.empty:
                 stop_event.wait(float(poll_sec))
                 continue
-
-            df = pd.DataFrame([
-                {"Timestamp": r[0][:19].replace("T", " "), "Open": float(r[1]), "High": float(r[2]), "Low": float(r[3]), "Close": float(r[4]), "Volume": float(r[5]), **({"OI": float(r[6])} if len(r) >= 7 else {})}
-                for r in candles if len(r) >= 6
-            ]).drop_duplicates("Timestamp", keep="last").sort_values("Timestamp")
             df.to_csv(OUT_DIR / f"bars_{day}.csv", index=False)
 
             closed_tr, open_pos = evaluate_orderflow_strategies(
