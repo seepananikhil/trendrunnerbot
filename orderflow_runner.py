@@ -214,18 +214,18 @@ def evaluate_orderflow_strategies(
                     ex_i, ex_px, rsn = j, o[j], "EOD"; break
                 if side == "CALL":
                     if l[j] <= sl:
-                        ex_i, ex_px, rsn = j, sl, ("LOCK0.5R" if armed else "SL"); break
-                    if h[j] >= epx + risk:
-                        armed = True; sl = max(sl, epx + 0.5 * risk)
+                        ex_i, ex_px, rsn = j, sl, ("LOCK40" if armed else "SL"); break
+                    if h[j] >= epx + 50.0:
+                        armed = True; sl = max(sl, epx + 40.0)
                     if c[j] > s1h[j]:
                         was_outside = True
                     if armed and was_outside and c[j] < s1h[j]:
                         ex_i, ex_px, rsn = j, c[j], "CLS<1SD"; break
                 else:
                     if h[j] >= sl:
-                        ex_i, ex_px, rsn = j, sl, ("LOCK0.5R" if armed else "SL"); break
-                    if l[j] <= epx - risk:
-                        armed = True; sl = min(sl, epx - 0.5 * risk)
+                        ex_i, ex_px, rsn = j, sl, ("LOCK40" if armed else "SL"); break
+                    if l[j] <= epx - 50.0:
+                        armed = True; sl = min(sl, epx - 40.0)
                     if c[j] < s1l[j]:
                         was_outside = True
                     if armed and was_outside and c[j] > s1l[j]:
