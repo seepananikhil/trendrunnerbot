@@ -1153,6 +1153,9 @@ def main() -> None:
     start_eod_backup_scheduler(STOP_EVENT)
     start_midnight_auto_update_scheduler(STOP_EVENT)
 
+    from marketdata_sync import start_marketdata_flush_scheduler
+    start_marketdata_flush_scheduler(STOP_EVENT)
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 
