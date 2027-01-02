@@ -48,6 +48,25 @@ export function Layout({ children }: { children: ReactNode }) {
   const [killConfirm, setKillConfirm] = useState("")
   const [killing, setKilling] = useState(false)
   const [killMsg, setKillMsg] = useState("")
+  const isEmergencyKilled = Boolean(health?.checks?.some((c) => c.detail.includes("EMERGENCY KILLED")))
+
+  const resumeTrading = async () => {
+    setKilling(true)
+    setKillMsg("")
+    try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("algo_auth") : null
+      const headers: Record<string, string> = {}
+      if (token) headers["Authorization"] = `Bearer ${token}`
+      const res = await fetch("/api/kill-switch/off", { method: "POST", headers })
+      const d = await res.json()
+      setKillMsg(d?.message || (res.ok ? "Trading RESUMED." : "Resume failed."))
+      void refreshHealth()
+    } catch (e) {
+      setKillMsg(`Error: ${String(e)}`)
+    } finally {
+      setKilling(false)
+    }
+  }
 
   const triggerEmergencyKill = async () => {
     if (killConfirm.trim().toUpperCase() !== "KILL") return
@@ -304,7 +323,19 @@ export function Layout({ children }: { children: ReactNode }) {
               )}
             </div>
             <div className="pt-2 border-t border-border/60 space-y-2">
-              <div className="text-[11px] font-bold text-rose-400">Emergency Kill Switch</div>
+              <div className="flex items-center justify-between">
+                <div className="text-[11px] font-bold text-rose-400">Emergency Kill Switch</div>
+                {isEmergencyKilled && (
+                  <button
+                    type="button"
+                    disabled={killing}
+                    onClick={() => void resumeTrading()}
+                    className="px-2.5 h-6 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Resume Trading
+                  </button>
+                )}
+              </div>
               <p className="text-[10px] text-muted-foreground">
                 Freezes all new entries, squares off open live Kotak positions, sends a Telegram alert, and keeps this panel open so you can verify. Type <code className="font-mono font-bold text-foreground">KILL</code> to unlock:
               </p>
