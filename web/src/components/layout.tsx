@@ -34,7 +34,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const isDark = resolvedTheme === "dark"
   const isScalp = pathname === "/scalp"
   const isLive = pathname === "/live" || pathname === "/"
-  const isMoreActive = pathname === "/swing" || pathname === "/logs" || pathname === "/playground"
+  const isMoreActive = pathname === "/swing" || pathname === "/orderflow" || pathname === "/playground"
   const [moreOpen, setMoreOpen] = useState(false)
   const kotakInfo = (status as { kotak?: { connected?: boolean } } | null)?.kotak
   const kotakOk = Boolean(kotakInfo?.connected)
@@ -199,9 +199,9 @@ export function Layout({ children }: { children: ReactNode }) {
               <FileText className="size-3.5" />
               <span>Performance</span>
             </NavLink>
-            <NavLink to="/orderflow" className={linkCls}>
-              <Activity className="size-3.5" />
-              <span>Order Flow</span>
+            <NavLink to="/logs" className={linkCls}>
+              <Terminal className="size-3.5" />
+              <span>Logs</span>
             </NavLink>
             <NavLink to="/settings" className={linkCls}>
               <Settings className="size-3.5" />
@@ -239,7 +239,7 @@ export function Layout({ children }: { children: ReactNode }) {
                       <span>Swing</span>
                     </NavLink>
                     <NavLink
-                      to="/logs"
+                      to="/orderflow"
                       onClick={() => setMoreOpen(false)}
                       className={({ isActive }) =>
                         cn(
@@ -248,8 +248,8 @@ export function Layout({ children }: { children: ReactNode }) {
                         )
                       }
                     >
-                      <Terminal className="size-3.5" />
-                      <span>Logs</span>
+                      <Activity className="size-3.5" />
+                      <span>Order Flow</span>
                     </NavLink>
                     <NavLink
                       to="/playground"
