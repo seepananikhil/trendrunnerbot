@@ -47,6 +47,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<HealthPayload | null>(null)
   const [healthOpen, setHealthOpen] = useState(false)
   const [healthLoading, setHealthLoading] = useState(false)
+  const [killOpen, setKillOpen] = useState(false)
   const [killConfirm, setKillConfirm] = useState("")
   const [killing, setKilling] = useState(false)
   const [killMsg, setKillMsg] = useState("")
@@ -314,7 +315,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </button>
           <button
             type="button"
-            onClick={() => { setHealthOpen(true); void refreshHealth() }}
+            onClick={() => { setKillMsg(""); setKillConfirm(""); setKillOpen(true); void refreshHealth() }}
             className={cn(
               "flex items-center gap-1 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 cursor-pointer transition-colors",
               isEmergencyKilled
@@ -387,46 +388,6 @@ export function Layout({ children }: { children: ReactNode }) {
                 <div className="text-xs text-muted-foreground py-4 text-center">Loading health status…</div>
               )}
             </div>
-            <div className="pt-2 border-t border-border/60 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="text-[11px] font-bold text-rose-400">Emergency Kill Switch</div>
-                {isEmergencyKilled && (
-                  <button
-                    type="button"
-                    disabled={killing}
-                    onClick={() => void resumeTrading()}
-                    className="px-2.5 h-6 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    Resume Trading
-                  </button>
-                )}
-              </div>
-              <p className="text-[10px] text-muted-foreground">
-                Freezes all new entries, squares off open live Kotak positions, sends a Telegram alert, and keeps this panel open so you can verify. Type <code className="font-mono font-bold text-foreground">KILL</code> to unlock:
-              </p>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={killConfirm}
-                  onChange={(e) => setKillConfirm(e.target.value)}
-                  placeholder="Type KILL"
-                  className="flex-1 h-8 rounded-md border border-border bg-background px-2.5 text-xs font-mono uppercase focus:outline-none focus:ring-1 focus:ring-rose-500"
-                />
-                <button
-                  type="button"
-                  disabled={killing || killConfirm.trim().toUpperCase() !== "KILL"}
-                  onClick={() => void triggerEmergencyKill()}
-                  className="px-3 h-8 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                >
-                  {killing ? "Killing..." : "Emergency Kill"}
-                </button>
-              </div>
-              {killMsg && (
-                <div className="text-[10px] font-mono rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-300 px-2.5 py-1.5">
-                  {killMsg}
-                </div>
-              )}
-            </div>
             <div className="flex justify-end pt-1">
               <button
                 type="button"
@@ -436,6 +397,85 @@ export function Layout({ children }: { children: ReactNode }) {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {killOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" onClick={() => setKillOpen(false)}>
+          <div className="w-full max-w-sm rounded-xl border border-rose-500/40 bg-card shadow-xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className={cn("flex items-center gap-2 font-bold text-sm", isEmergencyKilled ? "text-emerald-400" : "text-rose-400")}>
+                <Power className="size-4" />
+                <span>{isEmergencyKilled ? "Trading is Frozen (KILLED)" : "Emergency Kill Switch"}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKillOpen(false)}
+                className="text-muted-foreground hover:text-foreground cursor-pointer p-1"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            {isEmergencyKilled ? (
+              <div className="space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  All new entries are currently frozen. Verify open broker positions are clean, then resume when ready.
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setKillOpen(false)}
+                    className="px-3 h-8 rounded-md border border-border text-xs hover:bg-muted cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    disabled={killing}
+                    onClick={() => void resumeTrading()}
+                    className="px-3 h-8 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {killing ? "Resuming..." : "Resume Trading"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  This will immediately freeze all new entries, square off open live Kotak positions, send a Telegram alert, and keep this panel open for verification. Type <code className="font-mono font-bold text-foreground">KILL</code> to unlock:
+                </p>
+                <input
+                  type="text"
+                  autoFocus
+                  value={killConfirm}
+                  onChange={(e) => setKillConfirm(e.target.value)}
+                  placeholder="Type KILL"
+                  className="w-full h-9 rounded-md border border-border bg-background px-3 text-xs font-mono uppercase focus:outline-none focus:ring-1 focus:ring-rose-500"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setKillOpen(false)}
+                    className="px-3 h-8 rounded-md border border-border text-xs hover:bg-muted cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={killing || killConfirm.trim().toUpperCase() !== "KILL"}
+                    onClick={() => void triggerEmergencyKill()}
+                    className="px-3 h-8 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {killing ? "Killing..." : "Emergency Kill"}
+                  </button>
+                </div>
+              </div>
+            )}
+            {killMsg && (
+              <div className="text-[11px] font-mono rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5">
+                {killMsg}
+              </div>
+            )}
           </div>
         </div>
       )}
