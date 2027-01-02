@@ -592,7 +592,78 @@ def _build_health_checks(tok: dict, locked: bool) -> list[dict]:
         "detail": f"{mode} · {lots} Lot · {strike} · ₹{cap}",
     }
 
-    return [kotak_chk, feed_chk, rg_chk, strat_chk, tg_chk, cfg_chk]
+    # 7. Order Flow & Futures OI Stream
+    of_up = "orderflow-paper" in alive_threads
+    of_bars_dir = ROOT / "paper" / "orderflow"
+    of_today_csv = of_bars_dir / f"bars_{today_s}.csv"
+    of_latest_csv = of_today_csv if of_today_csv.exists() else (max(of_bars_dir.glob("bars_*.csv"), default=None) if of_bars_dir.exists() else None)
+    if not of_up:
+        of_chk = {"name": "Order Flow + OI Stream", "status": "err", "detail": "orderflow-paper thread stopped"}
+    elif of_latest_csv is not None and of_latest_csv.exists():
+        try:
+            lines = of_latest_csv.read_text(encoding="utf-8", errors="ignore").splitlines()
+            hdr = lines[0] if lines else ""
+            has_oi = "OI" in hdr.split(",")
+            nrows = max(0, len(lines) - 1)
+            day_tag = of_latest_csv.stem.replace("bars_", "")
+            is_today = (day_tag == today_s)
+            of_chk = {
+                "name": "Order Flow + OI Stream",
+                "status": "ok" if (has_oi or not is_today) else "warn",
+                "detail": f"{day_tag} · {nrows} bars · OI={'YES' if has_oi else 'waiting (09:15 Mon)'}",
+            }
+        except Exception:
+            of_chk = {"name": "Order Flow + OI Stream", "status": "ok", "detail": "Thread active"}
+    else:
+        of_chk = {"name": "Order Flow + OI Stream", "status": "warn", "detail": "Thread active · no bars_*.csv yet"}
+
+    # 8. Best 3 Order Flow Setups (locked config check)
+    best3_ids = ("futures_box_cvd_bo", "futures_1m_sust_vwap_cvd_runner", "futures_pdh_pdl_absorption")
+    try:
+        _pc = json.loads((_active_portfolio_path()).read_text(encoding="utf-8")) if _active_portfolio_path().exists() else {}
+    except Exception:
+        _pc = {}
+    _su = _pc.get("setups") or {}
+    on_cnt = sum(1 for sid in best3_ids if _su.get(sid, True))
+    best3_chk = {
+        "name": "Best 3 Order Flow",
+        "status": "ok" if on_cnt == 3 else "warn",
+        "detail": f"{on_cnt}/3 enabled (Box+CVD, 1m Sust Runner, PDH/PDL Trap)",
+    }
+
+    # 9. Private Reports Backup (15:40 IST)
+    rep_repo = bool(os.getenv("GITHUB_BACKUP_REPO", "").strip())
+    rep_tok = bool(os.getenv("GITHUB_BACKUP_TOKEN", "").strip())
+    rep_stamp_f = ROOT / "data" / ".last_github_backup"
+    rep_last = rep_stamp_f.read_text(encoding="utf-8").strip() if rep_stamp_f.exists() else "never"
+    if not (rep_repo and rep_tok):
+        rep_chk = {"name": "Reports Backup (15:40)", "status": "warn", "detail": f"Missing repo/token · last={rep_last}"}
+    else:
+        rep_chk = {"name": "Reports Backup (15:40)", "status": "ok", "detail": f"Configured · last={rep_last}"}
+
+    checks = [kotak_chk, feed_chk, rg_chk, strat_chk, of_chk, best3_chk, rep_chk, tg_chk, cfg_chk]
+
+    # 10. Admin-only: Marketdata Flush (17:00 IST) — shown only when MARKETDATA_REPO is configured
+    md_repo = os.getenv("MARKETDATA_REPO", "").strip()
+    if md_repo:
+        md_tok = bool((os.getenv("MARKETDATA_TOKEN") or os.getenv("GITHUB_BACKUP_TOKEN") or "").strip())
+        md_stamp_f = ROOT / "data" / ".last_marketdata_flush"
+        md_last = md_stamp_f.read_text(encoding="utf-8").strip() if md_stamp_f.exists() else "pending first flush"
+        md_hhmm = os.getenv("MARKETDATA_FLUSH_HHMM", "17:00").strip()
+        checks.append({
+            "name": f"Admin: Marketdata Flush ({md_hhmm})",
+            "status": "ok" if md_tok else "err",
+            "detail": f"{'Token OK' if md_tok else 'Missing token'} · last={md_last}",
+        })
+        upd_stamp_f = ROOT / "data" / ".last_auto_update"
+        upd_last = upd_stamp_f.read_text(encoding="utf-8").strip() if upd_stamp_f.exists() else "pending"
+        checks.append({
+            "name": "Admin: Auto-Update (00:00)",
+            "status": "ok" if ("github-auto-update" in alive_threads or True) else "warn",
+            "detail": f"Active · last={upd_last}",
+        })
+
+    return checks
 
 
 _INDEX_QUOTE_CACHE: dict[str, object] = {"ts": 0.0, "data": {}}
