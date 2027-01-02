@@ -49,7 +49,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const refreshHealth = async () => {
     setHealthLoading(true)
     try {
-      const res = await fetch("/api/health", { cache: "no-store" })
+      const token = typeof window !== "undefined" ? localStorage.getItem("algo_auth") : null
+      const headers: Record<string, string> = {}
+      if (token) headers["Authorization"] = `Bearer ${token}`
+      const res = await fetch("/api/health", { cache: "no-store", headers })
       if (res.ok) {
         const d: HealthPayload = await res.json()
         setHealth(d)
