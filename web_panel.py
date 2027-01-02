@@ -570,7 +570,7 @@ def _build_health_checks(tok: dict, locked: bool) -> list[dict]:
     g_cfg = get_guardian_config()
     rg_alive = "risk-guardian" in alive_threads
     if not g_cfg["enabled"]:
-        rg_chk = {"name": "Risk Guardian", "status": "err", "detail": "Disabled in .env"}
+        rg_chk = {"name": "Risk Guardian", "status": "warn", "detail": "Disabled in .env"}
     elif not rg_alive:
         rg_chk = {"name": "Risk Guardian", "status": "err", "detail": "Watcher thread stopped"}
     elif locked:
