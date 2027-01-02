@@ -45,6 +45,33 @@ export function Layout({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<HealthPayload | null>(null)
   const [healthOpen, setHealthOpen] = useState(false)
   const [healthLoading, setHealthLoading] = useState(false)
+  const [killConfirm, setKillConfirm] = useState("")
+  const [killing, setKilling] = useState(false)
+  const [killMsg, setKillMsg] = useState("")
+
+  const triggerEmergencyKill = async () => {
+    if (killConfirm.trim().toUpperCase() !== "KILL") return
+    setKilling(true)
+    setKillMsg("")
+    try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("algo_auth") : null
+      const headers: Record<string, string> = { "Content-Type": "application/json" }
+      if (token) headers["Authorization"] = `Bearer ${token}`
+      const res = await fetch("/api/emergency-kill", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ confirm: "KILL" }),
+      })
+      const d = await res.json()
+      setKillMsg(d?.message || d?.error || (res.ok ? "Emergency Kill executed." : "Kill failed."))
+      setKillConfirm("")
+      void refreshHealth()
+    } catch (e) {
+      setKillMsg(`Error: ${String(e)}`)
+    } finally {
+      setKilling(false)
+    }
+  }
 
   const refreshHealth = async () => {
     setHealthLoading(true)
@@ -274,6 +301,34 @@ export function Layout({ children }: { children: ReactNode }) {
               ))}
               {!health && (
                 <div className="text-xs text-muted-foreground py-4 text-center">Loading health status…</div>
+              )}
+            </div>
+            <div className="pt-2 border-t border-border/60 space-y-2">
+              <div className="text-[11px] font-bold text-rose-400">Emergency Kill Switch</div>
+              <p className="text-[10px] text-muted-foreground">
+                Freezes all new entries, squares off open live Kotak positions, sends a Telegram alert, and keeps this panel open so you can verify. Type <code className="font-mono font-bold text-foreground">KILL</code> to unlock:
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={killConfirm}
+                  onChange={(e) => setKillConfirm(e.target.value)}
+                  placeholder="Type KILL"
+                  className="flex-1 h-8 rounded-md border border-border bg-background px-2.5 text-xs font-mono uppercase focus:outline-none focus:ring-1 focus:ring-rose-500"
+                />
+                <button
+                  type="button"
+                  disabled={killing || killConfirm.trim().toUpperCase() !== "KILL"}
+                  onClick={() => void triggerEmergencyKill()}
+                  className="px-3 h-8 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                >
+                  {killing ? "Killing..." : "Emergency Kill"}
+                </button>
+              </div>
+              {killMsg && (
+                <div className="text-[10px] font-mono rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-300 px-2.5 py-1.5">
+                  {killMsg}
+                </div>
               )}
             </div>
             <div className="flex justify-end pt-1">

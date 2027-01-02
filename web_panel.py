@@ -602,10 +602,11 @@ def _build_health_checks(tok: dict, locked: bool) -> list[dict]:
     strike = os.getenv("STRIKE_MODE", "itm150").strip().upper()
     lots = os.getenv("TRADING_LOTS", "1").strip()
     cap = os.getenv("ACCOUNT_CAPITAL", "25000").strip()
+    killed_now = STOP_FILE.exists()
     cfg_chk = {
         "name": "Execution Config",
-        "status": "ok" if mode in ("PAPER", "LIVE") else "warn",
-        "detail": f"{mode} · {lots} Lot · {strike} · ₹{cap}",
+        "status": "err" if killed_now else ("ok" if mode in ("PAPER", "LIVE") else "warn"),
+        "detail": f"EMERGENCY KILLED (trading frozen) · {mode}" if killed_now else f"{mode} · {lots} Lot · {strike} · ₹{cap}",
     }
 
     # 7. Order Flow & Futures OI Stream
@@ -2768,6 +2769,42 @@ class PanelHandler(BaseHTTPRequestHandler):
                 if STOP_FILE.exists():
                     STOP_FILE.unlink()
                 self._send_json(200, {"ok": True, "killed": False, "message": "Trading RESUMED."})
+            return
+
+        if self.path == "/api/emergency-kill":
+            confirm = str(data.get("confirm") or "").strip().upper()
+            if confirm != "KILL":
+                self._send_json(400, {"ok": False, "error": "Confirmation required: type KILL exactly."})
+                return
+            ts_kill = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+            STOP_FILE.write_text(f"emergency_kill_{ts_kill}\n", encoding="utf-8")
+            squared_off = 0
+            err_msg = ""
+            try:
+                _, open_pos = fetch_kotak_mtm_and_positions()
+                squared_off = len(open_pos)
+                if open_pos:
+                    square_off_all_kotak_positions(open_pos, "EMERGENCY_KILL")
+                _SCALP_MONITORS.clear()
+            except Exception as exc:
+                err_msg = str(exc)
+            summary_msg = (
+                f"Trading FROZEN & squared off {squared_off} live position(s)."
+                if not err_msg
+                else f"Trading FROZEN, square-off error: {err_msg} — verify in Kotak app immediately!"
+            )
+            try:
+                if is_configured():
+                    notify_system("EMERGENCY KILL ACTIVATED", f"{summary_msg}\nTime: {ts_kill}")
+            except Exception:
+                pass
+            logger.warning(f"[EMERGENCY_KILL] {summary_msg}")
+            self._send_json(200, {
+                "ok": not bool(err_msg),
+                "killed": True,
+                "squared_off": squared_off,
+                "message": summary_msg,
+            })
             return
 
         if self.path == "/api/risk-guardian/reset":
