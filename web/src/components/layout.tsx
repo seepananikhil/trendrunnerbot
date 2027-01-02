@@ -5,6 +5,19 @@ import { Activity, ArrowUpCircle, RefreshCw, Terminal, FileText, FlaskConical, M
 import { useStatus } from "@/lib/status"
 import { cn } from "@/lib/utils"
 
+interface HealthCheck {
+  name: string
+  status: "ok" | "warn" | "err" | string
+  detail: string
+}
+
+interface HealthPayload {
+  ok: boolean
+  summary: { ok: number; warn: number; err: number; total: number }
+  ts: string
+  checks: HealthCheck[]
+}
+
 interface UpdateInfo {
   ok: boolean
   available: boolean
@@ -29,6 +42,30 @@ export function Layout({ children }: { children: ReactNode }) {
   const [dismissedSha, setDismissedSha] = useState<string>("")
   const [updating, setUpdating] = useState(false)
   const [updateMsg, setUpdateMsg] = useState<string>("")
+  const [health, setHealth] = useState<HealthPayload | null>(null)
+  const [healthOpen, setHealthOpen] = useState(false)
+  const [healthLoading, setHealthLoading] = useState(false)
+
+  const refreshHealth = async () => {
+    setHealthLoading(true)
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" })
+      if (res.ok) {
+        const d: HealthPayload = await res.json()
+        setHealth(d)
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setHealthLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void refreshHealth()
+    const id = setInterval(() => void refreshHealth(), 30_000)
+    return () => clearInterval(id)
+  }, [])
 
   useEffect(() => {
     document.title = appTitle
@@ -146,16 +183,35 @@ export function Layout({ children }: { children: ReactNode }) {
               <span>Update ({updateInfo.behind_count})</span>
             </button>
           )}
-          <span
+          <button
+            type="button"
+            onClick={() => { setHealthOpen(true); void refreshHealth() }}
             className={cn(
-              "hidden md:block text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0",
-              kotakOk
-                ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
-                : "bg-amber-500/10 text-amber-500 border-amber-500/30"
+              "flex items-center gap-1.5 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 cursor-pointer transition-colors",
+              health?.summary?.err
+                ? "bg-rose-500/15 text-rose-400 border-rose-500/40 hover:bg-rose-500/25"
+                : health?.summary?.warn
+                ? "bg-amber-500/10 text-amber-400 border-amber-500/35 hover:bg-amber-500/20"
+                : kotakOk
+                ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/20"
+                : "bg-amber-500/10 text-amber-500 border-amber-500/30 hover:bg-amber-500/20"
             )}
+            title="Click to view live Broker, Feed, Orders & Daily Sync Health"
           >
-            {kotakOk ? "KOTAK LIVE" : "KOTAK OFFLINE"}
-          </span>
+            <span
+              className={cn(
+                "size-1.5 rounded-full",
+                health?.summary?.err ? "bg-rose-500" : health?.summary?.warn ? "bg-amber-500" : "bg-emerald-500"
+              )}
+            />
+            <span>
+              {health?.summary
+                ? `Health ${health.summary.ok}/${health.summary.total}`
+                : kotakOk
+                ? "KOTAK LIVE"
+                : "KOTAK OFFLINE"}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setTheme(isDark ? "light" : "dark")}
@@ -167,6 +223,68 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className={cn("flex-1 min-h-0 w-full", (isScalp || isLive) ? "p-0" : "p-2")}>{children}</main>
+      {healthOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" onClick={() => setHealthOpen(false)}>
+          <div className="w-full max-w-md rounded-xl border border-border bg-card shadow-xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-sm">
+                <Activity className="size-4 text-emerald-500" />
+                <span>System Health &amp; Daily Checklist</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void refreshHealth()}
+                  className="text-muted-foreground hover:text-foreground cursor-pointer p-1"
+                  title="Refresh health checks"
+                >
+                  <RefreshCw className={cn("size-3.5", healthLoading && "animate-spin")} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHealthOpen(false)}
+                  className="text-muted-foreground hover:text-foreground cursor-pointer p-1"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+            {health?.ts && (
+              <div className="text-[10px] font-mono text-muted-foreground">
+                Updated {health.ts} · {health.summary.ok} OK · {health.summary.warn} Warn · {health.summary.err} Error
+              </div>
+            )}
+            <div className="space-y-1.5 max-h-[60vh] overflow-y-auto pr-0.5">
+              {(health?.checks ?? []).map((chk, idx) => (
+                <div key={idx} className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/25 px-2.5 py-2 text-xs">
+                  <span
+                    className={cn(
+                      "mt-1 size-2 rounded-full shrink-0",
+                      chk.status === "ok" ? "bg-emerald-500" : chk.status === "err" ? "bg-rose-500" : "bg-amber-500"
+                    )}
+                  />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[11px] leading-tight">{chk.name}</div>
+                    <div className="text-[10px] font-mono text-muted-foreground break-words">{chk.detail}</div>
+                  </div>
+                </div>
+              ))}
+              {!health && (
+                <div className="text-xs text-muted-foreground py-4 text-center">Loading health status…</div>
+              )}
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setHealthOpen(false)}
+                className="px-3 h-8 rounded-md border border-border text-xs hover:bg-muted cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {updateModalOpen && updateInfo?.available && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="w-full max-w-md rounded-xl border border-border bg-card shadow-xl p-4 space-y-3">

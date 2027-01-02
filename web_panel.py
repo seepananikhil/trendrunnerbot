@@ -526,6 +526,22 @@ def _build_health_checks(tok: dict, locked: bool) -> list[dict]:
     else:
         kotak_chk = {"name": "Broker Auth", "status": "ok", "detail": f"Active ({tok.get('ucc', '')})"}
 
+    # 1b. Orders & WebSocket Feed Modules
+    sfeed_up = False
+    ofeed_up = False
+    try:
+        import kotak_ws as _kws
+        sfeed_up = bool(getattr(_kws, "is_sfeed_connected", lambda: False)())
+        ofeed_up = bool(getattr(_kws, "is_order_feed_connected", lambda: False)())
+    except Exception:
+        pass
+    ws_ok = sfeed_up and ofeed_up
+    ws_chk = {
+        "name": "Orders & Feed Modules",
+        "status": "ok" if ws_ok else ("warn" if (sfeed_up or ofeed_up or tok.get("valid")) else "err"),
+        "detail": f"PriceWS={'UP' if sfeed_up else 'DOWN'} · OrderWS={'UP' if ofeed_up else 'DOWN'}",
+    }
+
     # 2. Live Market Data Feed
     quotes_file = ROOT / "data" / "live" / f"quotes_{today_s}.json"
     nifty_csv = ROOT / "data" / "live" / f"nifty_1min_{today_s}.csv"
@@ -641,7 +657,7 @@ def _build_health_checks(tok: dict, locked: bool) -> list[dict]:
     else:
         rep_chk = {"name": "Reports Backup (15:40)", "status": "ok", "detail": f"Configured · last={rep_last}"}
 
-    checks = [kotak_chk, feed_chk, rg_chk, strat_chk, of_chk, best3_chk, rep_chk, tg_chk, cfg_chk]
+    checks = [kotak_chk, ws_chk, feed_chk, rg_chk, strat_chk, of_chk, best3_chk, rep_chk, tg_chk, cfg_chk]
 
     # 10. Admin-only: Marketdata Flush (17:00 IST) — shown only when MARKETDATA_REPO is configured
     md_repo = os.getenv("MARKETDATA_REPO", "").strip()
@@ -1666,6 +1682,24 @@ class PanelHandler(BaseHTTPRequestHandler):
 
         if parsed_path in ("/", "/scalp", "/performance", "/swing", "/orderflow", "/logs", "/live", "/paper", "/settings", "/playground", "/login"):
             self._send_json(503, {"error": "React UI build missing (web/dist/index.html). Run npm run build in web/."})
+            return
+
+        if parsed_path == "/api/health":
+            if not self._is_authorized():
+                self._send_json(401, {"ok": False, "locked": True, "error": "Kotak Neo PIN required"})
+                return
+            tok_st = kotak_token_status(auto_login=False)
+            r_locked, _ = is_risk_locked()
+            all_checks = _build_health_checks(tok_st, r_locked)
+            ok_cnt = sum(1 for c in all_checks if c.get("status") == "ok")
+            err_cnt = sum(1 for c in all_checks if c.get("status") == "err")
+            warn_cnt = sum(1 for c in all_checks if c.get("status") == "warn")
+            self._send_json(200, {
+                "ok": err_cnt == 0,
+                "summary": {"ok": ok_cnt, "warn": warn_cnt, "err": err_cnt, "total": len(all_checks)},
+                "ts": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
+                "checks": all_checks,
+            })
             return
 
         if parsed_path == "/api/auth/status":
