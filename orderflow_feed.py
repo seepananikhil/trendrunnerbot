@@ -17,6 +17,47 @@ logger = logging.getLogger("engine.orderflow_feed")
 _LOCK = threading.Lock()
 _BAR_CACHE: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
 _QUOTE_CACHE: dict[str, tuple[float, float, dict]] = {}
+_OI_MAP: dict[tuple[str, str], dict[str, float]] = {}
+
+
+def _extract_oi(item: dict) -> Optional[float]:
+    for key in ("oi", "open_interest", "openInterest", "OI"):
+        val = item.get(key)
+        if val is not None and str(val).strip() != "":
+            try:
+                f = float(val)
+                if f > 0:
+                    return f
+            except Exception:
+                pass
+    return None
+
+
+def record_live_oi(token: str, day: str, hm: str, oi: float) -> None:
+    """Record a live OI reading for token/day/HH:MM (thread-safe)."""
+    if oi <= 0 or not hm:
+        return
+    with _LOCK:
+        bucket = _OI_MAP.setdefault((str(token), str(day)), {})
+        bucket[hm[:5]] = float(oi)
+
+
+def attach_live_oi(df: pd.DataFrame, token: str, day: str) -> pd.DataFrame:
+    """Ensure DataFrame has an OI column populated from historical OI or live sampled OI."""
+    if df.empty:
+        return df
+    out = df.copy()
+    if "OI" in out.columns and (pd.to_numeric(out["OI"], errors="coerce").fillna(0.0) > 0).any():
+        return out
+    with _LOCK:
+        bucket = dict(_OI_MAP.get((str(token), str(day)), {}))
+    if not bucket or "Timestamp" not in out.columns:
+        return out
+    hms = out["Timestamp"].astype(str).str.slice(11, 16)
+    mapped = hms.map(bucket)
+    if mapped.notna().any():
+        out["OI"] = mapped.ffill().fillna(0.0)
+    return out
 
 
 def fetch_futures_1m_bars(
@@ -59,8 +100,8 @@ def fetch_futures_1m_bars(
                         for r in candles if len(r) >= 6
                     ]).drop_duplicates("Timestamp", keep="last").sort_values("Timestamp")
                     _BAR_CACHE[key] = (time.time(), df)
-                    return df.copy()
-                return cached[1].copy() if cached is not None else pd.DataFrame()
+                    return attach_live_oi(df, str(token), str(day))
+                return attach_live_oi(cached[1].copy(), str(token), str(day)) if cached is not None else pd.DataFrame()
             except Exception as exc:
                 last_exc = exc
                 if attempt < retries:
@@ -109,6 +150,9 @@ def fetch_spot_and_fut_quote(
                             "bid": float(buys[0]["price"]) if buys else "",
                             "ask": float(sells[0]["price"]) if sells else "",
                         }
+                        live_oi = _extract_oi(item)
+                        if live_oi is not None:
+                            depth["oi"] = live_oi
             if spot_ltp is not None:
                 _QUOTE_CACHE[key] = (time.time(), spot_ltp, depth)
                 return spot_ltp, dict(depth)

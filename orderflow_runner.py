@@ -48,7 +48,7 @@ def _to_5m(df1: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame()
 
     rng = d["high"] - d["low"]
-    imb = np.where(rng > 0, 2.0 * (d["close"] - d["low"]) / rng - 1.0, 0.0)
+    imb = np.where(rng > 0, 2.0 * (d["close"] - d["low"]) / np.where(rng > 0, rng, 1.0) - 1.0, 0.0)
     d["delta"] = d["volume"] * imb
     d["bar5"] = d["dt"].dt.floor("5min").dt.strftime("%H:%M")
 
@@ -119,7 +119,7 @@ def evaluate_orderflow_strategies(
     hms = g["hm"].tolist()
     n = len(g)
 
-    enabled = enabled_ids or {"futures_vwap_1sd_cvd", "futures_1m_sustained_vwap_cvd", "futures_1m_sust_vwap_cvd_runner", "futures_box_cvd_bo", "futures_pdh_pdl_absorption"}
+    enabled = enabled_ids or {"futures_box_cvd_bo", "futures_1m_sust_vwap_cvd_runner", "futures_pdh_pdl_absorption"}
     all_closed: list[dict[str, Any]] = []
     open_positions: dict[str, dict[str, Any]] = {}
 
@@ -181,14 +181,16 @@ def evaluate_orderflow_strategies(
                 break
             until = ex_i
 
-    # 2. futures_box_cvd_bo
+    # 2. futures_box_cvd_bo (09:30-13:55 + OI 5m > 0 buildup)
     if "futures_box_cvd_bo" in enabled and n >= 8:
         until = -1
         for t in range(6, n - 1):
             e = t + 1
-            if e <= until or hms[e] < "09:30" or hms[e] > "14:30":
+            if e <= until or hms[e] < "09:30" or hms[e] > "13:55":
                 continue
             if np.isnan(vsma[t]) or vsma[t] <= 0 or v[t] < 1.2 * vsma[t]:
+                continue
+            if oi is not None and oi[t] > 0 and oi[t - 1] > 0 and (oi[t] - oi[t - 1]) <= 0:
                 continue
             bh, bl = float(np.max(h[t - 6:t])), float(np.min(l[t - 6:t]))
             if (bh - bl) > 40.0:
@@ -235,14 +237,16 @@ def evaluate_orderflow_strategies(
                 break
             until = ex_i
 
-    # 3. futures_pdh_pdl_absorption
+    # 3. futures_pdh_pdl_absorption (09:30-13:55 + OI 5m < 0 unwinding)
     if "futures_pdh_pdl_absorption" in enabled and pdh is not None and pdl is not None:
         until = -1
         for t in range(5, n - 1):
             e = t + 1
-            if e <= until or hms[e] < "09:30" or hms[e] > "14:55":
+            if e <= until or hms[e] < "09:30" or hms[e] > "13:55":
                 continue
             if np.isnan(vsma[t]) or vsma[t] <= 0 or v[t] < 1.5 * vsma[t]:
+                continue
+            if oi is not None and oi[t] > 0 and oi[t - 1] > 0 and (oi[t] - oi[t - 1]) >= 0:
                 continue
             if h[t] > pdh and c[t] < pdh:
                 side, sl = "PUT", h[t] + 2.0
@@ -270,7 +274,7 @@ def evaluate_orderflow_strategies(
                 break
             until = ex_i
 
-    # 4. futures_1m_sustained_vwap_cvd & futures_1m_sust_vwap_cvd_runner (1m bars, 10:15-11:15)
+    # 4. futures_1m_sust_vwap_cvd_runner (1m bars, 10:15-10:59, 1st sig ONLY, OI 15m > 0)
     sust_variants = [sid for sid in ("futures_1m_sustained_vwap_cvd", "futures_1m_sust_vwap_cvd_runner") if sid in enabled]
     if sust_variants:
         d1 = df1.copy()
@@ -280,22 +284,26 @@ def evaluate_orderflow_strategies(
         d1 = d1.drop_duplicates("dt").sort_values("dt")
         for col in ("open", "high", "low", "close", "volume"):
             d1[col] = pd.to_numeric(d1[col], errors="coerce")
+        if "oi" in d1.columns:
+            d1["oi"] = pd.to_numeric(d1["oi"], errors="coerce").ffill().fillna(0.0)
         d1 = d1.dropna(subset=["open", "high", "low", "close", "volume"])
         d1["hm"] = d1["dt"].dt.strftime("%H:%M")
         d1 = d1[(d1["hm"] >= "09:15") & (d1["hm"] < cur_hm)].reset_index(drop=True)
         if len(d1) >= 20:
             o1, h1, l1, c1, v1 = d1["open"].to_numpy(float), d1["high"].to_numpy(float), d1["low"].to_numpy(float), d1["close"].to_numpy(float), d1["volume"].to_numpy(float)
+            oi1 = d1["oi"].to_numpy(float) if "oi" in d1.columns else None
             hms1 = d1["hm"].tolist()
             rng1 = h1 - l1
-            imb1 = np.where(rng1 > 0, 2.0 * (c1 - l1) / rng1 - 1.0, 0.0)
+            imb1 = np.where(rng1 > 0, 2.0 * (c1 - l1) / np.where(rng1 > 0, rng1, 1.0) - 1.0, 0.0)
             dlt1 = v1 * imb1
             tp1 = (h1 + l1 + c1) / 3.0
             cv1 = np.cumsum(v1)
-            vw1 = np.where(cv1 > 0, np.cumsum(tp1 * v1) / cv1, c1)
+            vw1 = np.where(cv1 > 0, np.cumsum(tp1 * v1) / np.where(cv1 > 0, cv1, 1.0), c1)
             cvd1 = np.cumsum(dlt1)
             spiked_up1, cb1 = False, 0
             until_map1 = {sid1: -1 for sid1 in sust_variants}
-            for t in range(10, len(d1) - 1):
+            done_map1 = {sid1: False for sid1 in sust_variants}
+            for t in range(15, len(d1) - 1):
                 if c1[t] > vw1[t]:
                     spiked_up1, cb1 = True, 0
                 elif c1[t] < vw1[t]:
@@ -303,14 +311,18 @@ def evaluate_orderflow_strategies(
                 else:
                     cb1 = 0
                 e = t + 1
-                if hms1[e] < "10:15" or hms1[e] > "11:15":
+                if hms1[e] < "10:15" or hms1[e] > "10:59":
                     continue
                 if spiked_up1 and cb1 >= 5 and cvd1[t] < cvd1[t - 5] and cvd1[t] < cvd1[t - 10] and dlt1[t] < 0:
+                    # 1st signal ONLY: if OI 15m isn't building on it, skip the day (no delayed retries)
+                    if oi1 is not None and oi1[t] > 0 and oi1[t - 15] > 0 and (oi1[t] - oi1[t - 15]) <= 0:
+                        break
                     epx1 = o1[e]
                     sp1 = (spot_map or {}).get(hms1[e], epx1)
                     for sid1 in sust_variants:
-                        if e <= until_map1[sid1]:
+                        if done_map1[sid1] or e <= until_map1[sid1]:
                             continue
+                        done_map1[sid1] = True
                         sl1, tgt1 = epx1 + 25.0, epx1 - 50.0
                         best_lo1, armed1 = epx1, False
                         ex_i1, ex_px1, rsn1 = None, None, "OPEN"
@@ -468,7 +480,7 @@ def run_orderflow_paper_loop(
                 continue
 
             enabled_ids = {
-                sid for sid in ("futures_vwap_1sd_cvd", "futures_1m_sustained_vwap_cvd", "futures_1m_sust_vwap_cvd_runner", "futures_box_cvd_bo", "futures_pdh_pdl_absorption")
+                sid for sid in ("futures_box_cvd_bo", "futures_1m_sust_vwap_cvd_runner", "futures_pdh_pdl_absorption")
                 if is_enabled_fn is None or is_enabled_fn(sid)
             }
             if not enabled_ids:
@@ -482,10 +494,12 @@ def run_orderflow_paper_loop(
                     continue
 
             try:
-                from orderflow_feed import fetch_spot_and_fut_quote
-                spot_ltp, _ = fetch_spot_and_fut_quote(client, str(token), ttl_sec=10.0)
+                from orderflow_feed import fetch_spot_and_fut_quote, record_live_oi
+                spot_ltp, fut_depth = fetch_spot_and_fut_quote(client, str(token), ttl_sec=10.0)
                 if spot_ltp is not None:
                     spot_map[hm] = spot_ltp
+                if isinstance(fut_depth, dict) and fut_depth.get("oi"):
+                    record_live_oi(str(token), day, hm, float(fut_depth["oi"]))
             except Exception:
                 pass
 
