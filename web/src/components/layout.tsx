@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { NavLink, useLocation } from "react-router-dom"
 import { useTheme } from "next-themes"
-import { Activity, ArrowUpCircle, RefreshCw, Terminal, FileText, FlaskConical, Moon, Settings, Sun, TrendingUp, X, Zap } from "lucide-react"
+import { Activity, ArrowUpCircle, ChevronDown, Power, RefreshCw, Terminal, FileText, FlaskConical, Moon, Settings, Sun, TrendingUp, X, Zap } from "lucide-react"
 import { useStatus } from "@/lib/status"
 import { cn } from "@/lib/utils"
 
@@ -34,6 +34,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const isDark = resolvedTheme === "dark"
   const isScalp = pathname === "/scalp"
   const isLive = pathname === "/live" || pathname === "/"
+  const isMoreActive = pathname === "/swing" || pathname === "/logs" || pathname === "/playground"
+  const [moreOpen, setMoreOpen] = useState(false)
   const kotakInfo = (status as { kotak?: { connected?: boolean } } | null)?.kotak
   const kotakOk = Boolean(kotakInfo?.connected)
   const appTitle = "AlgoNeo"
@@ -184,7 +186,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </span>
             <span className="hidden sm:inline">{appTitle}</span>
           </NavLink>
-          <nav className="flex items-center gap-1 overflow-x-auto bg-muted/40 p-0.5 rounded-full border border-border/50">
+          <nav className="relative flex items-center gap-0.5 bg-muted/40 p-0.5 rounded-full border border-border/50">
             <NavLink to="/live" className={linkCls}>
               <Activity className="size-3.5" />
               <span>Live</span>
@@ -197,26 +199,75 @@ export function Layout({ children }: { children: ReactNode }) {
               <FileText className="size-3.5" />
               <span>Performance</span>
             </NavLink>
-            <NavLink to="/swing" className={linkCls}>
-              <TrendingUp className="size-3.5" />
-              <span>Swing</span>
-            </NavLink>
             <NavLink to="/orderflow" className={linkCls}>
               <Activity className="size-3.5" />
               <span>Order Flow</span>
-            </NavLink>
-            <NavLink to="/logs" className={linkCls}>
-              <Terminal className="size-3.5" />
-              <span>Logs</span>
             </NavLink>
             <NavLink to="/settings" className={linkCls}>
               <Settings className="size-3.5" />
               <span>Settings</span>
             </NavLink>
-            <NavLink to="/playground" className={linkCls}>
-              <FlaskConical className="size-3.5" />
-              <span>Test</span>
-            </NavLink>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                className={cn(
+                  "px-2 md:px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                  isMoreActive
+                    ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-transparent"
+                )}
+              >
+                <span>More</span>
+                <ChevronDown className={cn("size-3 transition-transform", moreOpen && "rotate-180")} />
+              </button>
+              {moreOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
+                  <div className="absolute left-0 top-full mt-1.5 z-50 w-36 rounded-xl border border-border bg-card shadow-xl p-1 space-y-0.5">
+                    <NavLink
+                      to="/swing"
+                      onClick={() => setMoreOpen(false)}
+                      className={({ isActive }) =>
+                        cn(
+                          "flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+                          isActive ? "bg-emerald-500/15 text-emerald-500" : "hover:bg-muted text-foreground"
+                        )
+                      }
+                    >
+                      <TrendingUp className="size-3.5" />
+                      <span>Swing</span>
+                    </NavLink>
+                    <NavLink
+                      to="/logs"
+                      onClick={() => setMoreOpen(false)}
+                      className={({ isActive }) =>
+                        cn(
+                          "flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+                          isActive ? "bg-emerald-500/15 text-emerald-500" : "hover:bg-muted text-foreground"
+                        )
+                      }
+                    >
+                      <Terminal className="size-3.5" />
+                      <span>Logs</span>
+                    </NavLink>
+                    <NavLink
+                      to="/playground"
+                      onClick={() => setMoreOpen(false)}
+                      className={({ isActive }) =>
+                        cn(
+                          "flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+                          isActive ? "bg-emerald-500/15 text-emerald-500" : "hover:bg-muted text-foreground"
+                        )
+                      }
+                    >
+                      <FlaskConical className="size-3.5" />
+                      <span>Test</span>
+                    </NavLink>
+                  </div>
+                </>
+              )}
+            </div>
           </nav>
         </div>
 
@@ -260,6 +311,20 @@ export function Layout({ children }: { children: ReactNode }) {
                 ? "KOTAK LIVE"
                 : "KOTAK OFFLINE"}
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setHealthOpen(true); void refreshHealth() }}
+            className={cn(
+              "flex items-center gap-1 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 cursor-pointer transition-colors",
+              isEmergencyKilled
+                ? "bg-emerald-600/20 text-emerald-400 border-emerald-500/50 hover:bg-emerald-600/30 animate-pulse"
+                : "bg-rose-500/15 text-rose-400 border-rose-500/40 hover:bg-rose-500/25"
+            )}
+            title={isEmergencyKilled ? "Trading is KILLED — click to resume" : "Open Emergency Kill Switch"}
+          >
+            <Power className="size-3" />
+            <span>{isEmergencyKilled ? "RESUME" : "KILL"}</span>
           </button>
           <button
             type="button"
