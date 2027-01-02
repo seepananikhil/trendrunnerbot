@@ -1156,6 +1156,9 @@ def main() -> None:
     from marketdata_sync import start_marketdata_flush_scheduler
     start_marketdata_flush_scheduler(STOP_EVENT)
 
+    from web_panel import start_health_alert_watcher
+    start_health_alert_watcher(STOP_EVENT)
+
     while not STOP_EVENT.is_set():
         time.sleep(1)
 

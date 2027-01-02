@@ -682,6 +682,40 @@ def _build_health_checks(tok: dict, locked: bool) -> list[dict]:
     return checks
 
 
+def start_health_alert_watcher(stop_event: Optional[threading.Event] = None, interval_sec: float = 60.0) -> None:
+    """Send Telegram alerts ONLY when any health check turns RED ('err'), with 30m dedup cooldown."""
+    def _loop() -> None:
+        last_sent: dict[tuple[str, str], float] = {}
+        cooldown = 1800.0
+        # Wait 90s on startup so Kotak WebSockets & threads finish connecting first
+        if stop_event:
+            stop_event.wait(90.0)
+        else:
+            time.sleep(90.0)
+        while not (stop_event and stop_event.is_set()):
+            try:
+                tok_st = kotak_token_status(auto_login=False)
+                r_locked, _ = is_risk_locked()
+                errs = [c for c in _build_health_checks(tok_st, r_locked) if c.get("status") == "err"]
+                now_t = time.time()
+                to_alert = []
+                for c in errs:
+                    key = (str(c.get("name") or ""), str(c.get("detail") or ""))
+                    if (now_t - last_sent.get(key, 0.0)) >= cooldown:
+                        last_sent[key] = now_t
+                        to_alert.append(f"• {key[0]}: {key[1]}")
+                if to_alert and is_configured():
+                    notify_system("Health ALERT (RED)", "\n".join(to_alert))
+            except Exception:
+                pass
+            if stop_event:
+                stop_event.wait(interval_sec)
+            else:
+                time.sleep(interval_sec)
+
+    threading.Thread(target=_loop, daemon=True, name="health-alert-watcher").start()
+
+
 _INDEX_QUOTE_CACHE: dict[str, object] = {"ts": 0.0, "data": {}}
 
 
