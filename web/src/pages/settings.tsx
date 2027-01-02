@@ -897,14 +897,9 @@ export function SettingsPage() {
                       desc: "Frozen 1m ±1 SD Breakout + POLARITY CVD · buy_atm · 09:35–14:30 · Exit 15:15 · No daily cap · P2 ≥ 30p · Shadows E3/E4 · Live-ready",
                     },
                     {
-                      id: "futures_1m_sustained_vwap_cvd",
-                      title: "Fut 1m Sust VWAP + CVD",
-                      desc: "1m 5-bar sustained < VWAP + bearish CVD slope (10:15–11:15 · SL 25p / TP 50p · Paper)",
-                    },
-                    {
                       id: "futures_1m_sust_vwap_cvd_runner",
                       title: "Fut 1m Sust VWAP + CVD (Runner)",
-                      desc: "1m 5-bar sustained < VWAP + bearish CVD slope (+50p arm → lock +25p + 1m close > VWAP · Paper)",
+                      desc: "1m 5-bar sustained < VWAP + bearish CVD slope (10:15–11:15 · +50p arm → lock +25p + 1m close > VWAP · Paper)",
                     },
                     {
                       id: "futures_box_cvd_bo",

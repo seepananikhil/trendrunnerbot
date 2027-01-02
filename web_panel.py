@@ -1810,7 +1810,6 @@ class PanelHandler(BaseHTTPRequestHandler):
             modes_cfg = cfg.get("modes") or {}
             of_ids = [
                 ("vwap_cvd_b1m", "VWAP+CVD B_1m E1"),
-                ("futures_1m_sustained_vwap_cvd", "Fut 1m Sust VWAP + CVD"),
                 ("futures_1m_sust_vwap_cvd_runner", "Fut 1m Sust VWAP + CVD (Runner)"),
                 ("futures_box_cvd_bo", "Fut 6b Box + CVD (Vol>=1.2x)"),
                 ("futures_vwap_1sd_cvd", "Fut 5m VWAP 1SD + CVD"),
